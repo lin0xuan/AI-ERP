@@ -11,7 +11,7 @@ import com.aierp.model.vo.TreeSelect;
 import com.aierp.mapper.SysDeptMapper;
 import com.aierp.mapper.SysRoleMapper;
 import com.aierp.service.ISysDeptService;
-import com.aierp.utils.SpringUtils;
+import com.aierp.common.utils.SpringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import java.util.ArrayList;

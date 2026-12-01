@@ -63,6 +63,7 @@ public class SysDeptController extends BaseController
     /**
      * 新增部门
      */
+    @PreAuthorize("@ss.hasPermi('system:dept:add')")
     @PostMapping
     public AjaxResult add(@Validated @RequestBody SysDept dept)
     {
@@ -77,6 +78,7 @@ public class SysDeptController extends BaseController
     /**
      * 修改部门
      */
+    @PreAuthorize("@ss.hasPermi('system:dept:edit')")
     @PutMapping
     public AjaxResult edit(@Validated @RequestBody SysDept dept)
     {
@@ -102,6 +104,7 @@ public class SysDeptController extends BaseController
      * 删除部门
      */
 
+    @PreAuthorize("@ss.hasPermi('system:dept:remove')")
     @DeleteMapping("/{deptId}")
     public AjaxResult remove(@PathVariable Long deptId)
     {

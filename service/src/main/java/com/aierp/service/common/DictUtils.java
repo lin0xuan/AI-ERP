@@ -4,8 +4,8 @@ package com.aierp.service.common;
 import com.aierp.common.config.RedisCache;
 import com.aierp.common.constant.CacheConstants;
 import com.aierp.model.entity.SysDictData;
-import com.aierp.utils.SpringUtils;
-import com.aierp.utils.StringUtils;
+import com.aierp.common.utils.SpringUtils;
+import com.aierp.common.utils.StringUtils;
 import com.alibaba.fastjson2.JSONArray;
 
 import java.util.Collection;

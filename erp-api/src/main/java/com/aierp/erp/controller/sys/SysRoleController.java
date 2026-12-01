@@ -60,6 +60,7 @@ public class SysRoleController extends BaseController
     /**
      * 根据角色编号获取详细信息
      */
+    @PreAuthorize("@ss.hasPermi('system:role:query')")
     @GetMapping(value = "/{roleId}")
     public AjaxResult getInfo(@PathVariable Long roleId)
     {
@@ -71,6 +72,7 @@ public class SysRoleController extends BaseController
      * 新增角色
      */
 
+    @PreAuthorize("@ss.hasPermi('system:role:add')")
     @PostMapping
     public AjaxResult add(@Validated @RequestBody SysRole role)
     {
@@ -90,6 +92,7 @@ public class SysRoleController extends BaseController
     /**
      * 修改保存角色
      */
+    @PreAuthorize("@ss.hasPermi('system:role:edit')")
     @PutMapping
     public AjaxResult edit(@Validated @RequestBody SysRole role)
     {
@@ -125,6 +128,7 @@ public class SysRoleController extends BaseController
     /**
      * 状态修改
      */
+    @PreAuthorize("@ss.hasPermi('system:role:edit')")
     @PutMapping("/changeStatus")
     public AjaxResult changeStatus(@RequestBody SysRole role)
     {
@@ -137,6 +141,7 @@ public class SysRoleController extends BaseController
     /**
      * 删除角色
      */
+    @PreAuthorize("@ss.hasPermi('system:role:remove')")
     @DeleteMapping("/{roleIds}")
     public AjaxResult remove(@PathVariable Long[] roleIds)
     {
@@ -180,6 +185,7 @@ public class SysRoleController extends BaseController
     /**
      * 取消授权用户
      */
+    @PreAuthorize("@ss.hasPermi('system:role:edit')")
     @PutMapping("/authUser/cancel")
     public AjaxResult cancelAuthUser(@RequestBody SysUserRole userRole)
     {
@@ -189,6 +195,7 @@ public class SysRoleController extends BaseController
     /**
      * 批量取消授权用户
      */
+    @PreAuthorize("@ss.hasPermi('system:role:edit')")
     @PutMapping("/authUser/cancelAll")
     public AjaxResult cancelAuthUserAll(Long roleId, Long[] userIds)
     {
@@ -198,6 +205,7 @@ public class SysRoleController extends BaseController
     /**
      * 批量选择用户授权
      */
+    @PreAuthorize("@ss.hasPermi('system:role:edit')")
     @PutMapping("/authUser/selectAll")
     public AjaxResult selectAuthUserAll(Long roleId, Long[] userIds)
     {

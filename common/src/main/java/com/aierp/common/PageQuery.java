@@ -21,10 +21,10 @@ public class PageQuery implements Serializable {
     public static final int DEFAULT_PAGE_SIZE = 10;
 
     public <T> Page<T> build() {
-        Integer pageIndex = (getPageNum() == null || getPageNum() == 0) ? DEFAULT_PAGE_INDEX : getPageNum();
-        Integer pageSize = (getPageSize() == null || getPageSize() == 0) ? DEFAULT_PAGE_SIZE : getPageSize();
-        if (pageIndex <= 0) {
-            pageIndex = DEFAULT_PAGE_INDEX;
+        Integer pageIndex = (getPageNum() == null || getPageNum() < 1) ? DEFAULT_PAGE_INDEX : getPageNum();
+        Integer pageSize = (getPageSize() == null || getPageSize() < 1) ? DEFAULT_PAGE_SIZE : getPageSize();
+        if (pageSize > 200) {
+            pageSize = 200;
         }
         Page<T> page = new Page<>(pageIndex,pageSize);
         // 加上排序

@@ -1,6 +1,6 @@
 package com.aierp.model.vo;
 
-import com.aierp.utils.poi.Excel;
+import com.aierp.common.utils.poi.Excel;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import lombok.Data;

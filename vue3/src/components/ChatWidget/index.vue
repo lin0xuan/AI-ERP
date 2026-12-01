@@ -341,6 +341,7 @@ async function send() {
     const decoder = new TextDecoder()
     let buffer = ''
     let fullContent = ''
+    let failed = false
 
     while (true) {
       const { done, value } = await reader.read()
@@ -379,6 +380,7 @@ async function send() {
           } else if (type === 'memory') {
             memoryNotice.value = content
           } else if (type === 'error') {
+            failed = true
             messages.value.push({ sessionId: sessionId.value, role: 'assistant', content, traceId: currentTraceId.value || undefined })
             streamingText.value = null
           }
@@ -391,14 +393,20 @@ async function send() {
     streamingText.value = null
     if (fullContent) {
       messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: fullContent, traceId: currentTraceId.value || undefined })
+    } else if (currentTraceId.value && !failed) {
+      messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: '这次没有生成文字回复，可以查看执行过程。', traceId: currentTraceId.value })
     }
   } catch (e: any) {
-    if (e.name === 'AbortError') return
+    if (e.name === 'AbortError') {
+      if (currentTraceId.value) messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: '已停止等待回复，执行记录仍会保留。', traceId: currentTraceId.value })
+      return
+    }
     streamingText.value = null
     messages.value.push({
       sessionId: sessionId.value,
       role: 'assistant',
-      content: '网络错误: ' + (e.message || '请检查网络连接')
+      content: '网络错误: ' + (e.message || '请检查网络连接'),
+      traceId: currentTraceId.value || undefined
     })
   } finally {
     loading.value = false

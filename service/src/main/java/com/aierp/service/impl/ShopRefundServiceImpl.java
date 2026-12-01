@@ -139,7 +139,6 @@ public class ShopRefundServiceImpl extends ServiceImpl<ShopRefundMapper, ShopRef
         refund.setShopId(shopOrder.getShopId());
         refund.setShopType(shopOrder.getShopType());
         refund.setShopOrderId(shopOrder.getId());
-        refund.setShopOrderId(shopOrderItem.getId());
         String refundId = shopOrder.getShopId()+"-"+DateUtils.format(LocalDateTime.now(),"yyyyMMdd")+"-"+System.currentTimeMillis()/1000;
         refund.setAfterId(StringUtils.hasText(addRequest.getRefundId())?addRequest.getRefundId():refundId);
         refund.setType(addRequest.getType());

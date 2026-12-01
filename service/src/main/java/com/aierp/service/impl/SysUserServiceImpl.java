@@ -319,17 +319,20 @@ public class SysUserServiceImpl implements ISysUserService
     }
 
     @Override
-    public void checkUserDataScope(Long userId) {
-        if (!SysUser.isAdmin(userId))
+    public void checkUserDataScope(Long userId, Long currentUserId) {
+        if (currentUserId != null && SysUser.isAdmin(currentUserId)) {
+            return;
+        }
+        if (SysUser.isAdmin(userId)) {
+            throw new ServiceException("没有权限访问用户数据！");
+        }
+        SysUser user = new SysUser();
+        user.setUserId(userId);
+        user.setParams(new java.util.HashMap<>());
+        List<SysUser> users = selectUserList(user);
+        if (StringUtils.isEmpty(users))
         {
-            SysUser user = new SysUser();
-            user.setUserId(userId);
-//            List<SysUser> users = SpringUtils.getAopProxy(this).selectUserList(user);
-            List<SysUser> users = selectUserList(user);
-            if (StringUtils.isEmpty(users))
-            {
-                throw new ServiceException("没有权限访问用户数据！");
-            }
+            throw new ServiceException("没有权限访问用户数据！");
         }
     }
 

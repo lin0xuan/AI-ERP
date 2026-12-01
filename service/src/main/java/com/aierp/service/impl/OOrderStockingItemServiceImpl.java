@@ -8,7 +8,7 @@ import com.aierp.model.entity.*;
 import com.aierp.model.bo.ShipStockUpCompleteBo;
 import com.aierp.model.bo.StockingOrderItemBo;
 import com.aierp.model.bo.SupplierShipOrderItemListBo;
-import com.aierp.utils.DateUtils;
+import com.aierp.common.utils.DateUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;

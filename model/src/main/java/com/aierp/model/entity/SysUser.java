@@ -52,7 +52,9 @@ public class SysUser
     /** 用户头像 */
     private String avatar;
 
-    /** 密码 */
+    /** 密码。接口响应和 Redis 会话都不写出。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.fastjson2.annotation.JSONField(serialize = false)
     private String password;
 
     /** 帐号状态（0正常 1停用） */
@@ -212,6 +214,8 @@ public class SysUser
         this.avatar = avatar;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.fastjson2.annotation.JSONField(serialize = false)
     public String getPassword()
     {
         return password;

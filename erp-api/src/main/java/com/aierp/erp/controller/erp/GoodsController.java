@@ -126,8 +126,10 @@ public class GoodsController extends BaseController
     {
 
         int result = goodsService.insertGoodsSku(goodsSku);
-        if(result == -1) new AjaxResult(501,"商品编码已存在");
-        return toAjax(1);
+        if (result == -1) {
+            return new AjaxResult(501, "商品编码已存在");
+        }
+        return toAjax(result);
     }
 
     /**

@@ -1,6 +1,6 @@
 package com.aierp.common.utils;
 
-import com.aierp.utils.SpringUtils;
+import com.aierp.common.utils.SpringUtils;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 

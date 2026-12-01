@@ -1,7 +1,7 @@
 package com.aierp.model;
 
 import com.aierp.model.entity.SysDictData;
-import com.aierp.utils.SpringUtils;
+import com.aierp.common.utils.SpringUtils;
 import com.alibaba.fastjson2.JSONArray;
 import com.aierp.common.config.RedisCache;
 import com.aierp.common.constant.CacheConstants;

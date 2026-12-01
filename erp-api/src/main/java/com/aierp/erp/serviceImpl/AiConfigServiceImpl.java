@@ -34,14 +34,15 @@ public class AiConfigServiceImpl extends ServiceImpl<AiConfigMapper, AiConfig> i
     @Transactional
     @Override
     public boolean setDefault(Long id) {
+        AiConfig existing = getById(id);
+        if (existing == null) {
+            return false;
+        }
         lambdaUpdate()
             .eq(AiConfig::getIsDefault, 1)
             .set(AiConfig::getIsDefault, 0)
             .update();
-        // 设置新的默认
-        AiConfig config = new AiConfig();
-        config.setId(id);
-        config.setIsDefault(1);
-        return updateById(config);
+        existing.setIsDefault(1);
+        return updateById(existing);
     }
 }

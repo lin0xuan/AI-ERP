@@ -79,7 +79,7 @@ public class AiTraceService {
         if (rows.isEmpty()) throw new IllegalArgumentException("Trace不存在");
         var result = new LinkedHashMap<>(rows.get(0));
         result.put("events", jdbc.queryForList("SELECT * FROM ai_trace_event WHERE run_id=? ORDER BY step_no,started_at", id));
-        result.put("toolCalls", jdbc.queryForList("SELECT id,step_no,tool_name,status,arguments,result,created_at,updated_at FROM ai_memory_work WHERE user_id=? AND run_id=? ORDER BY step_no,created_at", user, id));
+        result.put("toolCalls", jdbc.queryForList("SELECT id,step_no,tool_name,status,arguments,result,created_at,updated_at FROM ai_memory_work WHERE user_id=? AND run_id=? AND tool_name<>'__turn__' ORDER BY step_no,created_at", user, id));
         result.put("links", jdbc.queryForList("SELECT kind,business_id,label,created_at FROM ai_trace_link WHERE run_id=? ORDER BY created_at,kind,business_id", id));
         return result;
     }

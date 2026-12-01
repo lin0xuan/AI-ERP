@@ -33,8 +33,9 @@ public class AiAnalysisRecordServiceImpl implements IAiAnalysisRecordService {
     }
 
     @Override
-    public PageResult<AiAnalysisRecord> queryPageList(PageQuery query) {
+    public PageResult<AiAnalysisRecord> queryPageList(PageQuery query, Long userId) {
         LambdaQueryWrapper<AiAnalysisRecord> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(userId != null, AiAnalysisRecord::getUserId, userId);
         wrapper.orderByDesc(AiAnalysisRecord::getCreatedTime);
         Page<AiAnalysisRecord> page = mapper.selectPage(query.build(), wrapper);
         return PageResult.build(page);

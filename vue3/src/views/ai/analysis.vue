@@ -95,6 +95,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import {
   analyzeSales,
   optimizeInventory,
@@ -128,7 +129,7 @@ const detailOpen = ref(false)
 const detailHtml = ref('')
 
 function render(text: string) {
-  return marked.parse(text || '') as string
+  return DOMPurify.sanitize(marked.parse(text || '') as string)
 }
 
 async function analyze() {

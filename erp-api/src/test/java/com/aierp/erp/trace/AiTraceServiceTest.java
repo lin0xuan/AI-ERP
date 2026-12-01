@@ -30,6 +30,7 @@ class AiTraceServiceTest {
         traces.finishEvent(model, "流式输出结束", "COMPLETED");
         traces.finish(id, "已生成采购草稿", "COMPLETED", null);
         traces.finish(id, "后来的失败", "FAILED", "重复收尾");
+        jdbc.update("INSERT INTO ai_memory_work VALUES('turn',7,'session',?,0,'__turn__','用户原话','本轮','completed',1,1)", id);
         jdbc.update("INSERT INTO ai_memory_work VALUES('w',7,'session',?,1,'createDocument','{}','ok','completed',1,2)", id);
 
         var detail = traces.run(7, id);

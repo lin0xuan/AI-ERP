@@ -4,7 +4,7 @@ import com.aierp.common.*;
 import com.aierp.model.entity.*;
 import com.aierp.model.request.*;
 import com.aierp.service.*;
-import com.aierp.utils.DateUtils;
+import com.aierp.common.utils.DateUtils;
 import com.aierp.mapper.ErpStockInMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;

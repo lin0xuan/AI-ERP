@@ -10,8 +10,9 @@ import com.aierp.model.request.PurchaseOrderStockInBo;
 import com.aierp.model.request.SearchRequest;
 import com.aierp.service.ErpPurchaseOrderShipService;
 
-import com.aierp.utils.DateUtils;
+import com.aierp.common.utils.DateUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.AllArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -35,6 +37,7 @@ public class ErpPurchaseOrderShipServiceImpl extends ServiceImpl<ErpPurchaseOrde
     private final ErpPurchaseOrderMapper orderMapper;
     private final ErpPurchaseOrderItemMapper orderItemMapper;
     private final ErpWarehouseMapper warehouseMapper;
+    private final OGoodsInventoryMapper inventoryMapper;
     private final com.aierp.service.foundation.StockLedgerService stockLedger;
 
 
@@ -117,30 +120,45 @@ public class ErpPurchaseOrderShipServiceImpl extends ServiceImpl<ErpPurchaseOrde
         ErpPurchaseOrderShip ship = shipMapper.selectById(bo.getId());
         if (ship == null) return ResultVo.error("采购物流不存在");
         stockLedger.requireLegacyPurchase(ship.getOrderId());
-        if (ship.getStatus().intValue() == 2) return ResultVo.error("已处理过了请勿重复操作");
+        if (ship.getStatus() != null && ship.getStatus().intValue() == 2) return ResultVo.error("已处理过了请勿重复操作");
         ErpWarehouse warehouse = warehouseMapper.selectById(bo.getWarehouseId());
         if (warehouse == null) return ResultVo.error("仓库不存在");
-        // 子表（使用采购单item数据）
+        ErpPurchaseOrder purchaseOrder = orderMapper.selectById(ship.getOrderId());
+        if (purchaseOrder == null) return ResultVo.error("采购单不存在");
         List<ErpPurchaseOrderItem> purchaseOrderItems = orderItemMapper.selectList(
                 new LambdaQueryWrapper<ErpPurchaseOrderItem>().eq(ErpPurchaseOrderItem::getOrderId, ship.getOrderId()));
         if(purchaseOrderItems.isEmpty()){
             return ResultVo.error("没有找打采购明细");
         }
-        // 更新采购物流表状态
-        ErpPurchaseOrderShip update = new ErpPurchaseOrderShip();
-        update.setUpdateTime(DateUtils.getNowDate());
-        update.setStockInTime(DateUtils.getNowDate());
-        update.setReceiptTime(bo.getReceiptTime());
-        update.setRemark(bo.getRemark());
-        update.setUpdateBy(bo.getCreateBy());
-        update.setWarehouseId(warehouse.getId());
-        update.setWarehouseType(warehouse.getWarehouseType());
-        update.setWarehouseName(warehouse.getWarehouseName());
-        update.setStatus(2);
-        update.setId(ship.getId());
-        shipMapper.updateById(update);
+        int claimed = shipMapper.update(null, new LambdaUpdateWrapper<ErpPurchaseOrderShip>()
+                .eq(ErpPurchaseOrderShip::getId, ship.getId())
+                .and(w -> w.isNull(ErpPurchaseOrderShip::getStatus).or().ne(ErpPurchaseOrderShip::getStatus, 2))
+                .set(ErpPurchaseOrderShip::getStatus, 2)
+                .set(ErpPurchaseOrderShip::getUpdateTime, DateUtils.getNowDate())
+                .set(ErpPurchaseOrderShip::getStockInTime, DateUtils.getNowDate())
+                .set(ErpPurchaseOrderShip::getReceiptTime, bo.getReceiptTime())
+                .set(ErpPurchaseOrderShip::getRemark, bo.getRemark())
+                .set(ErpPurchaseOrderShip::getUpdateBy, bo.getCreateBy())
+                .set(ErpPurchaseOrderShip::getWarehouseId, warehouse.getId())
+                .set(ErpPurchaseOrderShip::getWarehouseType, warehouse.getWarehouseType())
+                .set(ErpPurchaseOrderShip::getWarehouseName, warehouse.getWarehouseName()));
+        if (claimed == 0) return ResultVo.error("已处理过了请勿重复操作");
 
-        // 更新采购订单状态
+        for (ErpPurchaseOrderItem item : purchaseOrderItems) {
+            if (item.getIsDelete() != null && item.getIsDelete() == 1) continue;
+            long qty = item.getQuantity() == null ? 0 : item.getQuantity();
+            if (qty <= 0) continue;
+            if (item.getSpecId() == null) return ResultVo.error("采购明细缺少规格，不能入库");
+            OGoodsInventory inventory = receiveInventory(purchaseOrder, item, warehouse.getId(), userName);
+            stockLedger.move(inventory.getId(), qty, 0, null,
+                    "purchase-receipt:" + ship.getId() + ":" + item.getId(),
+                    "PURCHASE_RECEIPT", userName, "采购入库");
+            ErpPurchaseOrderItem received = new ErpPurchaseOrderItem();
+            received.setId(item.getId());
+            received.setInqty(qty);
+            orderItemMapper.updateById(received);
+        }
+
         ErpPurchaseOrder order = new ErpPurchaseOrder();
         order.setId(ship.getOrderId());
         order.setStatus(3);
@@ -154,6 +172,37 @@ public class ErpPurchaseOrderShipServiceImpl extends ServiceImpl<ErpPurchaseOrde
         orderMapper.updateById(order);
 
         return ResultVo.success(ship.getId());
+    }
+
+    private OGoodsInventory receiveInventory(ErpPurchaseOrder order, ErpPurchaseOrderItem item, Long warehouseId, String userName) {
+        Long shopId = item.getShopId() != null ? item.getShopId() : (order.getShopId() == null ? 0L : order.getShopId());
+        Long merchantId = item.getMerchantId() != null ? item.getMerchantId() : order.getMerchantId();
+        OGoodsInventory inventory = inventoryMapper.selectOne(new LambdaQueryWrapper<OGoodsInventory>()
+                .eq(OGoodsInventory::getSkuId, item.getSpecId())
+                .eq(merchantId != null, OGoodsInventory::getMerchantId, merchantId)
+                .eq(OGoodsInventory::getWarehouseId, warehouseId)
+                .eq(OGoodsInventory::getShopId, shopId)
+                .eq(OGoodsInventory::getIsDelete, 0)
+                .last("LIMIT 1"));
+        if (inventory != null) return inventory;
+        inventory = new OGoodsInventory();
+        inventory.setGoodsId(item.getGoodsId());
+        inventory.setGoodsNum(item.getGoodsNum());
+        inventory.setSkuId(item.getSpecId());
+        inventory.setSkuCode(item.getSpecNum());
+        inventory.setGoodsName(item.getGoodsName());
+        inventory.setQuantity(0);
+        inventory.setLockedQuantity(0);
+        inventory.setAvailableQuantity(0);
+        inventory.setWarehouseId(warehouseId);
+        inventory.setMerchantId(merchantId);
+        inventory.setShopId(shopId);
+        inventory.setStockStatus(1);
+        inventory.setIsDelete(0);
+        inventory.setCreateTime(LocalDateTime.now());
+        inventory.setCreateBy(userName);
+        inventoryMapper.insert(inventory);
+        return inventory;
     }
 
     private String buildSkuName(ErpPurchaseOrderItem item) {

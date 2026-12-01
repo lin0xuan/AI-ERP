@@ -9,6 +9,7 @@ import com.aierp.open.common.ApiResultVo;
 import com.aierp.open.pdd.PddTokenApiHelper;
 
 import com.aierp.open.pdd.model.Token;
+import com.aierp.erp.service.PlatformOAuthSupport;
 import com.aierp.service.OShopPlatformService;
 import com.aierp.service.OShopService;
 import tools.jackson.databind.ObjectMapper;
@@ -16,6 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
@@ -34,20 +36,20 @@ public class PddOAuthController {
     private OShopService shopService;
     @Autowired
     private OShopPlatformService platformService;
+    @Autowired
+    private PlatformOAuthSupport oauth;
 
     @Value("${aierp.auth-redirect-url:http://localhost:88/}")
     private String authRedirectUrl;
 
 
+    @PreAuthorize("@ss.hasPermi('shop:shop:edit')")
     @GetMapping("/getOauthUrl")
     public AjaxResult oauth(@RequestParam Integer shopId) {
 //        String returnUrl = serverConfig.getUrl() + "/pdd_api/getToken&state="+req.getParameter("shopId");
 //        var shop = shopService.selectShopById(reqData.getShopId());
         OShopPlatform platform = platformService.selectById(EnumShopType.PDD.getIndex());
-        String appKey = platform.getAppKey();
-        String appSercet = platform.getAppSecret();
-
-        String url = "https://mms.pinduoduo.com/open.html?response_type=code&client_id=" + appKey + "&redirect_uri=" + URLEncoder.encode(platform.getRedirectUri())+"&state="+shopId;
+        String url = "https://mms.pinduoduo.com/open.html?response_type=code&client_id=" + platform.getAppKey() + "&redirect_uri=" + URLEncoder.encode(platform.getRedirectUri())+"&state="+oauth.issueState(shopId);
         return AjaxResult.success("SUCCESS",url);
     }
 
@@ -57,29 +59,14 @@ public class PddOAuthController {
         var shop = shopService.selectShopById(bo.getShopId());
         OShopPlatform platform = platformService.selectById(EnumShopType.PDD.getIndex());
         String appKey = platform.getAppKey();
-        String appSercet = platform.getAppSecret();
-        ApiResultVo<Token> token = PddTokenApiHelper.getToken(appKey, appSercet, bo.getCode());
+        String appSecret = platform.getAppSecret();
+        ApiResultVo<Token> token = PddTokenApiHelper.getToken(appKey, appSecret, bo.getCode());
         if(token.getCode()==0){
-            shopService.updateSessionKey(shop.getId(),token.getData().getAccess_token());
+            oauth.saveSession(shop.getId(), token.getData().getAccess_token());
             return AjaxResult.success("SUCCESS");
         }else
             return AjaxResult.error(token.getMsg());
     }
-
-//    /**
-//     * 获取授权成功
-//     * @param req
-//     * @param model
-//     * @return
-//     */
-//    @RequestMapping("/api/oms-api/getTokenSuccess")
-//    public String getTokeSuccess(HttpServletRequest req, @RequestParam Long mallId, Model model){
-//        var shop = shopService.selectShopById(mallId);
-//        model.addAttribute("shop",shop);
-//        model.addAttribute("shopId",shop.getId());
-//        return "get_token_success";
-//    }
-
 
     /**
      * 授权返回
@@ -90,12 +77,12 @@ public class PddOAuthController {
     @GetMapping("/oauth_callback")
     public void oauthCallback(HttpServletRequest request, HttpServletResponse response) throws IOException {
         log.info("================Pdd授权返回==========");
-        String shopId = request.getParameter("state");
+        Long shopId = oauth.consumeState(request.getParameter("state"));
         String code = request.getParameter("code");
-        // 打印查询参数（URL中的参数）
-        request.getParameterMap().forEach((key, value) -> {
-            log.info("Request param: {} = {}", key, String.join(", ", value));
-        });
+        if (shopId == null) {
+            sendJsonResponse(response, 500, "授权状态无效或已过期，请从店铺页面重新发起授权");
+            return;
+        }
 
         OShop shop = shopService.getById(shopId);
         log.info("========获取店铺");
@@ -145,7 +132,7 @@ public class PddOAuthController {
             }
 
             //保存accessToken
-            shopService.updateSessionKey(shop.getId(),token.getData().getAccess_token());
+            oauth.saveSession(shop.getId(), token.getData().getAccess_token());
             log.info("===========获取拼多多授权token成功=====SAVE====");
         } catch (Exception e) {
             e.printStackTrace();

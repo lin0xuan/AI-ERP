@@ -74,6 +74,8 @@ public final class MemoryPolicy {
     public static String redact(String text) {
         if(text==null) return "";
         return text.replaceAll("(?i)([\\\"']?(?:api[_-]?key|password|token|secret|authorization)[\\\"']?\\s*[:=]\\s*)[\\\"']?[^\\s,}\\\"']+[\\\"']?", "$1[REDACTED]")
+                .replaceAll("(密钥|密码|口令|令牌)\\s*[:：是为]\\s*\\S+", "$1：[REDACTED]")
+                .replaceAll("sk-[A-Za-z0-9]{8,}", "sk-[REDACTED]")
                 .replaceAll("(?i)Bearer\\s+[a-z0-9_.-]+","Bearer [REDACTED]")
                 .replaceAll("(?<!\\d)1[3-9]\\d{9}(?!\\d)", "[手机号]");
     }

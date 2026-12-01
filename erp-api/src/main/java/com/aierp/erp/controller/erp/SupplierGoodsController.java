@@ -49,7 +49,7 @@ public class SupplierGoodsController extends BaseController {
     @PostMapping("/add")
     public AjaxResult add(@RequestBody SupplierProductAddBo bo) {
         var result = supplierProductService.addProduct(getUsername(), bo);
-        return result.getCode() == 200 ? success(result.getData()) : error(result.getMsg());
+        return result.getCode() == 0 ? success(result.getData()) : error(result.getMsg());
     }
 
     /**
@@ -58,7 +58,7 @@ public class SupplierGoodsController extends BaseController {
     @PutMapping("/edit")
     public AjaxResult edit(@RequestBody SupplierProductAddBo bo) {
         var result = supplierProductService.updateProduct(getUsername(), bo);
-        return result.getCode() == 200 ? success() : error(result.getMsg());
+        return result.getCode() == 0 ? success() : error(result.getMsg());
     }
 
     /**
