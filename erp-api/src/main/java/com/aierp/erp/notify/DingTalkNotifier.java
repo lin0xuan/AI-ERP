@@ -1,6 +1,6 @@
 package com.aierp.erp.notify;
 
-import com.aierp.utils.http.OkHttpClientHelper;
+import com.aierp.common.utils.http.OkHttpClientHelper;
 import com.alibaba.fastjson2.JSONObject;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

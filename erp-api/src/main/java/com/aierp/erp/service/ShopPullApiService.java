@@ -4,7 +4,7 @@ import com.aierp.common.ResultVo;
 
 /**
  * OMS 统一拉取服务：<br>
- * 根据 shopType 路由到各电商平台 SDK（目前实现 PDD 分支，其它平台可后续按相同模式补充）。<br>
+ * 根据 shopType 路由到各平台导入器。淘宝、京东、拼多多、抖店、微信小店、快手、小红书和跨境平台已接入。<br>
  * 拉取到的原始数据统一转换为 {@link com.aierp.model.entity.ShopOrder}/{@link
  * com.aierp.model.entity.ShopGoods}/{@link com.aierp.model.entity.ShopRefund}，
  * 保存到统一表（oms_shop_*），并可通过 pushOms 同步到 o_order / o_refund。

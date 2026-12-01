@@ -66,8 +66,7 @@ public class FmsOrderSettlementServiceImpl extends ServiceImpl<FmsOrderSettlemen
     @Override
     public List<OOrder> getUnsettledOrders(OrderSettlementQuery query, Page<OOrder> page) {
         QueryWrapper<OOrder> wrapper = new QueryWrapper<>();
-        wrapper.eq("settlement_status", 0);
-        wrapper.or().isNull("settlement_status");
+        wrapper.and(w -> w.eq("settlement_status", 0).or().isNull("settlement_status"));
         if (query != null) {
             if (query.getMerchantId() != null) {
                 wrapper.eq("merchant_id", query.getMerchantId());

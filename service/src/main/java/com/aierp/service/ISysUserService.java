@@ -149,7 +149,7 @@ public interface ISysUserService
      * @return 结果
      */
     public int deleteUserById(Long userId);
-    void checkUserDataScope(Long userId);
+    void checkUserDataScope(Long userId, Long currentUserId);
 
     String selectUserRoleGroup(String userName);
 

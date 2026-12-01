@@ -54,7 +54,7 @@ public class SysUserController extends BaseController
     @GetMapping(value = { "/", "/{userId}" })
     public AjaxResult getInfo(@PathVariable(value = "userId", required = false) Long userId)
     {
-        userService.checkUserDataScope(userId);
+        userService.checkUserDataScope(userId, getUserId());
         SysUser sysUser = userService.selectUserById(userId);
         AjaxResult ajax = AjaxResult.success();
         ajax.put(AjaxResult.DATA_TAG, sysUser);
@@ -95,7 +95,7 @@ public class SysUserController extends BaseController
     public AjaxResult edit(@Validated @RequestBody SysUser user)
     {
         userService.checkUserAllowed(user);
-        userService.checkUserDataScope(user.getUserId());
+        userService.checkUserDataScope(user.getUserId(), getUserId());
         if (!userService.checkUserNameUnique(user))
         {
             return error("修改用户'" + user.getUserName() + "'失败，登录账号已存在");
@@ -125,6 +125,10 @@ public class SysUserController extends BaseController
             return error("当前用户不能删除");
         }
         for (var userId:userIds){
+            SysUser target = new SysUser();
+            target.setUserId(userId);
+            userService.checkUserAllowed(target);
+            userService.checkUserDataScope(userId, getUserId());
             userService.deleteUserById(userId);
         }
         return toAjax(userIds.length);
@@ -138,7 +142,7 @@ public class SysUserController extends BaseController
     public AjaxResult resetPwd(@RequestBody SysUser user)
     {
         userService.checkUserAllowed(user);
-        userService.checkUserDataScope(user.getUserId());
+        userService.checkUserDataScope(user.getUserId(), getUserId());
         user.setPassword(SecurityUtils.encryptPassword(user.getPassword()));
         user.setUpdateBy(getUsername());
         return toAjax(userService.resetPwd(user));
@@ -152,7 +156,7 @@ public class SysUserController extends BaseController
     public AjaxResult changeStatus(@RequestBody SysUser user)
     {
         userService.checkUserAllowed(user);
-        userService.checkUserDataScope(user.getUserId());
+        userService.checkUserDataScope(user.getUserId(), getUserId());
         user.setUpdateBy(getUsername());
         return toAjax(userService.updateUserStatus(user));
     }
@@ -182,7 +186,7 @@ public class SysUserController extends BaseController
     @PutMapping("/authRole")
     public AjaxResult insertAuthRole(Long userId, String roleIds)
     {
-        userService.checkUserDataScope(userId);
+        userService.checkUserDataScope(userId, getUserId());
         userService.insertUserAuth(userId, StringUtils.splitToLongArray(roleIds));
         return success();
     }

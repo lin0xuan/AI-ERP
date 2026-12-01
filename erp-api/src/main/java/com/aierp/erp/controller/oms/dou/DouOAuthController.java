@@ -9,9 +9,11 @@ import com.aierp.model.request.GoodsPullRequest;
 import com.aierp.open.common.ApiResultVo;
 import com.aierp.open.dou.DouTokenApiHelper;
 import com.aierp.open.dou.model.Token;
+import com.aierp.erp.service.PlatformOAuthSupport;
 import com.aierp.service.OShopPlatformService;
 import com.aierp.service.OShopService;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +23,9 @@ import org.springframework.web.bind.annotation.*;
 public class DouOAuthController {
     private final OShopService shopService;
     private final OShopPlatformService platformService;
+    private final PlatformOAuthSupport oauth;
 
+    @PreAuthorize("@ss.hasPermi('shop:shop:edit')")
     @PostMapping("/update_token")
     @ResponseBody
     public AjaxResult getToken(@RequestBody GoodsPullRequest req)   {
@@ -56,7 +60,7 @@ public class DouOAuthController {
         if(token.getCode()!=0) {
             return AjaxResult.error(ResultVoEnum.API_FAIL.getIndex(), token.getMsg());
         }else{
-            shopService.updateSessionKey(req.getShopId(), token.getData().getAccessToken());
+            oauth.saveSession(req.getShopId(), token.getData().getAccessToken());
         }
         return AjaxResult.success();
     }

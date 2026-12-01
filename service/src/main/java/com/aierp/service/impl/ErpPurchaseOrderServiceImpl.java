@@ -17,7 +17,7 @@ import com.aierp.mapper.ErpPurchaseOrderMapper;
 import com.aierp.mapper.ErpPurchaseOrderShipMapper;
 import com.aierp.mapper.OGoodsSkuMapper;
 import com.aierp.service.ErpPurchaseOrderService;
-import com.aierp.utils.DateUtils;
+import com.aierp.common.utils.DateUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -83,7 +83,7 @@ public class ErpPurchaseOrderServiceImpl extends ServiceImpl<ErpPurchaseOrderMap
             boolean b = DateHelper.isValidDate(bo.getOrderDate());
             if(b){
 //                queryWrapper.eq(ErpPurchaseOrder::getOrderDate,bo.getOrderDate());
-                queryWrapper.last(" and order_date = '"+bo.getOrderDate()+"'");
+                queryWrapper.eq(ErpPurchaseOrder::getOrderDate, bo.getOrderDate());
             }
         }
         pageQuery.setOrderByColumn("order_time");

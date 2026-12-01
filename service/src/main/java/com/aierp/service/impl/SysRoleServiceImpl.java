@@ -11,7 +11,7 @@ import com.aierp.mapper.SysRoleMapper;
 import com.aierp.mapper.SysRoleMenuMapper;
 import com.aierp.mapper.SysUserRoleMapper;
 import com.aierp.service.ISysRoleService;
-import com.aierp.utils.SpringUtils;
+import com.aierp.common.utils.SpringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

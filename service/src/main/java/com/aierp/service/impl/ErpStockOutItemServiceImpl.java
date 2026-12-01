@@ -4,7 +4,7 @@ import com.aierp.model.query.ShopDailyRequest;
 import com.aierp.model.entity.ErpStockOutItem;
 import com.aierp.mapper.ErpStockOutItemMapper;
 import com.aierp.service.ErpStockOutItemService;
-import com.aierp.utils.StringUtils;
+import com.aierp.common.utils.StringUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 

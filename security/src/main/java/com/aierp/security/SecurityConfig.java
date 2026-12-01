@@ -8,6 +8,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -25,6 +26,7 @@ import jakarta.servlet.DispatcherType;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Autowired
@@ -71,23 +73,13 @@ public class SecurityConfig {
                         // 允许所有OPTIONS请求
                         .requestMatchers("/home").permitAll()
                         .requestMatchers(HttpMethod.GET, "/favicon.ico").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/tao/order/get_detail").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/*/order/get_detail").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/refund/get_detail").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/images/preview/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/system/config/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/captchaImage").permitAll()
+                        .requestMatchers(HttpMethod.GET, publicConfigPaths()).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/sys-api/captchaImage").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/sys-api/system/config/**").permitAll()
-                        .requestMatchers("/pdd/oauth_callback").permitAll()
-                        // 允许直接访问授权登录接口
+                        .requestMatchers("/pdd/oauth_callback", "/api/oms-api/pdd/oauth_callback",
+                                "/api/oms-api/tao/oauth_callback", "/api/oms-api/tao/code_callback").permitAll()
                         .requestMatchers(HttpMethod.POST, "/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/sys-api/login").permitAll()
-                        // SSE 推送通知放行
-                        .requestMatchers("/api/erp-api/sse/notify_msg").permitAll()
-                        // AI简报接口放行
-                        .requestMatchers(HttpMethod.GET, "/api/ai/brief").permitAll()
-                        // 允许 SpringMVC 的默认错误地址匿名访问
                         .requestMatchers("/error").permitAll()
                         // 其他所有接口必须有Authority信息，Authority在登录成功后的UserDetailsImpl对象中默认设置"ROLE_USER"
                         //.requestMatchers("/**").hasAnyAuthority("ROLE_USER")
@@ -100,6 +92,16 @@ public class SecurityConfig {
         // 添加Logout filter
         http.logout(logout -> logout.logoutUrl("/api/sys-api/logout").logoutSuccessHandler(logoutSuccessHandler));
         return http.build();
+    }
+
+    private static String[] publicConfigPaths() {
+        String[] keys = {"sys.name", "sys.name.mms", "sys.name.vms", "sys.account.captchaEnabled"};
+        String[] paths = new String[keys.length * 2];
+        for (int i = 0; i < keys.length; i++) {
+            paths[i * 2] = "/api/sys-api/system/config/getConfigValue/" + keys[i];
+            paths[i * 2 + 1] = "/api/sys-api/system/config/configKey/" + keys[i];
+        }
+        return paths;
     }
 
     @Bean

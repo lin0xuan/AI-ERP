@@ -32,7 +32,10 @@ public class MyBatisPaginationInterceptor implements InnerInterceptor {
             return;
         }
         long size = page.getSize();
-        if (size <= 0) return;
+        if (size <= 0 || size > 200) {
+            size = 10;
+            page.setSize(size);
+        }
 
         String originalSql = boundSql.getSql();
 

@@ -6,7 +6,7 @@ import com.aierp.model.request.StockOutItemRequest;
 import com.aierp.mapper.ErpStockOutMapper;
 import com.aierp.mapper.OOrderStockingMapper;
 import com.aierp.service.*;
-import com.aierp.utils.DateUtils;
+import com.aierp.common.utils.DateUtils;
 import com.aierp.model.vo.GoodsSkuInventoryVo;
 import com.aierp.model.request.StockOutCreateRequest;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;

@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getToken } from './auth'
+import { getToken, removeToken } from './auth'
 
 const service = axios.create({
   baseURL: import.meta.env.VITE_APP_BASE_API,
@@ -26,12 +26,13 @@ service.interceptors.response.use(
   },
   (error) => {
     if (error.response?.status === 401) {
+      removeToken()
       ElMessageBox.confirm('登录已过期，请重新登录', '提示', {
         confirmButtonText: '重新登录',
         cancelButtonText: '取消',
         type: 'warning',
       }).then(() => {
-        localStorage.clear()
+        removeToken()
         window.location.href = '/login'
       })
     } else {

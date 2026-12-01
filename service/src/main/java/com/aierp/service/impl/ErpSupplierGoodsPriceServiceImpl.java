@@ -2,7 +2,7 @@ package com.aierp.service.impl;
 
 import com.aierp.common.PageQuery;
 import com.aierp.common.PageResult;
-import com.aierp.utils.StringUtils;
+import com.aierp.common.utils.StringUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;

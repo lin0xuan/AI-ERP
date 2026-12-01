@@ -44,6 +44,9 @@ public class FastJson2JsonRedisSerializer<T> implements RedisSerializer<T>
         }
         String str = new String(bytes, DEFAULT_CHARSET);
 
-        return JSON.parseObject(str, clazz, JSONReader.Feature.SupportAutoType);
+        // 只接受本项目和 JDK 集合/时间类型，避免 autoType 反序列化任意类。
+        return JSON.parseObject(str, clazz,
+                JSONReader.autoTypeFilter("com.aierp.", "java.util.", "java.time.", "java.lang.", "java.math."),
+                JSONReader.Feature.SupportAutoType);
     }
 }

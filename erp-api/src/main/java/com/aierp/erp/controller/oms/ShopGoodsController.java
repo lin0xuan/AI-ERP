@@ -195,10 +195,7 @@ public class ShopGoodsController extends BaseController {
     @PutMapping("/sku/edit")
     public AjaxResult editSku(@RequestBody OGoodsSku sku) {
 
-//        ResultVo resultVo = skuService.updateSku(sku);
-//        if(resultVo.getCode()==0) return AjaxResult.success();
-//        else return AjaxResult.error(resultVo.getMsg());
-        return AjaxResult.success();
+        return AjaxResult.error("SKU 修改未保存");
     }
 
     /**

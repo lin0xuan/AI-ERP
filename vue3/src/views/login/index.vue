@@ -140,12 +140,17 @@ async function handleLogin() {
 
   try {
     await userStore.Login({ ...loginForm })
-    router.push(redirect.value || '/')
+    router.push(safeRedirect(redirect.value))
   } catch {
     if (captchaEnabled.value) getCode()
   } finally {
     loading.value = false
   }
+}
+
+function safeRedirect(value?: string) {
+  if (value && value.startsWith('/') && !value.startsWith('//') && !value.includes('://')) return value
+  return '/'
 }
 
 onMounted(async () => {

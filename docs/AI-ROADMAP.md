@@ -141,13 +141,11 @@
 
 ### 5.1 代码级 TODO（高优先级）
 
-| 文件 | 方法 | 问题 | 影响 |
+| 文件 | 方法 | 状态 | 说明 |
 |------|------|------|------|
-| `MessageScheduler.java` | `checkStockLow()` | 已按 SKU 预警线和可用库存扫描 | 单次最多 20 条 |
-| `MessageScheduler.java` | `checkOrderTimeout()` | 已统计超过 4 小时未发货的新订单和待发货订单 | 同标题 12 小时内不重复 |
-| `MqConsumer.java` | `handleOrderMessage()` | 空方法，仅注释 | Kafka 订单消息不处理 |
-| `MqConsumer.java` | `handleRefundMessage()` | 空方法，仅注释 | Kafka 退款消息不处理 |
-| `MqConsumer.java` | `handleShipMessage()` | 空方法，仅注释 | Kafka 发货消息不处理 |
+| `MessageScheduler.java` | `checkStockLow()` | 已实现 | 按 SKU 预警线和可用库存扫描，单次最多 20 条 |
+| `MessageScheduler.java` | `checkOrderTimeout()` | 已实现 | 统计超过 4 小时未发货的新订单和待发货订单，同标题 12 小时内不重复 |
+| `MqConsumer.java` | `handleOrderMessage()` 等 | 已实现 | 没有 Kafka 时由业务入口直接调用，写入站内消息并通知外部渠道 |
 
 ### 5.2 功能缺失（中优先级）
 
@@ -162,10 +160,8 @@
 
 | 平台 | 需要做的事 | 工作量 |
 |------|------------|--------|
-| 微信小店 (500) | ShopPullApiServiceImpl 添加 switch 分支 + model 转换 | 3-5 天 |
-| 快手 (600) | ShopPullApiServiceImpl 添加 switch 分支 + model 转换 | 3-5 天 |
-| 小红书 (700) | ShopPullApiServiceImpl 添加 switch 分支 + model 转换 | 3-5 天 |
-| JD/DOU 验证 | 测试现有 JD/DOU 拉取逻辑是否正确 | 各 1 天 |
+| 微信小店 / 快手 / 小红书 | 拉取分支已写在各自的 `*ShopPull` | 需要用真实店铺凭证验证字段 |
+| 京东 / 抖店 | 拉取分支已存在 | 需要用真实店铺凭证验证字段 |
 
 ---
 
@@ -175,8 +171,7 @@
 
 | 任务 | 说明 | 工作量 |
 |------|------|--------|
-| 实现 `MessageScheduler.checkStockLow()` | 查询低库存商品并生成预警消息 | 1 天 |
-| 实现 `MessageScheduler.checkOrderTimeout()` | 查询超时未发货订单并生成预警 | 1 天 |
+| 库存和发货超时预警 | `MessageScheduler` 已按 SKU 和订单状态扫描 | 已完成 |
 | Navbar 通知类型补全 | 添加 `stock_low`、`order_timeout` 中文映射 | 0.5 天 |
 
 ### P1 — 短期（1-2 周）

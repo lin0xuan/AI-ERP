@@ -8,6 +8,8 @@ spring:
     redis:
       host: 127.0.0.1
       port: 6379
+      # 与 docker-compose 的 REDIS_PASSWORD 保持一致。默认是 changeme。
+      password: changeme
 
 token:
   # 至少 32 个字符的随机串

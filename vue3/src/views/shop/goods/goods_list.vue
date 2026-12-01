@@ -255,7 +255,8 @@ function handleSelectionChange() {}
 function handleViewSkuList(row: any) { skuList.value = row.skuList || []; skuOpen.value = true }
 function handleUpdate(row: any) { Object.assign(form, row); if (row.price) form.price = row.price / 100; open.value = true }
 function submitForm() {
-  updateGoods(form).then((res: any) => {
+  const payload = { ...form, price: form.price == null || form.price === '' ? form.price : Math.round(Number(form.price) * 100) }
+  updateGoods(payload).then((res: any) => {
     if (res.code === 200) { ElMessage.success('修改成功'); open.value = false; getList() }
     else ElMessage.error(res.msg)
   })

@@ -3,6 +3,9 @@ package com.aierp.security;
 
 import com.aierp.common.AjaxResult;
 import com.aierp.enums.HttpStatus;
+import com.aierp.enums.UserStatus;
+import com.aierp.model.entity.SysUser;
+import com.aierp.service.ISysUserService;
 import com.alibaba.fastjson2.JSON;
 
 import jakarta.servlet.FilterChain;
@@ -32,6 +35,8 @@ import java.io.PrintWriter;
 public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
     @Autowired
     private TokenService tokenService;
+    @Autowired
+    private ISysUserService userService;
     /**
      * 需要拦截的请求头信息
      */
@@ -47,24 +52,12 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
 //        if(StringUtils.isEmpty(token)){
 //            token = request.getParameter("token");
 //        }
-        String url = request.getRequestURI();
-//        log.info("intercept " + url);
-//        log.info("token: " + token); || request.getRequestURI().equals("/getInfo") || request.getRequestURI().equals("/logout")
-        if (request.getRequestURI().equals("/login")
-                || url.contains("/login")
-                || url.contains("/captchaImage")
-                || url.contains("/order/get_detail")
-                || url.contains("/refund/get_detail")
-                || url.contains("/system/config")
-                || url.contains("/oauth_callback")
-                || url.contains("/sse/notify_msg")
-        ) {
-            // 登录页面，放行 || request.getRequestURI().equals("/order/get_detail")
+        if (isAnonymous(request)) {
             chain.doFilter(request, response);
             return;
         }
         LoginUser loginUser = tokenService.getLoginUser(request);
-        if (loginUser != null) {
+        if (loginUser != null && accountStillActive(loginUser)) {
             tokenService.verifyToken(loginUser);
             UsernamePasswordAuthenticationToken authenticationToken = new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
             authenticationToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
@@ -76,7 +69,49 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    /** 只放行精确的登录、验证码和平台回跳。不能用 contains，否则路径里带 login 或 config 就会跳过令牌。 */
+    private boolean isAnonymous(HttpServletRequest request) {
+        String url = request.getRequestURI();
+        return "/login".equals(url)
+                || "/api/sys-api/login".equals(url)
+                || "/captchaImage".equals(url)
+                || "/api/sys-api/captchaImage".equals(url)
+                || "/favicon.ico".equals(url)
+                || "/home".equals(url)
+                || "/error".equals(url)
+                || url.endsWith("/oauth_callback")
+                || url.endsWith("/code_callback")
+                || isPublicConfig(url);
+    }
+
+    private boolean isPublicConfig(String url) {
+        for (String key : new String[]{"sys.name", "sys.name.mms", "sys.name.vms", "sys.account.captchaEnabled"}) {
+            if (url.equals("/api/sys-api/system/config/getConfigValue/" + key)
+                    || url.equals("/api/sys-api/system/config/configKey/" + key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean accountStillActive(LoginUser loginUser) {
+        try {
+            SysUser dbUser = userService.selectUserById(loginUser.getUserId());
+            if (dbUser == null
+                    || UserStatus.DISABLE.getCode().equals(dbUser.getStatus())
+                    || UserStatus.DELETED.getCode().equals(dbUser.getDelFlag())) {
+                tokenService.delLoginUser(loginUser.getToken());
+                return false;
+            }
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("校验账号状态失败，拒绝本次请求: {}", ex.toString());
+            return false;
+        }
+    }
+
     private void fallback(String message, HttpServletResponse response) {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setCharacterEncoding("UTF-8");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         PrintWriter writer = null;

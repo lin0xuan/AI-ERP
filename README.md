@@ -166,7 +166,7 @@ $env:DEEPSEEK_API_KEY="your-api-key"
 docker compose up -d
 ```
 
-这会启动 MySQL 8.4 和 Redis 7，并把初始化 SQL 导入空数据卷。默认 root 密码是 `changeme`，可用 `MYSQL_PASSWORD` 覆盖，并写进 `config/application.yml`。
+这会启动 MySQL 8.4 和 Redis 7。空数据卷会按顺序导入全量 SQL、Amazon/Shopify、AI 记忆、数据中台菜单、业务工作台菜单和 AI 追踪表。默认 root 密码是 `changeme`，可用 `MYSQL_PASSWORD` 覆盖，并写进 `config/application.yml`。已有数据卷不会重复执行这些脚本。
 
 ### 4. 构建并启动后端
 
