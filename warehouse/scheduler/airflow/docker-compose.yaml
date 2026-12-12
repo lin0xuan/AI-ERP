@@ -1,0 +1,15 @@
+services:
+  airflow:
+    image: apache/airflow:2.9.3
+    container_name: erp-airflow
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+      AIRFLOW__WEBSERVER__BASE_URL: http://127.0.0.1:8090
+    volumes:
+      - ./dags:/opt/airflow/dags
+    ports:
+      - "8090:8080"
+    restart: unless-stopped

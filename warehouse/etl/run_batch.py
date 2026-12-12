@@ -1,0 +1,272 @@
+# -*- coding: utf-8 -*-
+"""
+离线数仓调度入口
+================
+任务依赖：EXTRACT(ODS) -> DWD_FACTS -> DIM_GOODS_SCD -> DWS -> ADS -> DQ
+
+用法：
+  python etl/run_batch.py init                           # 建库建表 + 维表 + 全量回刷
+  python etl/run_batch.py full                           # 全量重跑（不建表）
+  python etl/run_batch.py daily --date 2026-11-30        # T+1 增量（含 3 天回刷窗口）
+  python etl/run_batch.py backfill --from 2026-11-01 --to 2026-11-30
+  python etl/run_batch.py dq --date 2026-11-30
+  python etl/run_batch.py status
+"""
+import argparse, json, os, sys, time, traceback
+from datetime import datetime, timedelta, date
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, '_libs'))
+import pymysql
+
+CONF_PATH = os.path.join(ROOT, 'conf', 'warehouse.json')
+with open(CONF_PATH, encoding='utf-8') as f:
+    CONF = json.load(f)
+
+SQL_DIR = os.path.join(ROOT, 'sql')
+RULES_PATH = os.path.join(ROOT, 'dq', 'rules.json')
+LOOKBACK = CONF.get('lookback_days', 2)
+
+
+def log(msg):
+    print('[wh] %s' % msg, flush=True)
+
+
+def conn(with_db=True):
+    cfg = dict(CONF['mysql'])
+    cfg['autocommit'] = False
+    if not with_db:
+        cfg.pop('database', None)
+    c = pymysql.connect(**cfg)
+    c.cursor().execute("SET NAMES utf8mb4")
+    return c
+
+
+def split_sql(text):
+    lines = []
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith('--') or s == '':
+            continue
+        lines.append(line)
+    body = '\n'.join(lines)
+    return [x.strip() for x in body.split(';') if x.strip()]
+
+
+def run_sql_file(cur, path, variables):
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    for k, v in variables.items():
+        cur.execute('SET @%s = %%s' % k, (v,))
+    for stmt in split_sql(text):
+        cur.execute(stmt)
+
+
+def count_rows(cur, table, col, start, end):
+    cur.execute('SELECT COUNT(*) FROM %s WHERE %s BETWEEN %%s AND %%s' % (table, col), (start, end))
+    return cur.fetchone()[0]
+
+
+TASKS = {
+    'EXTRACT': dict(layer='ods', sql=['60_ods_extract.sql'],
+                    count=('ods.ods_sales_order', '_biz_date')),
+    'DIMS': dict(layer='dwd', sql=['70_dwd_dims.sql'], count=None),
+    'DWD_FACTS': dict(layer='dwd', sql=['71_dwd_facts.sql'],
+                      count=('dwd.dwd_sales_order', 'order_date')),
+    'DIM_GOODS_SCD': dict(layer='dwd', sql=['75_dim_goods_scd.sql'], count=None),
+    'DWS': dict(layer='dws', sql=['80_dws_build.sql'],
+                count=('dws.dws_sales_day_shop', 'stat_date')),
+    'ADS': dict(layer='ads', sql=['90_ads_build.sql'],
+                count=('ads.ads_gmv_day', 'stat_date')),
+}
+
+
+def record_batch(c, biz_date, layer, task, status, row_count=0, retry=0, err=None, started=None):
+    cur = c.cursor()
+    cur.execute("""INSERT INTO ods.etl_batch (biz_date, layer, task, status, row_count, retry_cnt, started_at, finished_at, error_msg)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   ON DUPLICATE KEY UPDATE status=VALUES(status), row_count=VALUES(row_count),
+                     retry_cnt=VALUES(retry_cnt), finished_at=VALUES(finished_at), error_msg=VALUES(error_msg)""",
+                (biz_date, layer, task, status, row_count, retry, started or datetime.now(),
+                 datetime.now() if status != 'RUNNING' else None, err))
+    c.commit()
+
+
+def run_task(biz_date, task, win_start, win_end, batch_id, retries=2):
+    spec = TASKS[task]
+    for attempt in range(retries + 1):
+        c = conn()
+        try:
+            cur = c.cursor()
+            record_batch(c, biz_date, spec['layer'], task, 'RUNNING', retry=attempt)
+            t0 = time.time()
+            for f in spec['sql']:
+                run_sql_file(cur, os.path.join(SQL_DIR, f),
+                             dict(win_start=win_start, win_end=win_end, biz_date=biz_date,
+                                  batch_id=batch_id, now=datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+            c.commit()
+            rows = 0
+            if spec['count']:
+                rows = count_rows(cur, spec['count'][0], spec['count'][1], win_start, win_end)
+            record_batch(c, biz_date, spec['layer'], task, 'SUCCESS', rows, attempt)
+            log('%-14s SUCCESS  %6d 行  %.2fs  [%s ~ %s]' % (task, rows, time.time() - t0, win_start, win_end))
+            c.close()
+            return rows
+        except Exception as e:
+            c.rollback()
+            record_batch(c, biz_date, spec['layer'], task, 'FAILED', 0, attempt, str(e)[:480])
+            c.close()
+            if attempt >= retries:
+                log('%-14s FAILED  %s' % (task, e))
+                raise
+            log('%-14s 第 %d 次失败，重试：%s' % (task, attempt + 1, e))
+            time.sleep(1)
+
+
+def ensure_ddl(c):
+    cur = c.cursor()
+    for f in ['00_databases.sql', '10_ods_ddl.sql', '20_dwd_ddl.sql',
+              '30_dws_ddl.sql', '40_ads_ddl.sql', '50_dq_ddl.sql']:
+        log('执行 DDL ' + f)
+        run_sql_file(cur, os.path.join(SQL_DIR, f), {})
+    c.commit()
+
+
+def build_dims(c, biz_date):
+    cur = c.cursor()
+    log('重建维表')
+    run_sql_file(cur, os.path.join(SQL_DIR, '70_dwd_dims.sql'), {})
+    cur.execute('SET @biz_date = %s', (biz_date,))
+    run_sql_file(cur, os.path.join(SQL_DIR, '75_dim_goods_scd.sql'), dict(biz_date=biz_date))
+    c.commit()
+
+
+def run_dq(biz_date):
+    with open(RULES_PATH, encoding='utf-8') as f:
+        rules = json.load(f)['rules']
+    c = conn()
+    cur = c.cursor()
+    cur.execute('DELETE FROM dq.dq_result WHERE stat_date = %s', (biz_date,))
+    cur.execute('DELETE FROM dq.dq_batch WHERE stat_date = %s', (biz_date,))
+    passed = failed = 0
+    total_check = total_fail = 0
+    weight_sum = weight_ok = 0.0
+    details = []
+    for r in rules:
+        try:
+            cur.execute('SET @biz_date = %s', (biz_date,))
+            cur.execute(r['sql'])
+            row = cur.fetchone()
+            check_rows = int(row[0] or 0)
+            fail_rows = int(row[1] or 0)
+        except Exception as e:
+            check_rows, fail_rows = 0, 1
+            log('规则执行异常 %s: %s' % (r['id'], e))
+        fail_rows = min(fail_rows, check_rows) if check_rows else fail_rows
+        rate = 1.0 if check_rows == 0 else (check_rows - fail_rows) / float(check_rows)
+        status = 'PASS' if fail_rows == 0 else 'FAIL'
+        if status == 'PASS':
+            passed += 1
+        else:
+            failed += 1
+        total_check += check_rows
+        total_fail += fail_rows
+        weight_sum += r['weight']
+        weight_ok += r['weight'] * rate
+        details.append((r, check_rows, fail_rows, rate, status))
+        cur.execute("""INSERT INTO dq.dq_result (stat_date, rule_id, table_name, check_rows, fail_rows, pass_rate, severity, status, detail, created_at)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())
+                       ON DUPLICATE KEY UPDATE check_rows=VALUES(check_rows), fail_rows=VALUES(fail_rows),
+                         pass_rate=VALUES(pass_rate), status=VALUES(status)""",
+                    (biz_date, r['id'], r['table'], check_rows, fail_rows, round(rate * 100, 4),
+                     r['severity'], status, r['name']))
+    # 评分 = 行级加权通过率 - 命中规则的严重度扣分（单行脏数据也能被扣出来）
+    base_score = 100.0 * weight_ok / weight_sum if weight_sum else 0.0
+    penalty = 0.0
+    for r, check_rows, fail_rows, rate, status in details:
+        if status == 'FAIL':
+            penalty += {'high': 2.0, 'mid': 1.0, 'low': 0.5}.get(r['severity'], 1.0)
+    score = round(max(0.0, base_score - penalty), 2)
+    cur.execute("""INSERT INTO dq.dq_batch (stat_date, total_rules, passed_rules, failed_rules, check_rows, fail_rows, score, created_at)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,NOW())
+                   ON DUPLICATE KEY UPDATE total_rules=VALUES(total_rules), passed_rules=VALUES(passed_rules),
+                     failed_rules=VALUES(failed_rules), check_rows=VALUES(check_rows), fail_rows=VALUES(fail_rows), score=VALUES(score)""",
+                (biz_date, len(rules), passed, failed, total_check, total_fail, score))
+    record_batch(c, biz_date, 'dq', 'DQ', 'SUCCESS', len(rules))
+    c.commit()
+    c.close()
+    log('DQ 完成：%d 条规则，通过 %d，失败 %d，质量分 %.2f' % (len(rules), passed, failed, score))
+    return dict(date=str(biz_date), total=len(rules), passed=passed, failed=failed,
+                check_rows=total_check, fail_rows=total_fail, score=score,
+                failed_rules=[d[0]['id'] + ' ' + d[0]['name'] for d in details if d[4] == 'FAIL'])
+
+
+def process_date(d, win_start, win_end, batch_id, do_dq=True):
+    log('==== 处理业务日期 %s（窗口 %s ~ %s）====' % (d, win_start, win_end))
+    for t in ['EXTRACT', 'DIMS', 'DWD_FACTS', 'DIM_GOODS_SCD', 'DWS', 'ADS']:
+        run_task(d, t, win_start, win_end, batch_id)
+    if do_dq:
+        return run_dq(d)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cmd', choices=['init', 'full', 'daily', 'backfill', 'dq', 'status'])
+    ap.add_argument('--date')
+    ap.add_argument('--from', dest='start_date')
+    ap.add_argument('--to', dest='end_date')
+    args = ap.parse_args()
+
+    if args.cmd == 'status':
+        c = conn(); cur = c.cursor()
+        cur.execute("""SELECT biz_date, layer, task, status, row_count, ROUND(TIMESTAMPDIFF(SECOND, started_at, finished_at),1)
+                       FROM ods.etl_batch ORDER BY biz_date DESC, id DESC LIMIT 20""")
+        for r in cur.fetchall():
+            print(r)
+        cur.execute("SELECT stat_date, total_rules, passed_rules, failed_rules, score FROM dq.dq_batch ORDER BY stat_date DESC LIMIT 10")
+        print('--- DQ ---')
+        for r in cur.fetchall():
+            print(r)
+        c.close(); return
+
+    if args.cmd == 'init':
+        c = conn(with_db=False); ensure_ddl(c); c.close()
+        process_date(CONF['min_date'], CONF['min_date'], CONF['max_date'], 1)
+        run_dq(CONF['max_date'])
+        return
+
+    if args.cmd == 'full':
+        process_date(CONF['min_date'], CONF['min_date'], CONF['max_date'], 1)
+        run_dq(CONF['max_date'])
+        return
+
+    if args.cmd == 'dq':
+        assert args.date, 'dq 需要 --date'
+        r = run_dq(args.date)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return
+
+    if args.cmd == 'daily':
+        assert args.date, 'daily 需要 --date'
+        d = datetime.strptime(args.date, '%Y-%m-%d').date()
+        ws = d - timedelta(days=LOOKBACK)
+        process_date(d, ws, d, int(time.time()) % 100000)
+        return
+
+    if args.cmd == 'backfill':
+        s = datetime.strptime(args.start_date, '%Y-%m-%d').date()
+        e = datetime.strptime(args.end_date, '%Y-%m-%d').date()
+        cur_d = s
+        ok = 0
+        while cur_d <= e:
+            ws = cur_d - timedelta(days=LOOKBACK)
+            process_date(cur_d, ws, cur_d, int(time.time()) % 100000)
+            ok += 1
+            cur_d += timedelta(days=1)
+        log('补数完成：%d 天' % ok)
+        return
+
+
+if __name__ == '__main__':
+    main()

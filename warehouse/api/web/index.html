@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>启航电商 · 数据仓库看板</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{--bg:#0f1216;--card:#171b21;--line:#252b33;--fg:#e8eaed;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#58a6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+  header{padding:20px 28px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+  h1{font-size:18px;margin:0;font-weight:600}
+  .meta{color:var(--dim);font-size:12px}
+  main{padding:20px 28px 60px;max-width:1280px;margin:0 auto}
+  .grid{display:grid;gap:14px}
+  .k4{grid-template-columns:repeat(4,1fr)}
+  .k2{grid-template-columns:1fr 1fr}
+  @media(max-width:900px){.k4{grid-template-columns:1fr 1fr}.k2{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .card h2{font-size:13px;margin:0 0 12px;color:var(--dim);font-weight:500;letter-spacing:.3px}
+  .kpi{font-size:26px;font-weight:600;letter-spacing:-.5px}
+  .sub{color:var(--dim);font-size:12px;margin-top:6px}
+  .up{color:var(--ok)}.down{color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line)}
+  th{color:var(--dim);font-weight:500;font-size:12px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .bar{height:8px;border-radius:4px;background:#222831;overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--acc)}
+  .tag{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;border:1px solid var(--line)}
+  .tag.ok{color:var(--ok);border-color:#1f4d2a}.tag.bad{color:var(--bad);border-color:#5c2120}
+  svg{display:block;width:100%;height:180px}
+  .muted{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>启航电商 · 离线数仓看板</h1>
+  <span class="meta" id="hdr">加载中…</span>
+</header>
+<main>
+  <div class="card" id="rtCard" style="margin-bottom:14px">
+    <h2>实时链路　MySQL binlog → Flink CDC → Kafka → Flink 10s 窗口 → MySQL</h2>
+    <div class="grid k4">
+      <div><div class="kpi" id="rt5gmv">-</div><div class="sub">近 5 分钟 GMV</div></div>
+      <div><div class="kpi" id="rt5cnt">-</div><div class="sub">近 5 分钟订单数</div></div>
+      <div><div class="kpi" id="rtlag">-</div><div class="sub">端到端延迟（事件→落表）</div></div>
+      <div><div class="kpi" id="rttotal">-</div><div class="sub">累计 CDC 事件</div></div>
+    </div>
+    <svg id="rtchart" viewBox="0 0 600 90" preserveAspectRatio="none" style="height:90px;margin-top:12px"></svg>
+    <div class="muted" id="rtnote">连接中…</div>
+  </div>
+
+  <div class="grid k4" id="kpis"></div>
+
+  <div class="grid k2" style="margin-top:14px">
+    <div class="card">
+      <h2>近 30 日 GMV 与 7 日移动平均</h2>
+      <svg id="chart" viewBox="0 0 600 180" preserveAspectRatio="none"></svg>
+      <div class="muted" id="chartNote"></div>
+    </div>
+    <div class="card">
+      <h2>品类贡献（当日）</h2>
+      <div id="cats"></div>
+    </div>
+  </div>
+
+  <div class="grid k2" style="margin-top:14px">
+    <div class="card">
+      <h2>店铺履约 SLA（当日）</h2>
+      <div id="sla"></div>
+    </div>
+    <div class="card">
+      <h2>供应商评分（30 日滚动）</h2>
+      <div id="sup"></div>
+    </div>
+  </div>
+
+  <div class="grid k2" style="margin-top:14px">
+    <div class="card">
+      <h2>库存周转 TOP（当日）</h2>
+      <div id="turn"></div>
+    </div>
+    <div class="card">
+      <h2>数据质量</h2>
+      <div id="dq"></div>
+    </div>
+  </div>
+</main>
+<script>
+const fmt = n => (n===null||n===undefined) ? '-' : (typeof n==='number' ? n.toLocaleString('zh-CN',{maximumFractionDigits:2}) : n);
+const money = n => n===null||n===undefined ? '-' : '¥' + Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0});
+async function get(u){ const r = await fetch(u); return r.json(); }
+
+function kpiCard(title, value, sub){ return '<div class="card"><h2>'+title+'</h2><div class="kpi">'+value+'</div><div class="sub">'+(sub||'')+'</div></div>'; }
+
+async function boot(){
+  const h = await get('/api/health');
+  document.getElementById('hdr').textContent = '最新分区 ' + h.latest_date + ' · API ' + h.time;
+
+  const d = h.latest_date;
+  const k = await get('/api/kpi?date='+d);
+  const dod = k.dod_rate;
+  const dodTxt = dod===null||dod===undefined ? '-' : (dod>0?'+':'') + dod + '%';
+  const dodCls = dod>0?'up':(dod<0?'down':'');
+  document.getElementById('kpis').innerHTML =
+      kpiCard('当日 GMV', money(k.gmv), '订单 ' + fmt(k.order_cnt) + ' 单 · 客单价 ' + money(k.aov))
+    + kpiCard('环比（DoD）', '<span class="'+dodCls+'">'+dodTxt+'</span>', '昨日 GMV ' + money(k.prev_gmv))
+    + kpiCard('7 日移动平均', money(k.ma7_gmv), '平滑日常波动')
+    + kpiCard('退款金额', money(k.refund_amount), '优惠让利 ' + money(k.discount_amount));
+
+  const t = await get('/api/trend?days=30');
+  drawChart(t.points);
+
+  const c = await get('/api/category?date='+d);
+  document.getElementById('cats').innerHTML = '<table><tr><th>一级品类</th><th class="num">GMV</th><th class="num">占比</th><th style="width:32%"></th></tr>'
+    + c.categories.map(x=>'<tr><td>'+x.category_l1+'</td><td class="num">'+money(x.gmv)+'</td><td class="num">'+x.gmv_share+'%</td><td><div class="bar"><i style="width:'+x.gmv_share+'%"></i></div></td></tr>').join('')
+    + '</table>';
+
+  const s = await get('/api/sla?date='+d);
+  document.getElementById('sla').innerHTML = '<table><tr><th>店铺</th><th class="num">发货单</th><th class="num">24h 发货率</th><th class="num">48h 发货率</th><th class="num">平均时长(h)</th></tr>'
+    + s.shops.map(x=>'<tr><td>'+(x.shop_name||x.shop_id)+'</td><td class="num">'+fmt(x.ship_cnt)+'</td><td class="num">'+x.within_24h_rate+'%</td><td class="num">'+x.within_48h_rate+'%</td><td class="num">'+x.avg_ship_hours+'</td></tr>').join('')
+    + '</table>';
+
+  const sp = await get('/api/suppliers?date='+d);
+  document.getElementById('sup').innerHTML = '<table><tr><th>供应商</th><th class="num">采购单</th><th class="num">准时率</th><th class="num">短装率</th><th class="num">评分</th></tr>'
+    + sp.suppliers.map(x=>'<tr><td>'+(x.supplier_name||x.supplier_id)+'</td><td class="num">'+x.po_cnt+'</td><td class="num">'+x.ontime_rate+'%</td><td class="num">'+x.short_rate+'%</td><td class="num">'+(x.score>=80?'<span class="tag ok">'+x.score+'</span>':'<span class="tag bad">'+x.score+'</span>')+'</td></tr>').join('')
+    + '</table>';
+
+  const tn = await get('/api/turnover?date='+d+'&top=8');
+  document.getElementById('turn').innerHTML = '<table><tr><th>商品</th><th class="num">库存金额</th><th class="num">30 日销量</th><th class="num">周转天数</th></tr>'
+    + tn.top.map(x=>'<tr><td>'+(x.goods_name||x.sku_id)+'</td><td class="num">'+money(x.inv_amount)+'</td><td class="num">'+fmt(x.sales_qty_30d)+'</td><td class="num">'+(x.turnover_days===null?'-':x.turnover_days)+'</td></tr>').join('')
+    + '</table><div class="muted">SKU 数 '+(tn.summary?tn.summary.sku_cnt:'-')+' · 平均周转 '+(tn.summary?tn.summary.avg_turnover_days:'-')+' 天</div>';
+
+  const q = await get('/api/dq?date='+d);
+  const ssum = q.summary || {};
+  const bad = q.results.filter(r=>r.status==='FAIL');
+  document.getElementById('dq').innerHTML = '<div class="kpi">'+(ssum.score===undefined?'-':ssum.score)+' 分</div>'
+    + '<div class="sub">'+(ssum.total_rules||0)+' 条规则 · 通过 '+(ssum.passed_rules||0)+' · 失败 '+(ssum.failed_rules||0)+' · 校验 '+(ssum.check_rows||0).toLocaleString()+' 行</div>'
+    + (bad.length? '<table style="margin-top:10px"><tr><th>规则</th><th>说明</th><th class="num">失败行</th></tr>'
+        + bad.map(r=>'<tr><td>'+r.rule_id+'</td><td>'+r.detail+'</td><td class="num">'+r.fail_rows+'</td></tr>').join('')+'</table>'
+      : '<div class="muted" style="margin-top:10px">全部规则通过</div>');
+}
+
+function drawChart(pts){
+  const W=600,H=180,pad=6;
+  const gmv = pts.map(p=>Number(p.gmv)||0), ma = pts.map(p=>Number(p.ma7_gmv)||0);
+  const max = Math.max(...gmv,...ma,1), min = 0;
+  const x = i => pad + i*(W-2*pad)/Math.max(1,pts.length-1);
+  const y = v => H-pad - (v-min)/(max-min)*(H-2*pad);
+  let p1='', p2='';
+  pts.forEach((p,i)=>{ p1 += (i?'L':'M') + x(i).toFixed(1) + ',' + y(gmv[i]).toFixed(1); });
+  pts.forEach((p,i)=>{ p2 += (i?'L':'M') + x(i).toFixed(1) + ',' + y(ma[i]).toFixed(1); });
+  let grid='';
+  for(let k=0;k<=3;k++){ const yy = pad + k*(H-2*pad)/3; grid += '<line x1="'+pad+'" y1="'+yy+'" x2="'+(W-pad)+'" y2="'+yy+'" stroke="#252b33" stroke-width="1"/>'; }
+  document.getElementById('chart').innerHTML = grid
+    + '<path d="'+p1+'" fill="none" stroke="#58a6ff" stroke-width="2"/>'
+    + '<path d="'+p2+'" fill="none" stroke="#d29922" stroke-width="2" stroke-dasharray="5 4"/>';
+  document.getElementById('chartNote').textContent = pts.length ? ((pts[0].stat_date)+' ~ '+(pts[pts.length-1].stat_date)+'　蓝线 GMV　虚线 7 日均线') : '暂无数据';
+}
+
+async function rt(){
+  try{
+    const r = await get('/api/realtime');
+    if(!r.available){
+      document.getElementById('rtnote').textContent = '实时链路未启动：' + (r.error||'');
+      return;
+    }
+    const w5 = r.window_5min || {};
+    document.getElementById('rt5gmv').textContent = money(w5.gmv);
+    document.getElementById('rt5cnt').textContent = fmt(w5.order_cnt);
+    document.getElementById('rtlag').textContent = (r.lag_seconds===null?'-':r.lag_seconds + 's');
+    document.getElementById('rttotal').textContent = fmt((r.cumulative||{}).total_events);
+    document.getElementById('rtnote').textContent = '最近事件 ' + (r.last_cdc||'-') +
+      '　近 5 分钟取消 ' + (w5.cancel_cnt||0) + ' 单　窗口数 ' + (r.windows||[]).length;
+    drawRt((r.windows||[]).slice().reverse());
+  }catch(e){ document.getElementById('rtnote').textContent = '实时接口异常：' + e; }
+}
+
+function drawRt(wins){
+  const W=600,H=90,pad=4;
+  const el = document.getElementById('rtchart');
+  if(!wins.length){ el.innerHTML=''; return; }
+  const max = Math.max(1, ...wins.map(x=>Number(x.order_cnt)||0));
+  const bw = (W-2*pad)/wins.length;
+  let bars='';
+  wins.forEach((x,i)=>{
+    const h = (Number(x.order_cnt)||0)/max*(H-2*pad);
+    bars += '<rect x="'+(pad+i*bw+1)+'" y="'+(H-pad-h)+'" width="'+Math.max(1,bw-2)+'" height="'+h+'" fill="#3fb950" opacity="0.8"/>';
+  });
+  el.innerHTML = '<line x1="'+pad+'" y1="'+(H-pad)+'" x2="'+(W-pad)+'" y2="'+(H-pad)+'" stroke="#252b33"/>' + bars;
+}
+
+boot().catch(e=>{ document.getElementById('hdr').textContent = '加载失败：' + e; });
+rt(); setInterval(rt, 3000);
+</script>
+</body>
+</html>

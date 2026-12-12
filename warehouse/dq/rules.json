@@ -1,0 +1,245 @@
+{
+  "version": "1.0",
+  "rules": [
+    {
+      "id": "ODS_001",
+      "layer": "ods",
+      "name": "订单号唯一",
+      "type": "唯一性",
+      "table": "ods.ods_sales_order",
+      "severity": "high",
+      "weight": 10,
+      "sql": "SELECT COUNT(*), COUNT(*) - COUNT(DISTINCT order_num) FROM ods.ods_sales_order WHERE _biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_002",
+      "layer": "ods",
+      "name": "明细订单引用存在",
+      "type": "参照完整性",
+      "table": "ods.ods_sales_order_item",
+      "severity": "high",
+      "weight": 10,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN o.id IS NULL THEN 1 ELSE 0 END) FROM ods.ods_sales_order_item i LEFT JOIN ods.ods_sales_order o ON o.id = i.order_id WHERE i._biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_003",
+      "layer": "ods",
+      "name": "订单金额恒等式",
+      "type": "对账",
+      "table": "ods.ods_sales_order",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN ABS(amount - (goods_amount + post_fee - seller_discount - platform_discount)) > 0.02 THEN 1 ELSE 0 END) FROM ods.ods_sales_order WHERE _biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_004",
+      "layer": "ods",
+      "name": "订单状态枚举合法",
+      "type": "枚举",
+      "table": "ods.ods_sales_order",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN order_status NOT IN (0,1,2,3,11,12,21,22,29,101) THEN 1 ELSE 0 END) FROM ods.ods_sales_order WHERE _biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_005",
+      "layer": "ods",
+      "name": "发货时间不早于下单",
+      "type": "业务规则",
+      "table": "ods.ods_sales_order",
+      "severity": "high",
+      "weight": 10,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN shipping_time IS NOT NULL AND shipping_time < order_time THEN 1 ELSE 0 END) FROM ods.ods_sales_order WHERE _biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_006",
+      "layer": "ods",
+      "name": "明细数量为正",
+      "type": "业务规则",
+      "table": "ods.ods_sales_order_item",
+      "severity": "high",
+      "weight": 10,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END) FROM ods.ods_sales_order_item WHERE _biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_007",
+      "layer": "ods",
+      "name": "订单核心字段非空",
+      "type": "非空",
+      "table": "ods.ods_sales_order",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN order_num IS NULL OR order_num = '' OR payment IS NULL OR order_time IS NULL THEN 1 ELSE 0 END) FROM ods.ods_sales_order WHERE _biz_date = @biz_date"
+    },
+    {
+      "id": "ODS_008",
+      "layer": "ods",
+      "name": "库存流水 SKU 可关联",
+      "type": "参照完整性",
+      "table": "ods.ods_inventory_operation",
+      "severity": "high",
+      "weight": 10,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN op.id IS NULL THEN 1 ELSE 0 END) FROM ods.ods_inventory_operation o LEFT JOIN ods.ods_goods_sku op ON op.id = o.sku_id WHERE o._biz_date = @biz_date"
+    },
+    {
+      "id": "DWD_001",
+      "layer": "dwd",
+      "name": "订单金额=明细合计",
+      "type": "对账",
+      "table": "dwd.dwd_sales_order",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN ABS(COALESCE(i.amt,0) - o.goods_amount) > 1.0 THEN 1 ELSE 0 END) FROM dwd.dwd_sales_order o LEFT JOIN (SELECT order_id, SUM(item_amount) amt FROM dwd.dwd_sales_order_item GROUP BY order_id) i ON i.order_id = o.order_id WHERE o.order_date = @biz_date"
+    },
+    {
+      "id": "DWD_002",
+      "layer": "dwd",
+      "name": "明细维度挂载完整",
+      "type": "参照完整性",
+      "table": "dwd.dwd_sales_order_item",
+      "severity": "high",
+      "weight": 12,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN category_id IS NULL OR sku_id IS NULL THEN 1 ELSE 0 END) FROM dwd.dwd_sales_order_item WHERE order_date = @biz_date"
+    },
+    {
+      "id": "DWD_003",
+      "layer": "dwd",
+      "name": "订单店铺维度有效",
+      "type": "参照完整性",
+      "table": "dwd.dwd_sales_order",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN s.shop_id IS NULL THEN 1 ELSE 0 END) FROM dwd.dwd_sales_order o LEFT JOIN dwd.dim_shop s ON s.shop_id = o.shop_id WHERE o.order_date = @biz_date"
+    },
+    {
+      "id": "DWD_004",
+      "layer": "dwd",
+      "name": "库存流向枚举合法",
+      "type": "枚举",
+      "table": "dwd.dwd_inventory_flow",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN direction NOT IN (1,2) THEN 1 ELSE 0 END) FROM dwd.dwd_inventory_flow WHERE op_date = @biz_date"
+    },
+    {
+      "id": "DWD_005",
+      "layer": "dwd",
+      "name": "履约时长非负",
+      "type": "业务规则",
+      "table": "dwd.dwd_fulfillment",
+      "severity": "high",
+      "weight": 10,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN ship_hours IS NULL OR ship_hours < 0 THEN 1 ELSE 0 END) FROM dwd.dwd_fulfillment WHERE ship_date = @biz_date"
+    },
+    {
+      "id": "DWD_006",
+      "layer": "dwd",
+      "name": "当日订单非空",
+      "type": "完整性",
+      "table": "dwd.dwd_sales_order",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT 1, CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END FROM dwd.dwd_sales_order WHERE order_date = @biz_date"
+    },
+    {
+      "id": "DWS_001",
+      "layer": "dws",
+      "name": "GMV 与 DWD 对账",
+      "type": "对账",
+      "table": "dws.dws_sales_day_shop",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT 1, CASE WHEN ABS((SELECT COALESCE(SUM(gmv),0) FROM dws.dws_sales_day_shop WHERE stat_date = @biz_date) - (SELECT COALESCE(SUM(payment),0) FROM dwd.dwd_sales_order WHERE is_valid = 1 AND order_date = @biz_date)) > 1 THEN 1 ELSE 0 END"
+    },
+    {
+      "id": "DWS_002",
+      "layer": "dws",
+      "name": "订单数与 DWD 对账",
+      "type": "对账",
+      "table": "dws.dws_sales_day_shop",
+      "severity": "high",
+      "weight": 12,
+      "sql": "SELECT 1, CASE WHEN (SELECT COALESCE(SUM(order_cnt),0) FROM dws.dws_sales_day_shop WHERE stat_date = @biz_date) <> (SELECT COUNT(*) FROM dwd.dwd_sales_order WHERE is_valid = 1 AND order_date = @biz_date) THEN 1 ELSE 0 END"
+    },
+    {
+      "id": "DWS_003",
+      "layer": "dws",
+      "name": "库存不为负",
+      "type": "业务规则",
+      "table": "dws.dws_inv_day_sku",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN close_qty < 0 OR open_qty < 0 THEN 1 ELSE 0 END) FROM dws.dws_inv_day_sku WHERE stat_date = @biz_date"
+    },
+    {
+      "id": "DWS_004",
+      "layer": "dws",
+      "name": "日订单量波动<=80%",
+      "type": "波动",
+      "table": "dws.dws_sales_day_shop",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT 1, CASE WHEN (SELECT COALESCE(SUM(order_cnt),0) FROM dws.dws_sales_day_shop WHERE stat_date = DATE_SUB(@biz_date, INTERVAL 1 DAY)) = 0 THEN 0 WHEN ABS((SELECT COALESCE(SUM(order_cnt),0) FROM dws.dws_sales_day_shop WHERE stat_date = @biz_date) - (SELECT COALESCE(SUM(order_cnt),0) FROM dws.dws_sales_day_shop WHERE stat_date = DATE_SUB(@biz_date, INTERVAL 1 DAY))) / (SELECT COALESCE(SUM(order_cnt),0) FROM dws.dws_sales_day_shop WHERE stat_date = DATE_SUB(@biz_date, INTERVAL 1 DAY)) > 0.8 THEN 1 ELSE 0 END"
+    },
+    {
+      "id": "ADS_001",
+      "layer": "ads",
+      "name": "GMV 看板与 DWS 对账",
+      "type": "对账",
+      "table": "ads.ads_gmv_day",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT 1, CASE WHEN ABS((SELECT COALESCE(gmv,0) FROM ads.ads_gmv_day WHERE stat_date = @biz_date) - (SELECT COALESCE(SUM(gmv),0) FROM dws.dws_sales_day_shop WHERE stat_date = @biz_date)) > 1 THEN 1 ELSE 0 END"
+    },
+    {
+      "id": "ADS_002",
+      "layer": "ads",
+      "name": "履约率在 0-100 之间",
+      "type": "枚举",
+      "table": "ads.ads_fulfill_sla",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN within_24h_rate < 0 OR within_24h_rate > 100 OR within_48h_rate > 100 THEN 1 ELSE 0 END) FROM ads.ads_fulfill_sla WHERE stat_date = @biz_date"
+    },
+    {
+      "id": "ADS_003",
+      "layer": "ads",
+      "name": "品类份额合计≈100%",
+      "type": "对账",
+      "table": "ads.ads_category_contribution",
+      "severity": "mid",
+      "weight": 8,
+      "sql": "SELECT 1, CASE WHEN ABS((SELECT COALESCE(SUM(gmv_share),0) FROM ads.ads_category_contribution WHERE stat_date = @biz_date) - 100) > 0.5 THEN 1 ELSE 0 END"
+    },
+    {
+      "id": "ADS_004",
+      "layer": "ads",
+      "name": "供应商评分在合理区间",
+      "type": "业务规则",
+      "table": "ads.ads_supplier_score",
+      "severity": "low",
+      "weight": 5,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN score < 0 OR score > 100 THEN 1 ELSE 0 END) FROM ads.ads_supplier_score WHERE stat_date = @biz_date"
+    },
+    {
+      "id": "OPS_001",
+      "layer": "ops",
+      "name": "批次任务全部成功",
+      "type": "及时性",
+      "table": "ods.etl_batch",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT COUNT(*), SUM(CASE WHEN status <> 'SUCCESS' THEN 1 ELSE 0 END) FROM ods.etl_batch WHERE biz_date = @biz_date AND layer IN ('ods','dwd','dws','ads')"
+    },
+    {
+      "id": "RT_001",
+      "layer": "rt",
+      "name": "实时明细与离线 ADS 订单数对账",
+      "type": "对账",
+      "table": "rt.rt_order_cdc",
+      "severity": "high",
+      "weight": 15,
+      "sql": "SELECT 1, CASE WHEN (SELECT COUNT(*) FROM rt.rt_order_cdc WHERE DATE(order_time)=@biz_date)=0 THEN 0 WHEN ABS((SELECT COUNT(*) FROM rt.rt_order_cdc WHERE DATE(order_time)=@biz_date AND order_status NOT IN (0,11,21,29)) - (SELECT COALESCE(order_cnt,0) FROM ads.ads_gmv_day WHERE stat_date=@biz_date)) / GREATEST(1,(SELECT COALESCE(order_cnt,1) FROM ads.ads_gmv_day WHERE stat_date=@biz_date)) > 0.05 THEN 1 ELSE 0 END"
+    }
+  ]
+}

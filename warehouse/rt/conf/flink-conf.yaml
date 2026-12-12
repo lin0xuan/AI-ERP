@@ -1,0 +1,31 @@
+jobmanager.rpc.address: 127.0.0.1
+jobmanager.rpc.port: 6123
+jobmanager.bind-host: 0.0.0.0
+taskmanager.bind-host: 0.0.0.0
+taskmanager.host: 127.0.0.1
+# Windows 下 TaskManager 工作目录名默认带 host:port（冒号非法），用 resource-id 覆盖
+taskmanager.resource-id: tm-local-1
+taskmanager.numberOfTaskSlots: 4
+taskmanager.cpu.cores: 4
+parallelism.default: 1
+rest.address: 127.0.0.1
+rest.bind-address: 0.0.0.0
+rest.port: 8081
+jobmanager.memory.process.size: 1200m
+# 直接起 JVM 时 Flink 不会自动推导内存，下列组件必须逐项给全，缺一即启动失败
+taskmanager.memory.task.heap.size: 768m
+taskmanager.memory.task.off-heap.size: 0m
+taskmanager.memory.managed.size: 256m
+taskmanager.memory.network.min: 64mb
+taskmanager.memory.network.max: 64mb
+taskmanager.memory.framework.heap.size: 128m
+taskmanager.memory.framework.off-heap.size: 128m
+taskmanager.memory.jvm-metaspace.size: 256m
+taskmanager.memory.jvm-overhead.min: 128mb
+taskmanager.memory.jvm-overhead.max: 128mb
+io.tmp.dirs: C:/rt/tmp
+state.backend.type: hashmap
+execution.checkpointing.interval: 10s
+pipeline.auto-watermark-interval: 200ms
+table.exec.sink.upsert-materialize: none
+table.dynamic-table-options.enabled: true
