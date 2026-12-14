@@ -93,7 +93,7 @@ public class CloudPrintApiHelper {
         String urlP = joiner.toString();
         url = url + "?" + urlP;
 
-//        url="https://api.jdl.com/PullDataService/pullData?access_token=demo-jd-token&app_key=demo-jd-app-key&LOP-DN=jdcloudprint&v=2.0&sign=demo-jd-sign&timestamp=2024-06-17+19%3A32%3A58";
+// 历史调试 URL 中含 access_token/app_key/sign，已移除，避免凭据再次泄露
 
         // 调用接口
         HttpClient client = HttpClient.newBuilder().build();

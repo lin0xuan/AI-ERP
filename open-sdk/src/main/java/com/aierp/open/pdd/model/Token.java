@@ -11,8 +11,8 @@ public class Token {
      * owner_id : 000000000
      * w2_expires_at : 1748328243
      * r2_expires_at : 1748328243
-     * access_token : demo-pdd-access-token
-     * refresh_token : demo-pdd-refresh-token
+     * access_token : &lt;redacted&gt;
+     * refresh_token : &lt;redacted&gt;
      * w2_expires_in : 31535948
      * refresh_token_expires_at : 1748328243
      * expires_at : 1748328243
