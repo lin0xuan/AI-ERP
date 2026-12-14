@@ -102,6 +102,18 @@ public class ErpPurchaseOrderServiceImpl extends ServiceImpl<ErpPurchaseOrderMap
     }
 
     @Override
+    public PageResult<ErpPurchaseOrderItem> queryItemPageList(String orderNum, String goodsName, String specNum, Long specId, PageQuery pageQuery) {
+        LambdaQueryWrapper<ErpPurchaseOrderItem> wrapper = new LambdaQueryWrapper<ErpPurchaseOrderItem>()
+                .like(org.springframework.util.StringUtils.hasText(orderNum), ErpPurchaseOrderItem::getOrderNum, orderNum)
+                .like(org.springframework.util.StringUtils.hasText(goodsName), ErpPurchaseOrderItem::getGoodsName, goodsName)
+                .like(org.springframework.util.StringUtils.hasText(specNum), ErpPurchaseOrderItem::getSpecNum, specNum)
+                .eq(specId != null, ErpPurchaseOrderItem::getSpecId, specId)
+                .orderByDesc(ErpPurchaseOrderItem::getId);
+        Page<ErpPurchaseOrderItem> page = erpPurchaseOrderItemMapper.selectPage(pageQuery.build(), wrapper);
+        return PageResult.build(page);
+    }
+
+    @Override
     public ErpPurchaseOrder getDetailById(Long id) {
         ErpPurchaseOrder order = erpPurchaseOrderMapper.selectById(id);
         if(order!=null){

@@ -9,8 +9,6 @@
       :pager-count="pagerCount"
       :total="total"
       v-bind="$attrs"
-      @update:current-page="handleCurrentChange"
-      @update:page-size="handleSizeChange"
       @size-change="handleSizeChange"
       @current-change="handleCurrentChange"
     />
@@ -57,14 +55,18 @@ const pageSize = computed({
 })
 
 function handleSizeChange(val: number) {
-  if (currentPage.value * val > props.total) {
-    currentPage.value = 1
-  }
-  emit('pagination', { page: currentPage.value, limit: val })
+  const page = (props.page - 1) * val >= props.total ? 1 : props.page
+  emit('update:limit', val)
+  if (page !== props.page) emit('update:page', page)
+  emit('pagination', { page, limit: val })
+  if (props.autoScroll) document.querySelector('.app-main')?.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function handleCurrentChange(val: number) {
-  emit('pagination', { page: val, limit: pageSize.value })
+  if (val === props.page) return
+  emit('update:page', val)
+  emit('pagination', { page: val, limit: props.limit })
+  if (props.autoScroll) document.querySelector('.app-main')?.scrollTo({ top: 0, behavior: 'smooth' })
 }
 </script>
 

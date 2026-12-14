@@ -104,38 +104,20 @@
       </template>
     </el-dialog>
 
-    <el-dialog title="导入商品SKU" v-model="importOpen" width="400px" append-to-body>
-      <el-upload
-        class="upload-demo"
-        :headers="headers"
-        drag
-        action="/dev-api/api/oms-api/goods/goods_sku_import"
-        accept="xlsx"
-        multiple>
-        <el-icon><Upload /></el-icon>
-        <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
-        <template #tip>
-          <div class="el-upload__tip">只能上传jpg/png文件，且不超过500kb</div>
-        </template>
-      </el-upload>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Refresh, Edit, Upload } from '@element-plus/icons-vue'
+import { Search, Refresh, Edit } from '@element-plus/icons-vue'
 import { listGoodsSpec, getGoodsSpec, updateGoodsSpec, addGoodsSpec } from '@/api/goods/goodsSpec'
-import { getToken } from '@/utils/auth'
 import { getUserProfile } from '@/api/system/user'
 import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
 import type { FormInstance } from 'element-plus'
 
-const importOpen = ref(false)
-const headers = { Authorization: 'Bearer ' + getToken() }
 const loading = ref(true)
 const ids = ref<number[]>([])
 const single = ref(true)
@@ -278,9 +260,6 @@ function handleAdd() {
   open.value = true
 }
 
-function handleImport() {
-  importOpen.value = true
-}
 
 onMounted(() => {
   getUserProfile().then((res: any) => {

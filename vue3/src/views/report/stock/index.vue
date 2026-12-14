@@ -116,7 +116,8 @@ function getYesterday(): string {
 
 function getList() {
   loading.value = true
-  listStockReport(queryParams).then((res: any) => {
+  const dates = queryParams.dates || []
+  listStockReport({ ...queryParams, startDate: dates[0], endDate: dates[1] }).then((res: any) => {
     dailyList.value = res.rows || []
     loading.value = false
   }).catch(() => { loading.value = false })

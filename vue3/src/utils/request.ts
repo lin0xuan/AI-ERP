@@ -2,8 +2,14 @@ import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getToken, removeToken } from './auth'
 
+export const baseURL = (import.meta.env.VITE_APP_BASE_API || '').replace(/\/$/, '')
+
+export function buildApiUrl(path: string): string {
+  return `${baseURL}/${path.replace(/^\//, '')}`
+}
+
 const service = axios.create({
-  baseURL: import.meta.env.VITE_APP_BASE_API,
+  baseURL,
   timeout: 10000,
 })
 
@@ -16,8 +22,16 @@ service.interceptors.request.use((config) => {
 })
 
 service.interceptors.response.use(
-  (response) => {
+  async (response) => {
     const res = response.data
+    if (res instanceof Blob) {
+      if (res.type.includes('application/json')) {
+        const body = JSON.parse(await res.text())
+        ElMessage.error(body.msg || '请求失败')
+        return Promise.reject(new Error(body.msg || '请求失败'))
+      }
+      return res
+    }
     if (res.code !== 200) {
       ElMessage.error(res.msg || '请求失败')
       return Promise.reject(new Error(res.msg))

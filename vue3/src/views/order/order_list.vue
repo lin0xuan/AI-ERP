@@ -345,6 +345,12 @@ const activeName = ref('orderDetail')
 const orderTime = ref<any>(null)
 const form = reactive<Record<string, any>>({})
 
+function amountFormatter(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const amount = Number(value)
+  return Number.isFinite(amount) ? `¥${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'
+}
+
 const queryParams = reactive({
   pageNum: 1,
   pageSize: 10,
@@ -439,12 +445,6 @@ function copyText(text: string) {
   }).catch(() => {
     ElMessage.warning('该浏览器不支持自动复制')
   })
-}
-
-function amountFormatter(value: number | string | null | undefined): string {
-  if (value === null || value === undefined) return ''
-  const num = typeof value === 'string' ? parseFloat(value) : value
-  return '¥' + num.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,')
 }
 
 function getSkuValues(spec: string): string {

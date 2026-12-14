@@ -3,28 +3,45 @@
     <div v-if="device === 'mobile' && sidebar.opened" class="drawer-bg" @click="handleClickOutside" />
     <sidebar class="sidebar-container" />
     <div :class="{ hasTagsView: settingsStore.tagsView }" class="main-container">
+      <button class="ai-lazy-trigger" type="button" aria-label="打开 AI 助手" @click="chatLoaded = true" v-if="!chatLoaded">
+        <span>AI</span>
+      </button>
       <div :class="{ 'fixed-header': settingsStore.fixedHeader }">
         <navbar />
         <tags-view v-if="settingsStore.tagsView" />
       </div>
       <app-main />
-      <ChatWidget />
+      <ChatWidget v-if="chatLoaded" :initial-open="true" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAppStore } from '@/store/modules/app'
 import { useSettingsStore } from '@/store/modules/settings'
 import Sidebar from './components/Sidebar.vue'
 import Navbar from './components/Navbar.vue'
 import TagsView from './components/TagsView.vue'
 import AppMain from './components/AppMain.vue'
-import ChatWidget from '@/components/ChatWidget/index.vue'
+const ChatWidget = defineAsyncComponent(() => import('@/components/ChatWidget/index.vue'))
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
+const chatLoaded = ref(false)
+const mobileQuery = window.matchMedia('(max-width: 991px)')
+
+function syncDevice() {
+  const isMobile = mobileQuery.matches
+  appStore.toggleDevice(isMobile ? 'mobile' : 'desktop')
+  if (isMobile) appStore.closeSidebar(true)
+}
+
+onMounted(() => {
+  syncDevice()
+  mobileQuery.addEventListener('change', syncDevice)
+})
+onBeforeUnmount(() => mobileQuery.removeEventListener('change', syncDevice))
 
 const sidebar = computed(() => appStore.sidebar)
 const device = computed(() => appStore.device)
@@ -73,6 +90,25 @@ function handleClickOutside() {
 
 .hideSidebar .main-container {
   margin-left: 54px;
+}
+
+.mobile .main-container {
+  margin-left: 0;
+}
+
+.ai-lazy-trigger {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2000;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: #409eff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .15);
+  cursor: pointer;
 }
 
 .fixed-header {

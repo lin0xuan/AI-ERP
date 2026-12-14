@@ -6,11 +6,13 @@ import com.aierp.common.ResultVo;
 import com.aierp.common.TableDataInfo;
 import com.aierp.model.entity.ErpStockIn;
 import com.aierp.model.request.StockInCreateRequest;
+import com.aierp.model.request.StockInLocalRequest;
 import com.aierp.model.request.StockInRequest;
 
 import com.aierp.security.common.BaseController;
 import com.aierp.service.ErpStockInService;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @AllArgsConstructor
@@ -38,6 +40,15 @@ public class StockInController extends BaseController {
     public AjaxResult in(@RequestBody StockInRequest request)
     {
         ResultVo<Long> resultVo = stockInService.stockIn(getUserId(), getUsername(), request);
+        if(resultVo.getCode()==0)
+            return AjaxResult.success();
+        else return AjaxResult.error(resultVo.getMsg());
+    }
+
+    @PostMapping("/in_local")
+    public AjaxResult inLocal(@RequestBody StockInLocalRequest request)
+    {
+        ResultVo<Long> resultVo = stockInService.localStockIn(request, getUserId(), getUsername());
         if(resultVo.getCode()==0)
             return AjaxResult.success();
         else return AjaxResult.error(resultVo.getMsg());

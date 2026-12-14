@@ -24,3 +24,8 @@ export function stockOutCreate(data: Record<string, any>) {
 export function stockOut(data: Record<string, any>) {
   return request({ url: '/api/erp-api/stockOut/out', method: 'post', data })
 }
+
+/** 查询SKU可用库存批次 */
+export function searchSkuInventoryBatch(query?: Record<string, any>) {
+  return request({ url: '/api/erp-api/goodsInventory/searchSkuInventoryBatch', method: 'get', params: query })
+}

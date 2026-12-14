@@ -10,6 +10,7 @@ import com.aierp.model.request.StockOutItemRequest;
 import com.aierp.security.common.BaseController;
 import com.aierp.service.ErpStockOutService;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -25,6 +26,15 @@ public class StockOutController extends BaseController {
     {
         var pageList = stockOutService.queryPageList(bo,pageQuery);
         return getDataTable(pageList);
+    }
+
+    /**
+     * 出库报表
+     */
+    @GetMapping("/report")
+    public TableDataInfo report(String skuCode, Long shopId, Long shopGroupId, String startDate, String endDate)
+    {
+        return getDataTable(stockOutService.queryStockReport(skuCode, shopId, shopGroupId, startDate, endDate));
     }
 
 

@@ -1,103 +1,51 @@
 package com.aierp.erp.controller.erp;
 
-
+import com.aierp.common.AjaxResult;
 import com.aierp.common.PageQuery;
 import com.aierp.common.PageResult;
+import com.aierp.common.ResultVo;
 import com.aierp.common.TableDataInfo;
-
 import com.aierp.model.entity.ORefundAfterSale;
+import com.aierp.model.request.AfterSalesExchangeConfirmRequest;
+import com.aierp.model.request.AfterSalesReturnedAndStockInRequest;
+import com.aierp.model.request.AfterSalesShipAgainConfirmRequest;
 import com.aierp.security.common.BaseController;
 import com.aierp.service.ORefundAfterSaleService;
 import lombok.AllArgsConstructor;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import java.time.LocalDateTime;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
 
 @AllArgsConstructor
 @RestController
 @RequestMapping("/api/erp-api/afterSale")
 public class AfterSaleProcessingController extends BaseController {
     private final ORefundAfterSaleService afterSaleService;
-    /**
-     * 查询列表
-     */
+
     @GetMapping("/list")
-    public TableDataInfo ship_again_list(ORefundAfterSale bo, PageQuery pageQuery)
-    {
-        //private final OAfterSaleMapper mapper;
-        //    @Override
-        //    public PageResult<OAfterSale> queryPageList(OAfterSale bo, PageQuery pageQuery) {
-        //        LambdaQueryWrapper<OAfterSale> queryWrapper = new LambdaQueryWrapper<OAfterSale>().
-        //                eq( OAfterSale::getType, bo.getType())
-        //                .eq(bo.getShopId() != null, OAfterSale::getShopId, bo.getShopId());
-        //
-        //        Page<OAfterSale> pages = mapper.selectPage(pageQuery.build(), queryWrapper);
-        //        return PageResult.build(pages);
-        //    }
-//        bo.setType(80);
-        PageResult<ORefundAfterSale> result = afterSaleService.queryPageList(bo, pageQuery);
+    public TableDataInfo list(ORefundAfterSale query, PageQuery pageQuery) {
+        PageResult<ORefundAfterSale> result = afterSaleService.queryPageList(query, pageQuery);
         return getDataTable(result);
     }
 
-//    @PostMapping("/shipAgain")
-//    public AjaxResult shipAgainAdd(@RequestBody ErpAfterSale addBo)
-//    {
-//        addBo.setType(80);
-//        addBo.setCreateTime(LocalDateTime.now());
-//        addBo.setCreateBy("手动添加");
-//        addBo.setStatus(1);
-//        var result = afterSaleService.save(addBo);
-//        return toAjax(result);
-//    }
-//
-//    @PutMapping("/shipAgain/complete/{id}")
-//    public AjaxResult completeShipAgain(@PathVariable Long id)
-//    {
-//        ErpAfterSale complete = new ErpAfterSale();
-//        complete.setId(id.toString());
-//        complete.setStatus(2);
-//        complete.setUpdateTime(LocalDateTime.now());
-//        complete.setUpdateBy("手动完成");
-//        afterSaleService.updateById(complete);
-//        return toAjax(1);
-//    }
-//
-//
-//    @GetMapping("/returned_list")
-//    public TableDataInfo returned_list(ErpAfterSale bo, PageQuery pageQuery)
-//    {
-//        bo.setType(10);
-//        PageResult<ErpAfterSale> result = afterSaleService.queryPageList(bo, pageQuery);
-//        return getDataTable(result);
-//    }
-//
-//    @GetMapping("/exchange_list")
-//    public TableDataInfo exchange_list(ErpAfterSale bo, PageQuery pageQuery)
-//    {
-//        bo.setType(20);
-//        PageResult<ErpAfterSale> result = afterSaleService.queryPageList(bo, pageQuery);
-//        return getDataTable(result);
-//    }
-//
-//    @PostMapping("/exchange")
-//    public AjaxResult exchangeAdd(@RequestBody ErpAfterSale addBo)
-//    {
-//        addBo.setType(20);
-//        addBo.setCreateTime(LocalDateTime.now());
-//        addBo.setCreateBy("手动添加");
-//        addBo.setStatus(1);
-//        var result = afterSaleService.save(addBo);
-//        return toAjax(result);
-//    }
-//
-//    @GetMapping("/intercept_list")
-//    public TableDataInfo intercept_list(ErpAfterSale bo, PageQuery pageQuery)
-//    {
-//        bo.setType(99);
-//        PageResult<ErpAfterSale> result = afterSaleService.queryPageList(bo, pageQuery);
-//        return getDataTable(result);
-//    }
+    @PostMapping("/returnedConfirmAndStockIn")
+    public AjaxResult returnedConfirmAndStockIn(@RequestBody AfterSalesReturnedAndStockInRequest request) {
+        if (request.getId() == null) return AjaxResult.error("售后ID不能为空");
+        return result(afterSaleService.returnedConfirmAndStockIn(request, getUserId()));
+    }
 
+    @PostMapping("/shipAgainConfirm")
+    public AjaxResult shipAgainConfirm(@RequestBody AfterSalesShipAgainConfirmRequest request) {
+        if (request.getId() == null) return AjaxResult.error("售后ID不能为空");
+        return result(afterSaleService.shipAgainConfirm(request, getUserId()));
+    }
 
+    @PostMapping("/exchangeConfirm")
+    public AjaxResult exchangeConfirm(@RequestBody AfterSalesExchangeConfirmRequest request) {
+        if (request.getId() == null) return AjaxResult.error("售后ID不能为空");
+        return result(afterSaleService.exchangeConfirm(request, getUserId()));
+    }
+
+    private AjaxResult result(ResultVo<Long> result) {
+        return result.getCode() == 0 ? AjaxResult.success() : AjaxResult.error(result.getMsg());
+    }
 }

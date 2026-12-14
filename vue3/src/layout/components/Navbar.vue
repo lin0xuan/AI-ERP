@@ -56,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { ArrowDown, Bell } from '@element-plus/icons-vue'
@@ -64,6 +64,7 @@ import { useAppStore } from '@/store/modules/app'
 import { useUserStore } from '@/store/modules/user'
 import { getUnreadMessages, markMessageRead, markAllMessagesRead } from '@/api/sys/message'
 import { getToken } from '@/utils/auth'
+import { buildApiUrl } from '@/utils/request'
 import Hamburger from '@/components/Hamburger/index.vue'
 import Breadcrumb from '@/components/Breadcrumb/index.vue'
 
@@ -79,13 +80,19 @@ const notifs = ref<any[]>([])
 const unreadCount = ref(0)
 
 let sseClientId = 'navbar_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)
+let eventSource: EventSource | null = null
+let reconnectTimer: number | undefined
+let disposed = false
 
 function connectSse() {
+  if (disposed) return
+  eventSource?.close()
   const token = getToken()
   if (!token) return
   const es = new EventSource(
-    import.meta.env.VITE_APP_BASE_API + '/api/erp-api/sse/notify_msg?clientId=' + sseClientId + '&token=' + token
+    buildApiUrl('/api/erp-api/sse/notify_msg') + '?clientId=' + sseClientId + '&token=' + encodeURIComponent(token)
   )
+  eventSource = es
   es.addEventListener('message', (e: MessageEvent) => {
     try {
       const data = JSON.parse(e.data)
@@ -98,9 +105,20 @@ function connectSse() {
   })
   es.onerror = () => {
     es.close()
-    setTimeout(connectSse, 30000)
+    if (eventSource === es) eventSource = null
+    if (!disposed) {
+      window.clearTimeout(reconnectTimer)
+      reconnectTimer = window.setTimeout(connectSse, 30000)
+    }
   }
 }
+
+onBeforeUnmount(() => {
+  disposed = true
+  eventSource?.close()
+  eventSource = null
+  window.clearTimeout(reconnectTimer)
+})
 
 onMounted(() => {
   connectSse()

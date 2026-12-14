@@ -65,6 +65,13 @@ export const useTagsViewStore = defineStore('tagsView', {
         this.cachedViews = []
       }
     },
+    delRightViews(view: TagView) {
+      const index = this.visitedViews.findIndex((v) => v.path === view.path)
+      if (index < 0) return
+      this.visitedViews = this.visitedViews.filter((v, i) => i <= index || v.meta?.affix)
+      const retainedNames = new Set(this.visitedViews.map((v) => v.name as string))
+      this.cachedViews = this.cachedViews.filter((name) => retainedNames.has(name))
+    },
     delAllViews() {
       this.visitedViews = this.visitedViews.filter((tag) => tag.meta?.affix)
       this.cachedViews = []

@@ -63,8 +63,10 @@ public class ManualShipmentWork {
     private final SysThirdSystemPushMapper pushMapper;
 
     public ResultVo<Long> localManualShipmentOrder(ErpOrderShipBo shipBo, String createBy) {
-        if (StringUtils.isEmpty(shipBo.getId()) || shipBo.getId().equals("0")) return ResultVo.error("缺少参数：id");
-        if(shipBo.getWarehouseId()==null||shipBo.getWarehouseId()==0) return ResultVo.error("缺少参数：warehouseId");
+        if (!StringUtils.hasText(shipBo.getId()) || shipBo.getId().equals("0")) return ResultVo.error("缺少参数：id");
+        if (shipBo.getWarehouseId() == null || shipBo.getWarehouseId() == 0) return ResultVo.error("缺少参数：warehouseId");
+        if (!StringUtils.hasText(shipBo.getShippingCompany())) return ResultVo.error("请选择快递公司");
+        if (!StringUtils.hasText(shipBo.getShippingNumber())) return ResultVo.error("请填写物流单号");
 
         OOrder erpOrder = orderMapper.selectById(shipBo.getId());
         if (erpOrder == null) {

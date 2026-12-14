@@ -96,8 +96,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Back } from '@element-plus/icons-vue'
-import { getStockOutEntry, stockOut } from '@/api/wms/stockOut'
-import { searchSkuInventoryBatch } from '@/api/vendor/stockup'
+import { getStockOutEntry, stockOut, searchSkuInventoryBatch } from '@/api/wms/stockOut'
 import { parseTime } from '@/utils/zhijian'
 
 const route = useRoute()

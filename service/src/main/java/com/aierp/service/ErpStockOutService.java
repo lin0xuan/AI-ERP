@@ -8,6 +8,9 @@ import com.aierp.model.request.StockOutCreateRequest;
 import com.aierp.model.request.StockOutItemRequest;
 import com.baomidou.mybatisplus.extension.service.IService;
 
+import java.util.List;
+import java.util.Map;
+
 /**
 * @author qilip
 * @description 针对表【wms_stock_out(出库单)】的数据库操作Service
@@ -15,6 +18,12 @@ import com.baomidou.mybatisplus.extension.service.IService;
 */
 public interface ErpStockOutService extends IService<ErpStockOut> {
     PageResult<ErpStockOut> queryPageList(ErpStockOut bo, PageQuery pageQuery);
+
+    /**
+     * 出库报表
+     */
+    List<Map<String, Object>> queryStockReport(String skuCode, Long shopId, Long shopGroupId, String startDate, String endDate);
+
     ResultVo<Long> createEntry(Long userId, String userName, StockOutCreateRequest request);
 
     ErpStockOut getDetailAndItemById(Long id);

@@ -10,7 +10,7 @@ export function listConfig(query?: Record<string, any>) {
 
 export function getConfig(configId: number | string) {
   return request({
-    url: '/api/sys-api/system/config/getConfigValue/' + configId,
+    url: '/api/sys-api/system/config/' + configId,
     method: 'get'
   })
 }
@@ -48,6 +48,6 @@ export function delConfig(configId: number | string) {
 export function refreshCache() {
   return request({
     url: '/api/sys-api/system/config/refreshCache',
-    method: 'delete'
+    method: 'post'
   })
 }

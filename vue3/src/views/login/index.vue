@@ -171,7 +171,7 @@ onMounted(async () => {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 800px;
+  min-height: 100dvh;
   height: 100%;
   width: 100%;
   background-image: url('@/assets/images/login-background.png');
@@ -231,6 +231,7 @@ onMounted(async () => {
 .login-form {
   border-radius: 16px;
   width: 428px;
+  max-width: calc(100vw - 32px);
   min-height: 500px;
   padding-top: 68px;
   position: relative;
@@ -342,5 +343,27 @@ onMounted(async () => {
   font-family: Arial;
   font-size: 12px;
   letter-spacing: 1px;
+}
+
+@media (max-width: 480px) {
+  .login-form {
+    padding-top: 44px;
+    min-height: 420px;
+  }
+
+  .login-form :deep(.el-form) {
+    padding: 0 24px 56px;
+  }
+
+  .login-form .tabs {
+    padding: 0 24px;
+  }
+
+  .el-login-footer {
+    padding: 0 12px;
+    box-sizing: border-box;
+    font-size: 11px;
+    letter-spacing: 0;
+  }
 }
 </style>

@@ -1,6 +1,6 @@
 <template>
   <div class="app-container">
-    <el-form ref="formRef" :model="form" size="small" style="width: 1300px" :rules="rules" :inline="true" label-width="128px">
+    <el-form ref="formRef" :model="form" size="small" style="width: 100%" :rules="rules" :inline="true" label-width="128px">
       <el-col :span="8">
         <el-form-item label="采购单Id">
           <el-input v-model="form.id" disabled />

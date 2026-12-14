@@ -164,17 +164,13 @@ public class OOrderStockingServiceImpl extends ServiceImpl<OOrderStockingMapper,
 //        pageQuery.setIsAsc("desc");
         Page<OOrderStocking> pages = shipOrderMapper.selectPage(pageQuery.build(), queryWrapper);
 
-        // 查询子订单
-        if(pages.getRecords()!=null){
-            for (OOrderStocking order:pages.getRecords()) {
-                order.setItemList(shipOrderItemService.list(new LambdaQueryWrapper<OOrderStockingItem>()
-                        .eq(OOrderStockingItem::getShipOrderId, order.getId())
-                                .lt(bo.getSendStatus()!=null&&bo.getSendStatus()==10, OOrderStockingItem::getSendStatus,EnumShipStatus.ALL.getIndex())
-                        )
-                );
-            }
-        }
-
+        List<Long> orderIds = pages.getRecords().stream().map(OOrderStocking::getId).toList();
+        Map<Long, List<OOrderStockingItem>> itemGroups = orderIds.isEmpty() ? Collections.emptyMap()
+                : shipOrderItemService.list(new LambdaQueryWrapper<OOrderStockingItem>()
+                        .in(OOrderStockingItem::getShipOrderId, orderIds)
+                        .lt(bo.getSendStatus()!=null&&bo.getSendStatus()==10, OOrderStockingItem::getSendStatus,EnumShipStatus.ALL.getIndex()))
+                .stream().collect(Collectors.groupingBy(OOrderStockingItem::getShipOrderId));
+        pages.getRecords().forEach(order -> order.setItemList(itemGroups.getOrDefault(order.getId(), Collections.emptyList())));
         return PageResult.build(pages);
     }
 

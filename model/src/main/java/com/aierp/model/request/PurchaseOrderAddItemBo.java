@@ -1,31 +1,11 @@
 package com.aierp.model.request;
 
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
-import java.math.BigDecimal;
-
-/**
- * 采购订单对象 scm_purchase_order
- * 
- * @author qihang
- * @date 2023-12-29
- */
+/** @deprecated 采购明细统一使用 {@link com.aierp.model.bo.PurchaseOrderAddItemBo}。 */
+@Deprecated
 @Data
-public class PurchaseOrderAddItemBo {
-    private static final long serialVersionUID = 1L;
-
-
-    private Long id;
-    private String colorImage;
-    private String goodsName;
-    private BigDecimal purPrice;
-    private Long quantity;
-    private BigDecimal amount;
-    private Long goodsId;
-    private String colorValue;
-    private String number;
-    private String sizeValue;
-    private String skuCode;
-    private String styleValue;
-
+@EqualsAndHashCode(callSuper = true)
+public class PurchaseOrderAddItemBo extends com.aierp.model.bo.PurchaseOrderAddItemBo {
 }

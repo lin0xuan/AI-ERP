@@ -16,6 +16,7 @@ import com.aierp.service.ShopOrderItemService;
 import com.aierp.erp.serviceImpl.ShopSyncService;
 import com.aierp.service.ShopOrderService;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +37,7 @@ public class ShopOrderController extends BaseController {
     /**
      * 查询店铺订单列表
      */
+    @PreAuthorize("@ss.hasPermi('shop:order:add')")
     @PostMapping("/create")
     public AjaxResult create(@RequestBody ShopOrderCreateBo order) {
         if (order.getShopId() == null) return AjaxResult.error("请选择店铺");

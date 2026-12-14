@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 @Data
 public class OrderShipRequest {
     private String Id;//订单id
+    private Long warehouseId;//本地发货仓库
     private Double length;
     private Double width;
     private Double height;

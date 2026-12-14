@@ -42,6 +42,42 @@ public class ShopWaybillAccountController extends BaseController {
         return getDataTable(pageResult);
     }
 
+    /**
+     * 获取已共享给发货人的电子面单账户
+     */
+    @GetMapping("/get_share_waybill_list")
+    public TableDataInfo getShareWaybillList(ShopWaybillAccountShare bo, PageQuery pageQuery) {
+        // 前端按账户id查询共享记录
+        if (bo.getOriginAccountId() == null) {
+            bo.setOriginAccountId(bo.getId());
+        }
+        return getDataTable(shopWaybillAccountShareService.queryShareVendorPageList(bo, pageQuery));
+    }
+
+    /**
+     * 将电子面单共享给发货人
+     */
+    @PostMapping("/shareShipper")
+    public AjaxResult shareShipper(@RequestBody java.util.Map<String, Object> params) {
+        Long accountId = parseLong(params.get("id"));
+        Integer shipperType = params.get("shipperType") == null ? null : Integer.valueOf(params.get("shipperType").toString());
+        Long shipperId = parseLong(params.get("shipperId"));
+        String shipperName = params.get("shipperName") == null ? null : params.get("shipperName").toString();
+        ResultVo result = shopWaybillAccountShareService.shareShipper(accountId, shipperType, shipperId, shipperName);
+        return result.getCode() == 0 ? success() : error(result.getMsg());
+    }
+
+    private Long parseLong(Object value) {
+        if (value == null || value.toString().isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.toString());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
 
     /**
      * 修改电子面单账户

@@ -18,7 +18,10 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 商品管理Controller
@@ -34,6 +37,14 @@ public class GoodsController extends BaseController
     private final OGoodsService goodsService;
     private final OGoodsSkuService skuService;
     private final ErpSupplierProductItemMapper supplierProductItemMapper;
+
+    /**
+     * 删除商品SKU（兼容前端历史路径）
+     */
+    @DeleteMapping("/goodsSkuDel/{id}")
+    public AjaxResult deleteGoodsSku(@PathVariable Long id) {
+        return skuService.removeById(id) ? success() : error("删除失败");
+    }
 
     /**
      * 搜索商品SKU
@@ -121,6 +132,37 @@ public class GoodsController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('goods:goods:add')")
+    @PostMapping("/addSku")
+    public AjaxResult addSkuCompatibility(@RequestBody OGoodsSku goodsSku) {
+        return addSku(goodsSku);
+    }
+
+    @PreAuthorize("@ss.hasPermi('goods:goods:edit')")
+    @PutMapping("/updateGoodsStatus")
+    public AjaxResult updateGoodsStatus(@RequestBody OGoods goods) {
+        if (!StringUtils.hasText(goods.getId())) return AjaxResult.error("商品ID不能为空");
+        if (goods.getStatus() == null || (goods.getStatus() != 1 && goods.getStatus() != 2)) {
+            return AjaxResult.error("商品状态仅支持上架或下架");
+        }
+        if (goodsService.getById(goods.getId()) == null) return AjaxResult.error("商品不存在");
+        goodsService.updateGoodsStatus(goods.getId(), goods.getStatus(), getUsername());
+        return AjaxResult.success();
+    }
+
+    @PreAuthorize("@ss.hasPermi('goods:goods:add')")
+    @GetMapping("/generateGoodsNumber")
+    public AjaxResult generateGoodsNumber() {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            String number = "G" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                    + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
+            if (goodsService.count(new LambdaQueryWrapper<OGoods>().eq(OGoods::getGoodsNum, number)) == 0) {
+                return AjaxResult.success(number);
+            }
+        }
+        return AjaxResult.error("商品编号生成失败，请重试");
+    }
+
+    @PreAuthorize("@ss.hasPermi('goods:goods:add')")
     @PostMapping("/goodsSku")
     public AjaxResult addSku(@RequestBody OGoodsSku goodsSku)
     {
@@ -148,6 +190,7 @@ public class GoodsController extends BaseController
      * @param sku
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('goods:goods:edit')")
     @PutMapping("/sku")
     public AjaxResult editSku(@RequestBody OGoodsSku sku)
     {

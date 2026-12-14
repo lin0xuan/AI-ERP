@@ -23,8 +23,8 @@ import java.util.*;
 public class ExpressClient {
     private static Logger log = LoggerFactory.getLogger(ExpressClient.class);
     private static final String DEFAULT_CHARSET = "UTF-8";
-    private static String key = "demo-express-key";
-    private static String serret = "demo-express-secret";
+    private static final String key = System.getenv("EXPRESS_APP_KEY");
+    private static final String serret = System.getenv("EXPRESS_APP_SECRET");
 
     /**
      * post请求

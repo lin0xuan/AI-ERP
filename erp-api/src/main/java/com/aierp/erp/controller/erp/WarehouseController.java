@@ -1,10 +1,12 @@
 package com.aierp.erp.controller.erp;
 
 import com.aierp.common.AjaxResult;
+import com.aierp.common.PageQuery;
 import com.aierp.common.TableDataInfo;
 import com.aierp.model.entity.ErpWarehouse;
 import com.aierp.model.entity.ErpWarehousePosition;
 import com.aierp.security.common.BaseController;
+import com.aierp.service.ErpWarehouseGoodsService;
 import com.aierp.service.ErpWarehousePositionService;
 import com.aierp.service.ErpWarehouseService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -22,6 +24,34 @@ import java.util.List;
 public class WarehouseController extends BaseController {
     private final ErpWarehouseService warehouseService;
     private final ErpWarehousePositionService positionService;
+    private final ErpWarehouseGoodsService warehouseGoodsService;
+
+    /**
+     * 仓库商品库存列表
+     */
+    @GetMapping("/goods/item_list")
+    public TableDataInfo goodsItemList(String goodsName, String skuCode, PageQuery pageQuery) {
+        return getDataTable(warehouseGoodsService.queryPageList(goodsName, skuCode, pageQuery));
+    }
+
+    /**
+     * 关联ERP商品SKU
+     */
+    @PostMapping("/goods/linkErpGoodsSku")
+    public AjaxResult linkErpGoodsSku(@RequestBody java.util.Map<String, Object> params) {
+        Object id = params.get("id");
+        Object erpGoodsSkuId = params.get("erpGoodsSkuId");
+        if (id == null || erpGoodsSkuId == null) {
+            return error("缺少参数：id 或 erpGoodsSkuId");
+        }
+        try {
+            boolean updated = warehouseGoodsService.linkErpSku(
+                    Long.valueOf(id.toString()), Long.valueOf(erpGoodsSkuId.toString()));
+            return updated ? success() : error("关联失败，商品不存在");
+        } catch (NumberFormatException e) {
+            return error("参数格式错误");
+        }
+    }
     @GetMapping("/list")
     public TableDataInfo list(ErpWarehouse bo)
     {

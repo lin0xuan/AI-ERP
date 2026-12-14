@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 
 export function manualShipmentOrder(data: Record<string, any>) {
-  return request({ url: '/api/erp-api/ship/order/manualShipment', method: 'post', data })
+  return request({ url: '/api/erp-api/order/manualShipment', method: 'post', data })
 }
 export function pushOrderToSupplier(data: Record<string, any>) {
   return request({ url: '/api/erp-api/ship/vendor/pushOrderToSupplier', method: 'post', data })

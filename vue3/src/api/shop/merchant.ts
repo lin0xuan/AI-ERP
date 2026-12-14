@@ -25,7 +25,7 @@ export function addMerchant(data: Record<string, any>) {
 }
 
 export function updateMerchant(data: Record<string, any>) {
-  return request({ url: '/api/oms-api/merchant/update', method: 'post', data })
+  return request({ url: '/api/oms-api/merchant/edit', method: 'put', data })
 }
 
 export function delMerchant(id: number | string) {

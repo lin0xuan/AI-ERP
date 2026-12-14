@@ -25,7 +25,7 @@ export function listOrderItem(query?: Record<string, any>) {
   return request({ url: '/api/erp-api/order/item_list', method: 'get', params: query })
 }
 export function updateErpSkuId(data: Record<string, any>) {
-  return request({ url: '/api/erp-api/order/updateErpSkuId', method: 'post', data })
+  return request({ url: '/api/erp-api/order/order_item_sku_id_update', method: 'post', data })
 }
 export function updateShipSupplierId(data: Record<string, any>) {
   return request({ url: '/api/erp-api/order/updateShipSupplierId', method: 'post', data })

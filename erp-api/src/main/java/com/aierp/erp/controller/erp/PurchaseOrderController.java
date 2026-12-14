@@ -12,6 +12,7 @@ import com.aierp.security.common.BaseController;
 import com.aierp.service.ErpPurchaseOrderService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -41,6 +42,16 @@ public class PurchaseOrderController extends BaseController
     {
         ErpPurchaseOrder detail = erpPurchaseOrderService.getDetailById(id);
         return AjaxResult.success(detail);
+    }
+
+    @GetMapping("/item_list")
+    public TableDataInfo itemList(@RequestParam(required = false) String orderNum,
+                                  @RequestParam(required = false) String goodsName,
+                                  @RequestParam(required = false) String specNum,
+                                  @RequestParam(required = false) Long specId,
+                                  PageQuery pageQuery)
+    {
+        return getDataTable(erpPurchaseOrderService.queryItemPageList(orderNum, goodsName, specNum, specId, pageQuery));
     }
 
     @PostMapping("/create")

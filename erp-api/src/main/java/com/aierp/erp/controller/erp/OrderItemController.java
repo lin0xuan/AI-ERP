@@ -9,6 +9,7 @@ import com.aierp.security.common.BaseController;
 import com.aierp.service.OOrderItemService;
 import com.aierp.service.OOrderService;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 /**

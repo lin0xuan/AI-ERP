@@ -1,6 +1,6 @@
 <template>
   <el-icon v-if="isElIcon" :size="size" :color="color">
-    <component :is="iconName" />
+    <component :is="ElIcons[iconName as keyof typeof ElIcons]" />
   </el-icon>
   <svg-icon v-else :icon-class="iconName" :class="className" />
 </template>

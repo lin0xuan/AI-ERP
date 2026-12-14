@@ -22,6 +22,7 @@ public interface OOrderItemMapper extends BaseMapper<OOrderItem> {
     Page<OrderItemListVo> selectPageVo(@Param("page") Page<OrderItemListVo> page, @Param("qw") OrderItemQuery qw);
     List<OrderItemListVo> selectListVo( @Param("qw") OrderItemQuery qw);
     List<OrderItemListVo> selectOrderItemListByOrderId(@Param("orderId") Long orderId);
+    List<OrderItemListVo> selectOrderItemListByOrderIds(@Param("orderIds") List<String> orderIds);
     List<SalesTopSkuVo> selectTopSku(@Param("startDate") String startDate, @Param("endDate") String endDate);
 
     /**

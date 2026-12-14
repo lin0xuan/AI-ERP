@@ -24,7 +24,11 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
 * @author qilip
@@ -85,22 +89,9 @@ public class ShopOrderServiceImpl extends ServiceImpl<ShopOrderMapper, ShopOrder
         Long startTimestamp = null;
         Long endTimestamp = null;
 
-        if(org.springframework.util.StringUtils.hasText(bo.getStartTime())){
-            boolean b = DateHelper.isValidDate(bo.getStartTime());
-            if(!b){
-//                bo.setStartTime(bo.getStartTime()+" 00:00:00");
-                bo.setStartTime("");
-            }
-        }
-        if(org.springframework.util.StringUtils.hasText(bo.getEndTime())){
-            boolean b = DateHelper.isValidDate(bo.getEndTime());
-            if(b){
-//                bo.setEndTime(bo.getEndTime()+" 23:59:59");
-                bo.setEndTime("");
-            }
-        }else{
-            bo.setEndTime(bo.getStartTime());
-        }
+        DateHelper.DateRange range = DateHelper.normalizeDateRange(bo.getStartTime(), bo.getEndTime());
+        bo.setStartTime(range.startTime());
+        bo.setEndTime(range.endTime());
 
 
         if(StringUtils.hasText(bo.getStartTime())) {
@@ -128,13 +119,13 @@ public class ShopOrderServiceImpl extends ServiceImpl<ShopOrderMapper, ShopOrder
                 ;
 
         Page<ShopOrder> orderPage = this.baseMapper.selectPage(pageQuery.build(), queryWrapper);
-        if(orderPage.getRecords()!=null){
-            for (var order:orderPage.getRecords()) {
-                order.setItems(itemMapper.selectList(
-                        new LambdaQueryWrapper<ShopOrderItem>()
-                                .eq(ShopOrderItem::getShopOrderId,order.getId()))
-                );
-            }
+        if(!orderPage.getRecords().isEmpty()){
+            List<Long> orderIds = orderPage.getRecords().stream().map(ShopOrder::getId).toList();
+            Map<Long, List<ShopOrderItem>> itemGroups = itemMapper.selectList(new LambdaQueryWrapper<ShopOrderItem>()
+                            .in(ShopOrderItem::getShopOrderId, orderIds))
+                    .stream().collect(Collectors.groupingBy(ShopOrderItem::getShopOrderId));
+            orderPage.getRecords().forEach(order ->
+                    order.setItems(itemGroups.getOrDefault(order.getId(), Collections.emptyList())));
         }
         return PageResult.build(orderPage);
     }

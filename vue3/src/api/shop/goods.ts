@@ -32,7 +32,7 @@ export function insertShopGoodsSku(data: Record<string, any>) {
 }
 
 export function updateGoods(data: Record<string, any>) {
-  return request({ url: '/api/oms-api/shop/goods/update', method: 'post', data })
+  return request({ url: '/api/oms-api/shop/goods/update', method: 'put', data })
 }
 
 export function delGoodsSku(id: number | string) {

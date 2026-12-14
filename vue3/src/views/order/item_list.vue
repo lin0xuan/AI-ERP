@@ -328,7 +328,7 @@ function handleEditErpSku(row: any) {
 function submitForm() {
   formRef.value?.validate((valid: boolean) => {
     if (valid) {
-      updateErpSkuId(form).then(() => {
+      updateErpSkuId({ orderItemId: form.id, erpGoodsSpecId: form.skuId }).then(() => {
         ElMessage.success('修改成功')
         open.value = false
         getList()

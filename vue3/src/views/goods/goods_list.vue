@@ -204,22 +204,6 @@
       @pagination="getList"
     />
 
-    <el-dialog title="导入商品" v-model="importOpen" width="400px" append-to-body>
-      <el-upload
-        class="upload-demo"
-        :headers="headers"
-        drag
-        action="/dev-api/tao/order/order_import"
-        accept="xlsx"
-        multiple>
-        <el-icon><UploadFilled /></el-icon>
-        <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
-        <template #tip>
-          <div class="el-upload__tip">只能上传jpg/png文件，且不超过500kb</div>
-        </template>
-      </el-upload>
-    </el-dialog>
-
     <el-dialog :title="title" v-model="skuOpen" width="1300px" append-to-body>
       <el-table v-loading="loading" :data="skuList">
         <el-table-column label="Sku Id" align="center" prop="id" width="66" />
@@ -354,13 +338,12 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Refresh, Plus, Edit, Delete, InfoFilled, ArrowDown, ArrowUp, UploadFilled } from '@element-plus/icons-vue'
+import { Search, Refresh, Plus, Edit, Delete, InfoFilled, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import { listGoods, getGoods, delGoods, updateGoods, updateGoodsStatus } from '@/api/goods/goods'
 import { listCategory } from '@/api/goods/category'
 import { listBrand } from '@/api/goods/brand'
 import { listSupplier } from '@/api/goods/supplier'
 import { listMerchant, pushGoodsToMerchant } from '@/api/shop/merchant'
-import { getToken } from '@/utils/auth'
 import { parseTime } from '@/utils/zhijian'
 import Treeselect from '@/components/Treeselect/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
@@ -382,7 +365,6 @@ const title = ref('')
 const open = ref(false)
 const skuOpen = ref(false)
 const shareOpen = ref(false)
-const importOpen = ref(false)
 const categoryList = ref<any[]>([])
 const categoryTree = ref<any[]>([])
 const supplierList = ref<any[]>([])
@@ -394,7 +376,6 @@ const queryFormRef = ref<FormInstance>()
 const formRef = ref<FormInstance>()
 const pushFormRef = ref<FormInstance>()
 
-const headers = { Authorization: 'Bearer ' + getToken() }
 
 const queryParams = reactive({
   pageNum: 1,
@@ -671,10 +652,6 @@ function shareSupplierSubmit() {
       })
     }
   })
-}
-
-function handleImport() {
-  importOpen.value = true
 }
 
 onMounted(() => {

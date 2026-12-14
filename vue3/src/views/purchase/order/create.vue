@@ -20,7 +20,7 @@
         </el-form-item>
 
         <el-col :span="24" style="margin-left: 98px;">
-          <el-table :data="form.goodsList" style="width: 1300px" height="500px">
+          <el-table :data="form.goodsList" style="width: 100%" max-height="500">
             <el-table-column type="index" label="序号" width="50" />
             <el-table-column prop="id" label="id" width="66" />
             <el-table-column prop="colorImage" label="图片" width="65">

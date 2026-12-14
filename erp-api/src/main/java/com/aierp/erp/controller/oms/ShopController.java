@@ -11,6 +11,7 @@ import com.aierp.security.common.BaseController;
 import com.aierp.model.entity.OShopPullLasttime;
 import com.aierp.service.OShopPlatformService;
 import com.aierp.service.OShopPullLasttimeService;
+import com.aierp.service.OShopGroupService;
 import com.aierp.service.OShopService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.AllArgsConstructor;
@@ -35,6 +36,7 @@ public class ShopController extends BaseController {
     private final OShopService shopService;
     private final OShopPlatformService platformService;
     private final OShopPullLasttimeService pullLasttimeService;
+    private final OShopGroupService shopGroupService;
 
 
     /**
@@ -57,6 +59,11 @@ public class ShopController extends BaseController {
     public TableDataInfo pageList(OShop shop, PageQuery pageQuery) {
         PageResult<OShop> pageList = shopService.queryPageList(shop, pageQuery);
         return getDataTable(pageList);
+    }
+
+    @GetMapping("/group/list")
+    public TableDataInfo groupList() {
+        return getDataTable(shopGroupService.list());
     }
 
     @GetMapping("/platformList")

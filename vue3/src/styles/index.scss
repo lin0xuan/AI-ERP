@@ -44,6 +44,24 @@ body,
   padding: 20px;
 }
 
+.el-dialog {
+  max-width: calc(100vw - 24px);
+}
+
+.el-dialog__body {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .app-container { padding: 12px; }
+  .el-form--inline .el-form-item { margin-right: 8px; }
+  .el-form--inline .el-select { min-width: min(200px, 100%); }
+  .el-form--inline .el-input,
+  .el-form--inline .el-date-editor { max-width: 100%; }
+  .el-pagination { flex-wrap: wrap; height: auto; row-gap: 8px; }
+  .el-pagination__jump { margin-left: 0; }
+}
+
 .link-type,
 .link-type:focus {
   color: #337ab7;

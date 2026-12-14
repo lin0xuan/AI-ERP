@@ -130,13 +130,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { ChatDotRound, Close } from '@element-plus/icons-vue'
 import { getToken } from '@/utils/auth'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { getChatHistory, getChatSessions, endChatSession, deleteChatSession, getMemories, forgetMemory, getMemoryRevisions, getWorkMemory } from '@/api/ai/chat'
 import { getAiTraces, getAiTrace } from '@/api/ai/trace'
+import { buildApiUrl } from '@/utils/request'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 interface Msg {
@@ -146,6 +147,8 @@ interface Msg {
   traceId?: string
 }
 interface TraceStep { step: number; name: string; status: string; preview?: string }
+
+const props = withDefaults(defineProps<{ initialOpen?: boolean }>(), { initialOpen: false })
 
 const visible = ref(false)
 const input = ref('')
@@ -171,6 +174,14 @@ const traceDetail = ref<any>(null)
 const liveSteps = ref<TraceStep[]>([])
 const currentTraceId = ref('')
 let restoreRequest = 0
+
+onMounted(() => {
+  if (props.initialOpen) void open()
+})
+onBeforeUnmount(() => {
+  abortRef.value?.abort()
+  abortRef.value = null
+})
 
 function statusLabel(status: string) {
   const labels: Record<string, string> = { RUNNING: '进行中', COMPLETED: '完成', FAILED: '失败', running: '进行中', completed: '完成', failed: '失败' }
@@ -316,7 +327,7 @@ async function send() {
   abortRef.value = new AbortController()
 
   try {
-    const response = await fetch('/api/ai/chat/send', {
+    const response = await fetch(buildApiUrl('/api/ai/chat/send'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -467,6 +478,12 @@ function scrollToBottom() {
   z-index: 2000;
 }
 
+@media (max-width: 600px) {
+  .chat-widget { right: 16px; bottom: 16px; }
+  .chat-panel { position: fixed; inset: 12px 12px 80px; width: auto; height: auto; }
+  .message-bubble { max-width: 92%; }
+}
+
 .chat-trigger {
   width: 56px;
   height: 56px;
@@ -478,8 +495,8 @@ function scrollToBottom() {
   position: absolute;
   bottom: 0;
   right: 0;
-  width: 520px;
-  height: 720px;
+  width: min(520px, calc(100vw - 32px));
+  height: min(720px, calc(100dvh - 112px));
   background: #fff;
   border-radius: 12px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);

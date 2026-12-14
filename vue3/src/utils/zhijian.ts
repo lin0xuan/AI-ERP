@@ -105,8 +105,30 @@ export function parseStrEmpty(str: any): string {
   return str
 }
 
+const moneyFormatter = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function formatMoney(value: number | string | null | undefined, divisor = 1): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const amount = typeof value === 'string' ? Number(value.trim()) : value
+  if (!Number.isFinite(amount)) return '—'
+  return `¥${moneyFormatter.format(amount / divisor)}`
+}
+
+/** ERP 商品、核心订单金额，单位为元。 */
 export function amountFormatter(value: number | string | null | undefined): string {
-  if (value === null || value === undefined) return ''
-  const num = typeof value === 'string' ? parseFloat(value) : value
-  return '¥' + num.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,')
+  return formatMoney(value)
+}
+
+/** 平台店铺同步订单金额，单位为分。 */
+export function fenAmountFormatter(value: number | string | null | undefined): string {
+  return formatMoney(value, 100)
+}
+
+const platformNames: Record<number, string> = {
+  0: 'ERP内销', 100: '淘宝天猫', 200: '京东POP', 280: '京东自营', 300: '拼多多',
+  400: '抖店', 500: '微信小店', 600: '快手', 700: '小红书', 800: 'Amazon', 850: 'Shopify', 999: '线下'
+}
+
+export function getPlatformName(platformId: number | string | null | undefined): string {
+  return platformId === null || platformId === undefined ? '' : platformNames[Number(platformId)] || '其他'
 }

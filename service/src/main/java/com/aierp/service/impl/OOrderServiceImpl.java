@@ -9,6 +9,7 @@ import com.aierp.model.bo.ErpOrderShipBo;
 import com.aierp.model.bo.PushToCloudWarehouseOrderBo;
 import com.aierp.model.vo.OrderDiscountVo;
 import com.aierp.model.vo.SalesDailyVo;
+import com.aierp.model.vo.OrderItemListVo;
 import com.aierp.model.vo.WaitShipReportVo;
 import com.aierp.service.msg.ErpOrderMessageService;
 import com.aierp.service.OOrderService;
@@ -36,7 +37,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.aierp.service.impl.order.ShopOrderMessageWork;
 import com.aierp.service.impl.order.ManualShipmentWork;
@@ -107,22 +111,9 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
 
     @Override
     public PageResult<OOrder> queryPageList(OrderSearchRequest bo, PageQuery pageQuery) {
-        if (org.springframework.util.StringUtils.hasText(bo.getStartTime())) {
-            boolean b = DateHelper.isValidDate(bo.getStartTime());
-            if (!b) {
-//                bo.setStartTime(bo.getStartTime() + " 00:00:00");
-                bo.setStartTime("");
-            }
-        }
-        if (org.springframework.util.StringUtils.hasText(bo.getEndTime())) {
-            boolean b = DateHelper.isValidDate(bo.getEndTime());
-            if (!b) {
-//                bo.setEndTime(bo.getEndTime() + " 23:59:59");
-                bo.setEndTime("");
-            }
-        }else{
-            bo.setEndTime(bo.getStartTime());
-        }
+        DateHelper.DateRange range = DateHelper.normalizeDateRange(bo.getStartTime(), bo.getEndTime());
+        bo.setStartTime(range.startTime());
+        bo.setEndTime(range.endTime());
 
         LambdaQueryWrapper<OOrder> queryWrapper = new LambdaQueryWrapper<OOrder>()
                 .eq(bo.getShopId() != null, OOrder::getShopId, bo.getShopId())
@@ -158,15 +149,16 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
         pageQuery.setIsAsc("desc");
         Page<OOrder> pages = orderMapper.selectPage(pageQuery.build(), queryWrapper);
 
-        // 查询子订单
-        if (pages.getRecords() != null) {
-            for (OOrder order : pages.getRecords()) {
-//                order.setItemList(orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>().eq(OOrderItem::getOrderId, order.getId())));
-                order.setItemVoList(orderItemMapper.selectOrderItemListByOrderId(Long.parseLong(order.getId())));
-            }
-        }
-
+        attachOrderItems(pages.getRecords());
         return PageResult.build(pages);
+    }
+
+    private void attachOrderItems(List<OOrder> orders) {
+        if (orders == null || orders.isEmpty()) return;
+        List<String> orderIds = orders.stream().map(OOrder::getId).toList();
+        Map<String, List<OrderItemListVo>> items = orderItemMapper.selectOrderItemListByOrderIds(orderIds)
+                .stream().collect(Collectors.groupingBy(OrderItemListVo::getOrderId));
+        orders.forEach(order -> order.setItemVoList(items.getOrDefault(order.getId(), Collections.emptyList())));
     }
 
     /**
@@ -178,22 +170,9 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
      */
     @Override
     public PageResult<OOrder> queryWaitDistOrderPageList(OrderSearchRequest bo, PageQuery pageQuery) {
-        if (org.springframework.util.StringUtils.hasText(bo.getStartTime())) {
-            boolean b = DateHelper.isValidDate(bo.getStartTime());
-            if (!b) {
-//                bo.setStartTime(bo.getStartTime() + " 00:00:00");
-                bo.setStartTime("");
-            }
-        }
-        if (org.springframework.util.StringUtils.hasText(bo.getEndTime())) {
-            boolean b = DateHelper.isValidDate(bo.getEndTime());
-            if (!b) {
-//                bo.setEndTime(bo.getEndTime() + " 23:59:59");
-                bo.setEndTime("");
-            }
-        }else{
-            bo.setEndTime(bo.getStartTime());
-        }
+        DateHelper.DateRange range = DateHelper.normalizeDateRange(bo.getStartTime(), bo.getEndTime());
+        bo.setStartTime(range.startTime());
+        bo.setEndTime(range.endTime());
 
         LambdaQueryWrapper<OOrder> queryWrapper = new LambdaQueryWrapper<OOrder>()
                 .eq(bo.getShopId() != null, OOrder::getShopId, bo.getShopId())
@@ -211,17 +190,13 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
         pageQuery.setIsAsc("desc");
         Page<OOrder> pages = orderMapper.selectPage(pageQuery.build(), queryWrapper);
 
-        // 查询子订单
-        if (pages.getRecords() != null) {
-            for (OOrder order : pages.getRecords()) {
-                order.setItemList(orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
-                        .eq(OOrderItem::getOrderId, order.getId())
-                        .eq(OOrderItem::getHasPushErp, 0)//还没有推送的
-                ));
-
-            }
-        }
-
+        List<String> orderIds = pages.getRecords().stream().map(OOrder::getId).toList();
+        Map<String, List<OOrderItem>> itemGroups = orderIds.isEmpty() ? Collections.emptyMap()
+                : orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
+                        .in(OOrderItem::getOrderId, orderIds)
+                        .eq(OOrderItem::getHasPushErp, 0))
+                .stream().collect(Collectors.groupingBy(OOrderItem::getOrderId));
+        pages.getRecords().forEach(order -> order.setItemList(itemGroups.getOrDefault(order.getId(), Collections.emptyList())));
         return PageResult.build(pages);
     }
 
@@ -258,18 +233,15 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
                 .eq(org.springframework.util.StringUtils.hasText(bo.getOrderNum()), OOrder::getOrderNum, bo.getOrderNum());
         Page<OOrder> pages = orderMapper.selectPage(pageQuery.build(), queryWrapper);
 
-        // 查询子订单
-        if (pages.getRecords() != null) {
-            for (var order : pages.getRecords()) {
-                order.setItemList(orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
-                        .eq(OOrderItem::getOrderId, order.getId())
+        List<String> orderIds = pages.getRecords().stream().map(OOrder::getId).toList();
+        Map<String, List<OOrderItem>> itemGroups = orderIds.isEmpty() ? Collections.emptyMap()
+                : orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
+                        .in(OOrderItem::getOrderId, orderIds)
                         .eq(OOrderItem::getShipStatus, 2)
                         .eq(OOrderItem::getShipType, 0)
-                        .eq(OOrderItem::getShipperId, 0)
-                ));
-            }
-        }
-
+                        .eq(OOrderItem::getShipperId, 0))
+                .stream().collect(Collectors.groupingBy(OOrderItem::getOrderId));
+        pages.getRecords().forEach(order -> order.setItemList(itemGroups.getOrDefault(order.getId(), Collections.emptyList())));
         return PageResult.build(pages);
     }
 

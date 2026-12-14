@@ -60,6 +60,11 @@ public class ErpStockOutServiceImpl extends ServiceImpl<ErpStockOutMapper, ErpSt
         return PageResult.build(pages);
     }
 
+    @Override
+    public List<Map<String, Object>> queryStockReport(String skuCode, Long shopId, Long shopGroupId, String startDate, String endDate) {
+        return outMapper.selectStockReport(skuCode, shopId, shopGroupId, startDate, endDate);
+    }
+
     /**
      * 手动创建出库单
      * @param userId

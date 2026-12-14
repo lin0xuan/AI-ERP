@@ -2,6 +2,9 @@ package com.aierp.model.entity;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
 import lombok.Data;
 
 /**
@@ -13,6 +16,7 @@ public class SysConfig implements Serializable {
     /**
      * 参数主键
      */
+    @TableId(value = "config_id", type = IdType.AUTO)
     private Integer configId;
 
     /**
@@ -59,6 +63,11 @@ public class SysConfig implements Serializable {
      * 备注
      */
     private String remark;
+
+    @TableField(exist = false)
+    private String beginTime;
+    @TableField(exist = false)
+    private String endTime;
 
     private static final long serialVersionUID = 1L;
 }

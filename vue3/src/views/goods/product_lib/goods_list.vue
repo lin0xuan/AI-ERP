@@ -102,22 +102,6 @@
 
     <pagination v-show="total > 0" :total="total" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" @pagination="getList" />
 
-    <el-dialog title="导入商品" v-model="importOpen" width="400px" append-to-body>
-      <el-upload
-        class="upload-demo"
-        :headers="headers"
-        drag
-        action="/dev-api/tao/order/order_import"
-        accept="xlsx"
-        multiple>
-        <el-icon><Upload /></el-icon>
-        <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
-        <template #tip>
-          <div class="el-upload__tip">只能上传jpg/png文件，且不超过500kb</div>
-        </template>
-      </el-upload>
-    </el-dialog>
-
     <el-dialog :title="title" v-model="skuOpen" width="1000px" append-to-body>
       <el-table v-loading="loading" :data="skuList">
         <el-table-column label="SKU编码" align="center" prop="skuCode" />
@@ -188,7 +172,6 @@ import { listGoods, getGoods, delGoods, updateGoods, updateGoodsStatus } from '@
 import { listCategory } from '@/api/goods/category'
 import { listBrand } from '@/api/goods/brand'
 import { getUserProfile } from '@/api/system/user'
-import { getToken } from '@/utils/auth'
 import Treeselect from '@/components/Treeselect/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
@@ -198,8 +181,6 @@ import type { FormInstance } from 'element-plus'
 
 const router = useRouter()
 
-const importOpen = ref(false)
-const headers = { Authorization: 'Bearer ' + getToken() }
 const loading = ref(true)
 const ids = ref<number[]>([])
 const single = ref(true)
@@ -463,10 +444,6 @@ function submitForm() {
       }
     }
   })
-}
-
-function handleImport() {
-  importOpen.value = true
 }
 
 onMounted(() => {

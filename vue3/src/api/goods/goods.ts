@@ -49,7 +49,7 @@ export function delGoods(id: number | string) {
 export function updateGoodsStatus(data: Record<string, any>) {
   return request({
     url: '/api/erp-api/goods/updateGoodsStatus',
-    method: 'post',
+    method: 'put',
     data
   })
 }
@@ -73,7 +73,7 @@ export function updateGoodsSku(data: Record<string, any>) {
 export function generateGoodsNumber(data: Record<string, any>) {
   return request({
     url: '/api/erp-api/goods/generateGoodsNumber',
-    method: 'post',
+    method: 'get',
     data
   })
 }

@@ -201,6 +201,11 @@
     <!-- 打包发货对话框 -->
     <el-dialog title="打包发货" v-model="shipOpen" width="800px" append-to-body>
       <el-form ref="shipFormRef" :model="shipForm" :rules="shipRules" label-width="100px">
+        <el-form-item label="发货仓库" prop="warehouseId">
+          <el-select v-model="shipForm.warehouseId" filterable placeholder="请选择本地仓" style="width:300px">
+            <el-option v-for="item in warehouseList" :key="item.id" :label="item.warehouseName" :value="item.id" />
+          </el-select>
+        </el-form-item>
         <el-divider content-position="center">商品明细</el-divider>
         <el-table :data="shipForm.itemVoList || []" style="margin-bottom:20px">
           <el-table-column label="序号" align="center" type="index" width="50" />
@@ -234,6 +239,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import { Search, Refresh, Download, DocumentCopy } from '@element-plus/icons-vue'
 import { waitDistOrderList, getOrder } from '@/api/order/order'
 import { listPlatform, listShop } from '@/api/shop/shop'
@@ -241,6 +247,7 @@ import { listMerchant } from '@/api/shop/merchant'
 import { manualShipmentOrder } from '@/api/shipping/shipOrder'
 import { getFavoriteList } from '@/api/shipping/shipLogistics'
 import { parseTime, amountFormatter } from '@/utils/zhijian'
+import { myAvailableList } from '@/api/wms/warehouse'
 import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
@@ -254,6 +261,7 @@ const shopList = ref<any[]>([])
 const merchantList = ref<any[]>([])
 const typeList = ref<any[]>([])
 const logisticsList = ref<any[]>([])
+const warehouseList = ref<any[]>([])
 const isMerchant = ref(false)
 const detailOpen = ref(false)
 const detailTitle = ref('订单详情')
@@ -262,6 +270,7 @@ const shipOpen = ref(false)
 const manualShipBtn = ref(false)
 const orderTime = ref<any>(null)
 const form = reactive<Record<string, any>>({})
+const shipFormRef = ref<FormInstance>()
 
 const queryParams = reactive({
   pageNum: 1, pageSize: 10, orderNum: null as string | null,
@@ -271,11 +280,12 @@ const queryParams = reactive({
 })
 
 const shipForm = reactive<Record<string, any>>({
-  id: null, orderNum: null, shippingCompany: null, shippingNumber: null, itemVoList: [],
+  id: null, warehouseId: null, orderNum: null, shippingCompany: null, shippingNumber: null, itemVoList: [],
 })
 const shipRules = {
-  shippingNumber: [{ required: true, message: '不能为空' }],
-  shippingCompany: [{ required: true, message: '不能为空' }],
+  warehouseId: [{ required: true, message: '请选择发货仓库', trigger: 'change' }],
+  shippingNumber: [{ required: true, message: '请填写物流单号', trigger: 'blur' }],
+  shippingCompany: [{ required: true, message: '请选择物流公司', trigger: 'change' }],
 }
 
 function getList() {
@@ -317,27 +327,27 @@ function handleShip(row: any) {
     shipForm.id = data.id
     shipForm.orderNum = data.orderNum
     shipForm.itemVoList = data.itemVoList || data.itemList || []
+    shipForm.warehouseId = warehouseList.value.length === 1 ? warehouseList.value[0].id : null
     shipForm.shippingCompany = null
     shipForm.shippingNumber = null
     shipOpen.value = true
   })
 }
 function submitShipForm() {
-  if (!shipForm.shippingCompany || !shipForm.shippingNumber) {
-    ElMessage.warning('请填写物流公司和物流单号')
-    return
-  }
-  manualShipBtn.value = true
-  manualShipmentOrder({
-    id: shipForm.id,
-    shippingCompany: shipForm.shippingCompany,
-    shippingNumber: shipForm.shippingNumber,
-  }).then(() => {
-    ElMessage.success('发货成功')
-    shipOpen.value = false
-    manualShipBtn.value = false
-    getList()
-  }).catch(() => { manualShipBtn.value = false })
+  shipFormRef.value?.validate((valid: boolean) => {
+    if (!valid) return
+    manualShipBtn.value = true
+    manualShipmentOrder({
+      id: shipForm.id,
+      warehouseId: shipForm.warehouseId,
+      shippingCompany: shipForm.shippingCompany,
+      shippingNumber: shipForm.shippingNumber,
+    }).then(() => {
+      ElMessage.success('发货成功')
+      shipOpen.value = false
+      getList()
+    }).finally(() => { manualShipBtn.value = false })
+  })
 }
 function copyText(text: string) {
   navigator.clipboard.writeText(text).then(() => ElMessage.success('复制成功')).catch(() => ElMessage.warning('该浏览器不支持自动复制'))
@@ -352,6 +362,9 @@ function getPlatformName(platformId: number): string {
 }
 
 onMounted(() => {
+  myAvailableList().then((res: any) => {
+    warehouseList.value = (res.data || []).filter((item: any) => item.warehouseType === 'LOCAL' || item.type === 1)
+  })
   listPlatform({ status: 0 }).then((res: any) => { typeList.value = res.rows || [] })
   getFavoriteList({}).then((res: any) => { logisticsList.value = res.rows || [] })
   listMerchant({ pageNum: 1, pageSize: 1000 }).then((resp: any) => {

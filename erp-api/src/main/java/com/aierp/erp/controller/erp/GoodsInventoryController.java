@@ -10,10 +10,9 @@ import com.aierp.security.common.BaseController;
 import com.aierp.service.OGoodsInventoryBatchService;
 import com.aierp.service.OGoodsInventoryService;
 import lombok.AllArgsConstructor;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 
 import java.util.List;
 
@@ -37,6 +36,19 @@ public class GoodsInventoryController extends BaseController {
     public TableDataInfo list(OGoodsInventory bo, PageQuery pageQuery) {
         PageResult<OGoodsInventory> pageResult = goodsInventoryService.queryPageList(bo, pageQuery);
         return getDataTable(pageResult);
+    }
+
+    @GetMapping("/searchSkuInventoryBatch")
+    public TableDataInfo searchSkuInventoryBatch(Long goodsId, Long skuId) {
+        if (goodsId == null && skuId == null) return getDataTable(List.of());
+        List<OGoodsInventoryBatch> batches = inventoryBatchService.list(new LambdaQueryWrapper<OGoodsInventoryBatch>()
+                .eq(goodsId != null, OGoodsInventoryBatch::getGoodsId, goodsId)
+                .eq(skuId != null, OGoodsInventoryBatch::getSkuId, skuId)
+                .gt(OGoodsInventoryBatch::getCurrentQty, 0)
+                .eq(OGoodsInventoryBatch::getStockStatus, 1)
+                .orderByAsc(OGoodsInventoryBatch::getCreateTime)
+                .orderByAsc(OGoodsInventoryBatch::getId));
+        return getDataTable(batches);
     }
 
     /**

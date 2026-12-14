@@ -17,15 +17,15 @@
         </router-link>
       </div>
     </el-scrollbar>
-    <div class="contextmenu" v-show="visible" :style="{ left: left + 'px', top: top + 'px' }">
+    <div class="tags-actions">
       <el-dropdown trigger="click" @command="handleCommand">
         <el-button>操作</el-button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="refresh" icon="Refresh">刷新</el-dropdown-item>
-            <el-dropdown-item command="closeRight" icon="ArrowRightBold">关闭右侧</el-dropdown-item>
-            <el-dropdown-item command="closeOther" icon="CircleClose">关闭其他</el-dropdown-item>
-            <el-dropdown-item command="closeAll" icon="FolderDelete">关闭所有</el-dropdown-item>
+            <el-dropdown-item command="refresh">刷新</el-dropdown-item>
+            <el-dropdown-item command="closeRight">关闭右侧</el-dropdown-item>
+            <el-dropdown-item command="closeOther">关闭其他</el-dropdown-item>
+            <el-dropdown-item command="closeAll">关闭所有</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
@@ -34,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Close } from '@element-plus/icons-vue'
 import { useTagsViewStore } from '@/store/modules/tagsView'
@@ -45,10 +45,6 @@ const router = useRouter()
 const tagsViewStore = useTagsViewStore()
 
 const visitedViews = computed(() => tagsViewStore.visitedViews)
-const visible = ref(false)
-const left = ref(0)
-const top = ref(0)
-
 function isActive(path: string | undefined): boolean {
   return path === route.path
 }
@@ -82,7 +78,7 @@ function handleCommand(command: string) {
       router.push({ path: '/redirect' + route.path })
       break
     case 'closeRight':
-      tagsViewStore.delOthersViews(tag)
+      tagsViewStore.delRightViews(tag)
       break
     case 'closeOther':
       tagsViewStore.delOthersViews(tag)
@@ -92,14 +88,25 @@ function handleCommand(command: string) {
       router.push('/')
       break
   }
-  visible.value = false
 }
 </script>
 
 <style lang="scss" scoped>
 .tags-view-container {
   height: 34px;
-  width: 100%;
+  display: flex;
+  align-items: center;
+
+  .tags-actions {
+    flex-shrink: 0;
+    padding: 0 8px;
+  }
+
+  .el-scrollbar {
+    flex: 1;
+    min-width: 0;
+  }
+
   background: #fff;
   border-bottom: 1px solid #d8dce5;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 3px rgba(0, 0, 0, 0.04);
