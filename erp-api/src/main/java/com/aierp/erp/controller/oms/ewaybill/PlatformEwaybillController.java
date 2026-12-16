@@ -14,18 +14,23 @@ import com.aierp.model.entity.OOrderItem;
 import com.aierp.model.entity.OOrderShipWaybill;
 import com.aierp.model.entity.ShopWaybillAccount;
 import com.aierp.model.request.EwaybillActionRequest;
+import com.aierp.model.vo.WaybillPrintVo;
 import com.aierp.open.common.ApiResultVo;
 import com.aierp.open.dou.DouOrderApiHelper;
 import com.aierp.open.dou.DouWaybillApiHelper;
 import com.aierp.open.dou.model.WaybillCode;
+import com.aierp.open.dou.model.WaybillPrintData;
 import com.aierp.open.dou.request.WaybillAddress;
 import com.aierp.open.dou.request.WaybillAddressInfo;
+import com.aierp.open.dou.request.WaybillApply;
+import com.aierp.open.dou.request.WaybillApplyRequest;
 import com.aierp.open.dou.request.WaybillCodeRequest;
 import com.aierp.open.dou.request.WaybillContact;
 import com.aierp.open.dou.request.WaybillOrderInfo;
 import com.aierp.open.dou.request.WaybillOrderItem;
 import com.aierp.security.common.BaseController;
 import com.aierp.service.ShopWaybillAccountService;
+import com.alibaba.fastjson2.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.AllArgsConstructor;
@@ -36,7 +41,13 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 平台电子面单 Controller（统一入口：/api/oms-api/{platform}/ewaybill/*）
@@ -50,6 +61,7 @@ public class PlatformEwaybillController extends BaseController {
 
     private static final String SUPPORTED_PLATFORM = "dou";
     private static final String UNSUPPORTED_MSG = "当前平台暂未接入电子面单，目前仅支持抖店（dou），其它平台请使用手工发货";
+    private static final int MAX_PRINT_BATCH = 50;
 
     private final OOrderMapper orderMapper;
     private final OOrderItemMapper orderItemMapper;
@@ -135,10 +147,199 @@ public class PlatformEwaybillController extends BaseController {
                     .set(OOrder::getWaybillStatus, 1)
                     .set(OOrder::getUpdateTime, now)
                     .set(OOrder::getUpdateBy, getUsername()));
-            saveWaybillRecord(order, waybill, logisticsCode, now);
+            saveWaybillRecord(order, waybill, account, logisticsCode, now);
             success++;
         }
         return buildBatchResult(success, errors, "取号成功");
+    }
+
+    /**
+     * 获取电子面单打印数据（调用平台 logistics.waybillApply 拉取密文并落库）
+     */
+    @PostMapping("/get_print_data")
+    public AjaxResult getPrintData(@PathVariable("platform") String platform,
+                                   @RequestBody(required = false) EwaybillActionRequest request) {
+        if (!isSupported(platform)) {
+            return error(UNSUPPORTED_MSG);
+        }
+        List<String> ids = normalizeIds(request == null ? null : request.getIds());
+        if (ids.isEmpty()) {
+            return error("请选择需要打印的订单");
+        }
+        if (ids.size() > MAX_PRINT_BATCH) {
+            return error("一次最多获取 " + MAX_PRINT_BATCH + " 单的打印数据，请分批打印");
+        }
+
+        List<String> errors = new ArrayList<>();
+        List<PrintContext> contexts = new ArrayList<>();
+        Map<Long, ResultVo<ShopApiParams>> apiCache = new HashMap<>();
+        for (String orderId : ids) {
+            OOrder order = orderMapper.selectById(orderId);
+            if (order == null) {
+                errors.add("订单[" + orderId + "]不存在");
+                continue;
+            }
+            if (order.getShopType() == null || order.getShopType() != EnumShopType.DOU.getIndex()) {
+                errors.add("订单[" + order.getOrderNum() + "]不是抖店订单");
+                continue;
+            }
+            if (!StringUtils.hasText(order.getWaybillCode())) {
+                errors.add("订单[" + order.getOrderNum() + "]尚未取号，请先取号");
+                continue;
+            }
+            OOrderShipWaybill record = findWaybillRecord(order.getId());
+            if (record == null || !StringUtils.hasText(record.getLogisticsCode())) {
+                errors.add("订单[" + order.getOrderNum() + "]缺少面单记录，请重新取号");
+                continue;
+            }
+            ShopWaybillAccount account = findWaybillAccount(order.getShopId(), record.getLogisticsCode());
+            String templateUrl = account != null && StringUtils.hasText(account.getTemplateUrl())
+                    ? account.getTemplateUrl() : record.getTemplateUrl();
+            if (!StringUtils.hasText(templateUrl)) {
+                errors.add("订单[" + order.getOrderNum() + "]未绑定打印模板，请先在电子面单账户中选择快递模板");
+                continue;
+            }
+            ResultVo<ShopApiParams> apiResult = apiCache.computeIfAbsent(order.getShopId(), douApiCommon::checkBefore);
+            if (apiResult.getCode() != 0 || apiResult.getData() == null) {
+                errors.add("订单[" + order.getOrderNum() + "]" + firstText(apiResult.getMsg(), "店铺授权信息无效"));
+                continue;
+            }
+            contexts.add(new PrintContext(order, record, templateUrl, apiResult.getData()));
+        }
+        if (!errors.isEmpty()) {
+            return error(String.join("；", errors));
+        }
+
+        Map<Long, List<PrintContext>> shopGroups = contexts.stream()
+                .collect(Collectors.groupingBy(c -> c.order.getShopId(), LinkedHashMap::new, Collectors.toList()));
+        List<WaybillPrintVo> resultList = new ArrayList<>();
+        for (List<PrintContext> group : shopGroups.values()) {
+            ShopApiParams api = group.get(0).api;
+            WaybillApplyRequest applyRequest = new WaybillApplyRequest();
+            List<WaybillApply> applies = new ArrayList<>();
+            for (PrintContext context : group) {
+                WaybillApply apply = new WaybillApply();
+                apply.setLogistics_code(context.record.getLogisticsCode());
+                apply.setTrack_no(context.order.getWaybillCode());
+                applies.add(apply);
+            }
+            applyRequest.setWaybill_applies(applies);
+            ApiResultVo<WaybillPrintData> printResult = DouWaybillApiHelper.pullWaybillPrintData(
+                    api.getAppKey(), api.getAppSecret(), api.getAccessToken(), applyRequest);
+            if (printResult.getCode() != 0 || CollectionUtils.isEmpty(printResult.getList())) {
+                String message = firstText(printResult.getMsg(), "平台未返回打印数据");
+                for (PrintContext context : group) {
+                    errors.add("订单[" + context.order.getOrderNum() + "]获取打印数据失败：" + message);
+                }
+                continue;
+            }
+            Map<String, WaybillPrintData> printDataMap = printResult.getList().stream()
+                    .filter(item -> item != null && StringUtils.hasText(item.getTrackNo()))
+                    .collect(Collectors.toMap(WaybillPrintData::getTrackNo, Function.identity(), (a, b) -> a));
+            String params = DouWaybillApiHelper.buildPrintParams(api.getAppKey(), api.getAppSecret(), api.getAccessToken());
+            for (PrintContext context : group) {
+                WaybillPrintData printData = printDataMap.get(context.order.getWaybillCode());
+                if (printData == null && printResult.getList().size() == 1 && group.size() == 1) {
+                    printData = printResult.getList().get(0);
+                }
+                if (printData == null || !StringUtils.hasText(printData.getPrintData()) || !StringUtils.hasText(printData.getSign())) {
+                    errors.add("订单[" + context.order.getOrderNum() + "]获取打印数据失败：平台未返回完整打印密文");
+                    continue;
+                }
+                LocalDateTime now = LocalDateTime.now();
+                if (!StringUtils.hasText(context.record.getGoodsDetail())) {
+                    context.record.setGoodsDetail(buildGoodsDetail(context.order.getId()));
+                }
+                context.record.setPrintData(printData.getPrintData());
+                context.record.setSign(printData.getSign());
+                context.record.setParams(params);
+                context.record.setTemplateUrl(context.templateUrl);
+                context.record.setUpdateTime(now);
+                context.record.setUpdateBy(getUsername());
+                shipWaybillMapper.updateById(context.record);
+
+                WaybillPrintVo vo = new WaybillPrintVo();
+                vo.setOrderId(context.order.getId());
+                vo.setOrderNum(context.order.getOrderNum());
+                vo.setWaybillCode(context.order.getWaybillCode());
+                vo.setLogisticsCode(context.record.getLogisticsCode());
+                vo.setPrintData(printData.getPrintData());
+                vo.setSign(printData.getSign());
+                vo.setParams(params);
+                vo.setTemplateUrl(context.templateUrl);
+                vo.setGoodsDetail(context.record.getGoodsDetail());
+                vo.setStatus(context.record.getStatus());
+                resultList.add(vo);
+            }
+        }
+        if (!errors.isEmpty()) {
+            return error(String.join("；", errors));
+        }
+        Map<String, WaybillPrintVo> resultMap = resultList.stream()
+                .collect(Collectors.toMap(WaybillPrintVo::getOrderId, Function.identity(), (a, b) -> a));
+        List<WaybillPrintVo> ordered = ids.stream().map(resultMap::get).filter(Objects::nonNull).collect(Collectors.toList());
+        return AjaxResult.success(ordered);
+    }
+
+    /**
+     * 打印组件回调：标记电子面单已打印
+     */
+    @PostMapping("/push_print_success")
+    public AjaxResult pushPrintSuccess(@PathVariable("platform") String platform,
+                                       @RequestBody(required = false) EwaybillActionRequest request) {
+        if (!isSupported(platform)) {
+            return error(UNSUPPORTED_MSG);
+        }
+        List<String> ids = normalizeIds(request == null ? null : request.getIds());
+        if (ids.isEmpty()) {
+            return error("请选择已打印的订单");
+        }
+        if (ids.size() > MAX_PRINT_BATCH) {
+            return error("一次最多回写 " + MAX_PRINT_BATCH + " 单的打印状态，请分批操作");
+        }
+        List<String> errors = new ArrayList<>();
+        int success = 0;
+        for (String orderId : ids) {
+            OOrder order = orderMapper.selectById(orderId);
+            if (order == null) {
+                errors.add("订单[" + orderId + "]不存在");
+                continue;
+            }
+            if (order.getShopType() == null || order.getShopType() != EnumShopType.DOU.getIndex()) {
+                errors.add("订单[" + order.getOrderNum() + "]不是抖店订单");
+                continue;
+            }
+            OOrderShipWaybill record = findWaybillRecord(order.getId());
+            if (record == null) {
+                errors.add("订单[" + order.getOrderNum() + "]缺少面单记录，请重新取号");
+                continue;
+            }
+            if (!StringUtils.hasText(record.getPrintData())) {
+                errors.add("订单[" + order.getOrderNum() + "]尚未获取打印数据，无法标记打印成功");
+                continue;
+            }
+            LocalDateTime now = LocalDateTime.now();
+            if (record.getStatus() == null || record.getStatus() == 1) {
+                record.setStatus(2);
+            }
+            record.setUpdateTime(now);
+            record.setUpdateBy(getUsername());
+            shipWaybillMapper.updateById(record);
+
+            // 已发货、手动发货状态不回退；未发货订单由已取号更新为已打印
+            if (order.getShipStatus() == null || order.getShipStatus() != 2) {
+                Integer status = order.getWaybillStatus();
+                if (status == null || status == 0 || status == 1 || status == 2) {
+                    orderMapper.update(null, new LambdaUpdateWrapper<OOrder>()
+                            .eq(OOrder::getId, order.getId())
+                            .set(OOrder::getWaybillStatus, 2)
+                            .set(OOrder::getUpdateTime, now)
+                            .set(OOrder::getUpdateBy, getUsername()));
+                }
+            }
+            success++;
+        }
+        return buildBatchResult(success, errors, "打印状态已更新");
     }
 
     /**
@@ -260,29 +461,92 @@ public class PlatformEwaybillController extends BaseController {
         return success("单号已回收");
     }
 
-    private void saveWaybillRecord(OOrder order, WaybillCode waybill, String logisticsCode, LocalDateTime now) {
+    private void saveWaybillRecord(OOrder order, WaybillCode waybill, ShopWaybillAccount account, String logisticsCode, LocalDateTime now) {
         OOrderShipWaybill existing = findWaybillRecord(order.getId());
+        String templateUrl = account == null ? null : account.getTemplateUrl();
+        String goodsDetail = buildGoodsDetail(order.getId());
         if (existing == null) {
             OOrderShipWaybill record = new OOrderShipWaybill();
             record.setOrderId(order.getId());
+            record.setShipOrderId(0L);
             record.setShopId(order.getShopId());
             record.setShopType(order.getShopType());
             record.setMerchantId(order.getMerchantId());
             record.setWaybillCode(waybill.getTrackNo());
             record.setLogisticsCode(logisticsCode);
             record.setWaybillOrderId(firstText(waybill.getPackId(), waybill.getOrderId(), order.getOrderNum()));
+            record.setTemplateUrl(templateUrl);
+            record.setGoodsDetail(goodsDetail);
             record.setStatus(1);
             record.setCreateTime(now);
             record.setCreateBy(getUsername());
             shipWaybillMapper.insert(record);
         } else {
+            existing.setShipOrderId(existing.getShipOrderId() == null ? 0L : existing.getShipOrderId());
+            existing.setShopId(order.getShopId());
+            existing.setShopType(order.getShopType());
+            existing.setMerchantId(order.getMerchantId());
             existing.setWaybillCode(waybill.getTrackNo());
             existing.setLogisticsCode(logisticsCode);
             existing.setWaybillOrderId(firstText(waybill.getPackId(), waybill.getOrderId(), order.getOrderNum()));
+            // 重新取号后旧的打印密文失效，需要重新获取
+            existing.setPrintData(null);
+            existing.setSign(null);
+            existing.setParams(null);
+            existing.setTemplateUrl(templateUrl);
+            existing.setGoodsDetail(goodsDetail);
             existing.setStatus(1);
             existing.setUpdateTime(now);
             existing.setUpdateBy(getUsername());
             shipWaybillMapper.updateById(existing);
+        }
+    }
+
+    private String buildGoodsDetail(String orderId) {
+        List<OOrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
+                .eq(OOrderItem::getOrderId, orderId));
+        List<Map<String, Object>> details = new ArrayList<>();
+        for (OOrderItem item : items) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("name", item.getGoodsTitle());
+            detail.put("spec", item.getGoodsSpec());
+            detail.put("quantity", item.getQuantity() == null || item.getQuantity() < 1 ? 1 : item.getQuantity());
+            if (StringUtils.hasText(item.getSkuNum())) {
+                detail.put("skuCode", item.getSkuNum());
+            }
+            if (StringUtils.hasText(item.getBarcode())) {
+                detail.put("barcode", item.getBarcode());
+            }
+            details.add(detail);
+        }
+        return JSON.toJSONString(details);
+    }
+
+    private List<String> normalizeIds(List<String> ids) {
+        if (CollectionUtils.isEmpty(ids)) {
+            return new ArrayList<>();
+        }
+        return ids.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 打印数据获取上下文
+     */
+    private static class PrintContext {
+        private final OOrder order;
+        private final OOrderShipWaybill record;
+        private final String templateUrl;
+        private final ShopApiParams api;
+
+        private PrintContext(OOrder order, OOrderShipWaybill record, String templateUrl, ShopApiParams api) {
+            this.order = order;
+            this.record = record;
+            this.templateUrl = templateUrl;
+            this.api = api;
         }
     }
 

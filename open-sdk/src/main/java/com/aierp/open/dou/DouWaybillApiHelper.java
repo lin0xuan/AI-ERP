@@ -13,6 +13,7 @@ import com.alibaba.fastjson2.JSONObject;
 
 import java.net.http.HttpResponse;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class DouWaybillApiHelper {
@@ -117,6 +118,32 @@ public class DouWaybillApiHelper {
             }
         } catch (Exception e) {
             return ApiResultVo.error(ApiResultVoEnum.Fail.getIndex(), "系统异常：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 构建抖音电子面单打印组件密文打印所需的 params
+     * （对应开放平台 method=logistics.getShopKey 的签名查询串）
+     */
+    public static String buildPrintParams(String appKey, String appSecret, String accessToken) {
+        String method = "logistics.getShopKey";
+        String paramJson = "{}";
+        long timestamp = System.currentTimeMillis() / 1000;
+        String signStr = "app_key" + appKey + "method" + method + "param_json" + paramJson + "timestamp" + timestamp + "v" + "2";
+        String sign = MD5Utils.MD5Encode(appSecret + signStr + appSecret);
+
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("access_token", accessToken);
+        params.put("app_key", appKey);
+        params.put("method", method);
+        params.put("param_json", paramJson);
+        params.put("timestamp", timestamp + "");
+        params.put("v", "2");
+        params.put("sign", sign);
+        try {
+            return HttpUtil.map2Url(params);
+        } catch (Exception e) {
+            return "";
         }
     }
 }

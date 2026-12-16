@@ -15,32 +15,45 @@
             <el-option v-for="item in shopList" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="props.platform === 'dou'" label="打印机">
+          <el-select v-model="printParams.printer" placeholder="请选择打印机" clearable style="width:180px" :loading="loadingPrinters" @change="onPrinterChange">
+            <el-option v-for="item in printerList" :key="item.name" :label="item.name" :value="item.name" />
+          </el-select>
+          <el-button size="small" :loading="loadingPrinters" style="margin-left:6px" @click="loadPrinters(true).catch(() => {})">刷新</el-button>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" size="small" @click="handleQuery"><el-icon><Search /></el-icon>搜索</el-button>
           <el-button size="small" @click="resetQuery"><el-icon><Refresh /></el-icon>重置</el-button>
         </el-form-item>
-        <el-form-item v-if="!isShipped">
-          <el-select v-model="printParams.printer" placeholder="请选择打印机" clearable style="width:150px">
-            <el-option v-for="item in printerList" :key="item.name" :label="item.name" :value="item.name" />
-          </el-select>
-        </el-form-item>
       </el-form>
     </el-row>
 
-    <el-row :gutter="10" class="mb8" v-if="!isShipped">
-      <el-col :span="1.5">
-        <el-button type="primary" plain size="small" :disabled="multiple" @click="handleGetEwaybillCode">
-          <el-icon><Timer /></el-icon>电子面单取号
-        </el-button>
-      </el-col>
-      <el-col :span="1.5">
-        <el-button type="success" plain size="small" :disabled="multiple" @click="handlePrintEwaybill">
-          <el-icon><Printer /></el-icon>电子面单打印
-        </el-button>
-      </el-col>
-      <el-col :span="1.5">
-        <el-button type="danger" plain size="small" :disabled="multiple" @click="handleShipSend">
-          <el-icon><Position /></el-icon>电子面单发货
+    <el-row :gutter="10" class="mb8">
+      <template v-if="!isShipped">
+        <el-col :span="1.5">
+          <el-button type="primary" plain size="small" :disabled="multiple" @click="handleGetEwaybillCode">
+            <el-icon><Timer /></el-icon>电子面单取号
+          </el-button>
+        </el-col>
+        <el-col :span="1.5">
+          <el-button type="success" plain size="small" :disabled="multiple || printing" :loading="printing" @click="handlePrintEwaybill">
+            <el-icon><Printer /></el-icon>电子面单打印
+          </el-button>
+        </el-col>
+        <el-col :span="1.5">
+          <el-button type="warning" plain size="small" :disabled="multiple || printing" :loading="printing" @click="handlePrintAndShip">
+            <el-icon><Printer /></el-icon>打印并发货
+          </el-button>
+        </el-col>
+        <el-col :span="1.5">
+          <el-button type="danger" plain size="small" :disabled="multiple" @click="handleShipSend">
+            <el-icon><Position /></el-icon>电子面单发货
+          </el-button>
+        </el-col>
+      </template>
+      <el-col v-else :span="1.5">
+        <el-button type="success" plain size="small" :disabled="multiple || printing || props.platform !== 'dou'" :loading="printing" @click="handleReprint">
+          <el-icon><Printer /></el-icon>电子面单补打
         </el-button>
       </el-col>
       <RightToolbar :showSearch="showSearch" @queryTable="getList" />
@@ -112,10 +125,17 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" width="100" v-if="!isShipped">
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width" width="180">
         <template #default="scope">
-          <el-button v-if="scope.row.waybillCode" size="small" type="text" @click="handleCancelWaybill(scope.row)">回收单号</el-button>
-          <el-button v-if="scope.row.waybillStatus !== 0" size="small" type="success" plain @click="handleShipSend(scope.row)">发货</el-button>
+          <template v-if="!isShipped">
+            <el-button v-if="scope.row.waybillCode" size="small" type="primary" text :disabled="printing" @click="printOrders([scope.row.id], false)">打印</el-button>
+            <el-button v-if="scope.row.waybillCode" size="small" type="text" @click="handleCancelWaybill(scope.row)">回收单号</el-button>
+            <el-button v-if="scope.row.waybillStatus !== 0" size="small" type="success" plain @click="handleShipSend(scope.row)">发货</el-button>
+          </template>
+          <template v-else>
+            <el-button v-if="scope.row.waybillCode" size="small" type="primary" text :disabled="printing" @click="printOrders([scope.row.id], false)">补打</el-button>
+            <span v-else>-</span>
+          </template>
         </template>
       </el-table-column>
     </el-table>
@@ -144,20 +164,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Timer, Printer, Position } from '@element-plus/icons-vue'
 import { waitDistOrderList, getOrder } from '@/api/order/order'
 import { listShop } from '@/api/shop/shop'
 import { listMerchant } from '@/api/shop/merchant'
 import { getWaybillAccountList } from '@/api/shop/ewaybill'
-import { getWaybillCode, pushShipSend, cancelWaybillCode } from '@/api/shipping/ewaybill'
-import { parseTime } from '@/utils/zhijian'
+import {
+  getWaybillCode,
+  pushShipSend,
+  cancelWaybillCode,
+  getWaybillPrintData,
+  pushWaybillPrintSuccess,
+} from '@/api/shipping/ewaybill'
 import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
 
 const props = withDefaults(defineProps<{ platform: string; isShipped?: boolean }>(), { isShipped: false })
+
+const PRINTER_WS_URL = 'ws://127.0.0.1:13888'
+const PRINTER_STORAGE_KEY = 'ewaybill_printer_name'
 
 const loading = ref(true)
 const showSearch = ref(true)
@@ -170,7 +198,9 @@ const multiple = ref(true)
 const getCodeOpen = ref(false)
 const ids: any[] = []
 const deliverList = ref<any[]>([])
-const printerList = ref<any[]>([])
+const printerList = ref<Array<{ name: string; [key: string]: any }>>([])
+const loadingPrinters = ref(false)
+const printing = ref(false)
 
 const queryParams = reactive({
   pageNum: 1, pageSize: 10, tid: null as string | null,
@@ -183,6 +213,233 @@ const printParams = reactive({ printer: null as string | null })
 const getCodeForm = reactive({ accountId: null as number | null })
 const getCodeRules = { accountId: [{ required: true, message: '请选择电子面单账户' }] }
 
+// ============ 抖音电子面单打印组件 WebSocket（ws://127.0.0.1:13888） ============
+let socket: WebSocket | null = null
+let connecting: Promise<WebSocket> | null = null
+let printerResolver: ((printers: any[]) => void) | null = null
+let printerTimer: ReturnType<typeof setTimeout> | null = null
+let printWaiter: {
+  requestID: string
+  resolve: (value?: any) => void
+  reject: (reason: Error) => void
+  timer: ReturnType<typeof setTimeout>
+} | null = null
+
+function randomId(len: number): string {
+  const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+  let result = ''
+  for (let i = 0; i < len; i++) result += chars[Math.floor(Math.random() * chars.length)]
+  return result
+}
+
+function isPrintFailure(resp: any): boolean {
+  if (!resp) return false
+  if (resp.success === false || resp.result === false) return true
+  if (typeof resp.code === 'number' && resp.code !== 0 && resp.code !== 200) return true
+  if (resp.status && /fail|error/i.test(String(resp.status))) return true
+  return false
+}
+
+function handleSocketMessage(event: MessageEvent) {
+  let resp: any
+  try {
+    resp = JSON.parse(event.data || '{}')
+  } catch {
+    return
+  }
+  if (resp.cmd === 'getPrinters') {
+    if (printerResolver) {
+      const resolve = printerResolver
+      printerResolver = null
+      if (printerTimer) {
+        clearTimeout(printerTimer)
+        printerTimer = null
+      }
+      resolve(Array.isArray(resp.printers) ? resp.printers : [])
+    }
+    return
+  }
+  if ((resp.cmd === 'print' || resp.cmd === 'notifyPrintResult') && printWaiter) {
+    if (resp.requestID && resp.cmd === 'print' && resp.requestID !== printWaiter.requestID) return
+    const waiter = printWaiter
+    printWaiter = null
+    clearTimeout(waiter.timer)
+    if (isPrintFailure(resp)) {
+      waiter.reject(new Error('打印失败：' + (resp.msg || resp.message || resp.error || JSON.stringify(resp))))
+    } else {
+      waiter.resolve(resp)
+    }
+  }
+}
+
+function ensureSocket(): Promise<WebSocket> {
+  if (socket && socket.readyState === WebSocket.OPEN) return Promise.resolve(socket)
+  if (connecting) return connecting
+  connecting = new Promise<WebSocket>((resolve, reject) => {
+    let settled = false
+    let ws: WebSocket
+    try {
+      ws = new WebSocket(PRINTER_WS_URL)
+    } catch {
+      connecting = null
+      reject(new Error('无法连接打印组件，请确认已安装并启动抖音电子面单打印组件'))
+      return
+    }
+    socket = ws
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      connecting = null
+      if (socket === ws) socket = null
+      try { ws.close() } catch { /* ignore */ }
+      reject(new Error('连接打印组件超时，请确认已启动抖音电子面单打印组件（端口 13888）'))
+    }, 5000)
+    ws.onopen = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      connecting = null
+      resolve(ws)
+    }
+    ws.onerror = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      connecting = null
+      if (socket === ws) socket = null
+      reject(new Error('打印组件连接失败，请安装并启动字节/抖音电子面单打印组件'))
+    }
+    ws.onclose = () => {
+      if (socket === ws) socket = null
+      if (printerResolver) {
+        const resolve = printerResolver
+        printerResolver = null
+        if (printerTimer) {
+          clearTimeout(printerTimer)
+          printerTimer = null
+        }
+        resolve([])
+      }
+      if (printWaiter) {
+        const waiter = printWaiter
+        printWaiter = null
+        clearTimeout(waiter.timer)
+        waiter.reject(new Error('打印组件连接已断开，请检查打印组件是否运行'))
+      }
+    }
+    ws.onmessage = handleSocketMessage
+  })
+  return connecting
+}
+
+function requestPrinters(ws: WebSocket): Promise<any[]> {
+  return new Promise((resolve, reject) => {
+    if (printerTimer) {
+      clearTimeout(printerTimer)
+      printerTimer = null
+    }
+    if (printerResolver) {
+      const previous = printerResolver
+      printerResolver = null
+      previous([])
+    }
+    printerResolver = resolve
+    printerTimer = setTimeout(() => {
+      if (printerResolver === resolve) {
+        printerResolver = null
+        printerTimer = null
+        reject(new Error('获取打印机列表超时'))
+      }
+    }, 5000)
+    try {
+      ws.send(JSON.stringify({ requestID: randomId(16), version: '1.0', cmd: 'getPrinters' }))
+    } catch (e: any) {
+      if (printerTimer) clearTimeout(printerTimer)
+      printerTimer = null
+      printerResolver = null
+      reject(new Error('获取打印机列表失败：' + (e?.message || '打印组件通信异常')))
+    }
+  })
+}
+
+async function loadPrinters(showMessage = false) {
+  if (props.platform !== 'dou') return
+  loadingPrinters.value = true
+  try {
+    const ws = await ensureSocket()
+    const printers = await requestPrinters(ws)
+    const normalized = printers
+      .map((item: any) => (typeof item === 'string' ? { name: item } : { ...item, name: item?.name || item?.printerName || item?.printer || '' }))
+      .filter((item: any) => !!item.name)
+    printerList.value = normalized
+    const saved = localStorage.getItem(PRINTER_STORAGE_KEY)
+    if (!printParams.printer || !normalized.some((item: any) => item.name === printParams.printer)) {
+      const matched = saved && normalized.some((item: any) => item.name === saved) ? saved : normalized[0]?.name
+      printParams.printer = matched || null
+      if (printParams.printer) localStorage.setItem(PRINTER_STORAGE_KEY, printParams.printer)
+    }
+    if (showMessage) {
+      if (normalized.length === 0) ElMessage.warning('已连接打印组件，但未获取到可用打印机')
+      else ElMessage.success(`打印组件连接成功，共 ${normalized.length} 台打印机`)
+    }
+  } catch (e: any) {
+    printerList.value = []
+    if (showMessage) ElMessage.error(e?.message || '打印组件连接失败')
+    throw e
+  } finally {
+    loadingPrinters.value = false
+  }
+}
+
+function onPrinterChange(value: string) {
+  if (value) localStorage.setItem(PRINTER_STORAGE_KEY, value)
+  else localStorage.removeItem(PRINTER_STORAGE_KEY)
+}
+
+async function sendPrintTask(list: any[]): Promise<void> {
+  const ws = await ensureSocket()
+  const requestID = randomId(16)
+  const taskID = randomId(10)
+  const documents = list.map((item: any) => ({
+    documentID: item.waybillCode,
+    copy: 1,
+    contents: [{
+      templateURL: item.templateUrl,
+      params: item.params,
+      signature: item.sign,
+      encryptedData: item.printData,
+    }],
+  }))
+  const payload = {
+    cmd: 'print',
+    requestID,
+    version: '1.0',
+    task: {
+      taskID,
+      printer: printParams.printer,
+      preview: false,
+      documents,
+    },
+  }
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (printWaiter && printWaiter.requestID === requestID) {
+        printWaiter = null
+        reject(new Error('打印超时，请检查打印机是否在线或打印组件是否正常'))
+      }
+    }, 20000)
+    printWaiter = { requestID, timer, resolve: () => resolve(), reject }
+    try {
+      ws.send(JSON.stringify(payload))
+    } catch (e: any) {
+      clearTimeout(timer)
+      printWaiter = null
+      reject(new Error('发送打印任务失败：' + (e?.message || '打印组件通信异常')))
+    }
+  })
+}
+
+// ============ 页面逻辑 ============
 function getList() {
   loading.value = true
   waitDistOrderList(queryParams).then((res: any) => {
@@ -237,25 +494,89 @@ function getCodeSubmit() {
   getWaybillCode(props.platform, { ids, accountId: getCodeForm.accountId }).then((res: any) => {
     if (res.code === 200) { ElMessage.success('取号成功'); getCodeOpen.value = false; getList() }
     else ElMessage.error(res.msg || '取号失败')
-  })
+  }).catch(() => {})
 }
+
+async function printOrders(orderIds: string[], sendAfter: boolean) {
+  if (orderIds.length === 0) { ElMessage.warning('请先选择订单'); return }
+  if (unsupportedPlatformTip()) return
+  if (printing.value) return
+  printing.value = true
+  try {
+    if (!printParams.printer) {
+      try {
+        await loadPrinters(false)
+      } catch (e: any) {
+        ElMessage.error(e?.message || '打印组件连接失败，请安装并启动抖音电子面单打印组件')
+        return
+      }
+      if (!printParams.printer) {
+        ElMessage.warning('请先选择打印机')
+        return
+      }
+    }
+    let list: any[] = []
+    try {
+      const res: any = await getWaybillPrintData(props.platform, { ids: orderIds })
+      list = Array.isArray(res.data) ? res.data : []
+    } catch {
+      return // 请求封装已统一提示错误
+    }
+    if (list.length === 0) {
+      ElMessage.warning('没有可打印的面单数据')
+      return
+    }
+    try {
+      await sendPrintTask(list)
+    } catch (e: any) {
+      ElMessage.error(e?.message || '打印失败')
+      return
+    }
+    try {
+      await pushWaybillPrintSuccess(props.platform, { ids: list.map((item: any) => item.orderId) })
+    } catch {
+      return
+    }
+    if (sendAfter) {
+      ElMessage.success('打印成功，正在发货...')
+      try {
+        await pushShipSend(props.platform, { ids: list.map((item: any) => item.orderId) })
+        ElMessage.success('发货成功')
+      } catch {
+        // 请求封装已提示发货失败原因
+      }
+    } else {
+      ElMessage.success('打印成功')
+    }
+    getList()
+  } finally {
+    printing.value = false
+  }
+}
+
 function handlePrintEwaybill() {
-  if (ids.length === 0) { ElMessage.warning('请先选择订单'); return }
-  ElMessage.warning('电子面单打印模板暂未接入，请使用抖店后台打印或手工发货')
+  printOrders([...ids], false)
 }
+function handlePrintAndShip() {
+  printOrders([...ids], true)
+}
+function handleReprint() {
+  printOrders([...ids], false)
+}
+
 function handleShipSend(row?: any) {
-  const shipIds = row ? [row.id] : ids
+  const shipIds = row ? [row.id] : [...ids]
   if (shipIds.length === 0) { ElMessage.warning('请先选择订单'); return }
   if (unsupportedPlatformTip()) return
   pushShipSend(props.platform, { ids: shipIds }).then((res: any) => {
     if (res.code === 200) { ElMessage.success('发货成功'); getList() }
     else ElMessage.error(res.msg || '发货失败')
-  })
+  }).catch(() => {})
 }
 function handleCancelWaybill(row: any) {
   if (unsupportedPlatformTip()) return
   ElMessageBox.confirm('确认回收单号？').then(() => {
-    cancelWaybillCode(props.platform, { id: row.id }).then(() => { ElMessage.success('回收成功'); getList() })
+    cancelWaybillCode(props.platform, { id: row.id }).then(() => { ElMessage.success('回收成功'); getList() }).catch(() => {})
   }).catch(() => {})
 }
 function getPlatformId(): number {
@@ -273,5 +594,23 @@ onMounted(() => {
       getList()
     })
   })
+  if (props.platform === 'dou') {
+    // 静默尝试连接本机打印组件并拉取打印机列表，未安装时不打扰用户
+    loadPrinters(false).catch(() => {})
+  }
+})
+
+onBeforeUnmount(() => {
+  if (printerTimer) clearTimeout(printerTimer)
+  printerTimer = null
+  printerResolver = null
+  if (printWaiter) {
+    clearTimeout(printWaiter.timer)
+    printWaiter = null
+  }
+  if (socket) {
+    try { socket.close() } catch { /* ignore */ }
+    socket = null
+  }
 })
 </script>
