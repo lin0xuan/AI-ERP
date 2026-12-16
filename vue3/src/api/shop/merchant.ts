@@ -8,14 +8,6 @@ export function listMerchant(query?: Record<string, any>) {
   })
 }
 
-export function pushGoodsToMerchant(data: Record<string, any>) {
-  return request({
-    url: '/api/erp-api/goods/pushGoodsToMerchant',
-    method: 'post',
-    data
-  })
-}
-
 export function getMerchant(id: number | string) {
   return request({ url: '/api/oms-api/merchant/' + id, method: 'get' })
 }

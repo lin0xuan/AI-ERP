@@ -53,6 +53,10 @@ export function getCloudStockIn(id: number | string) {
   return request({ url: '/api/erp-api/vendor_stock/stock_in_detail/' + id, method: 'get' })
 }
 
-export function listStoredGoodsSku(query?: Record<string, any>) {
-  return request({ url: '/api/erp-api/vendor_stock/stored_goods_sku_list', method: 'get', params: query })
+export function applyCloudStockIn(data: Record<string, any>) {
+  return request({ url: '/api/erp-api/vendor_stock/stock_in_apply', method: 'post', data })
+}
+
+export function saveStockAlert(data: Record<string, any>) {
+  return request({ url: '/api/erp-api/vendor_stock/alert_set', method: 'post', data })
 }

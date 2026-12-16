@@ -72,18 +72,7 @@
           <el-icon><Plus /></el-icon>添加商品
         </el-button>
       </el-col>
-<!--      <el-col :span="1.5">-->
-<!--        <el-button-->
-<!--          type="success"-->
-<!--          plain-->
-<!--          size="small"-->
-<!--          :disabled="multiple"-->
-<!--          @click="handlePush"-->
-<!--        >-->
-<!--          <el-icon><Edit /></el-icon>推送到商户-->
-<!--        </el-button>-->
-<!--      </el-col>-->
-      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+<right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
     <el-table v-loading="loading" :data="goodsList" @selection-change="handleSelectionChange">
@@ -310,27 +299,6 @@
         </div>
       </template>
     </el-dialog>
-
-    <el-dialog title="推送给商户" v-model="shareOpen" width="500px" append-to-body>
-      <el-form ref="pushFormRef" :model="pushForm" :rules="pushRules" label-width="120px">
-        <el-form-item label="商户" prop="merchantIds">
-          <el-select v-model="pushForm.merchantIds" placeholder="请选择商户" clearable multiple>
-            <el-option
-              v-for="item in merchantList"
-              :key="item.id"
-              :label="item.name"
-              :value="item.id">
-            </el-option>
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button type="primary" @click="shareSupplierSubmit">确 定</el-button>
-          <el-button @click="cancel">取 消</el-button>
-        </div>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -343,7 +311,7 @@ import { listGoods, getGoods, delGoods, updateGoods, updateGoodsStatus } from '@
 import { listCategory } from '@/api/goods/category'
 import { listBrand } from '@/api/goods/brand'
 import { listSupplier } from '@/api/goods/supplier'
-import { listMerchant, pushGoodsToMerchant } from '@/api/shop/merchant'
+import { listMerchant } from '@/api/shop/merchant'
 import { parseTime } from '@/utils/zhijian'
 import Treeselect from '@/components/Treeselect/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
@@ -364,7 +332,6 @@ const merchantList = ref<any[]>([])
 const title = ref('')
 const open = ref(false)
 const skuOpen = ref(false)
-const shareOpen = ref(false)
 const categoryList = ref<any[]>([])
 const categoryTree = ref<any[]>([])
 const supplierList = ref<any[]>([])
@@ -374,7 +341,6 @@ const router = useRouter()
 
 const queryFormRef = ref<FormInstance>()
 const formRef = ref<FormInstance>()
-const pushFormRef = ref<FormInstance>()
 
 
 const queryParams = reactive({
@@ -398,15 +364,6 @@ const queryParams = reactive({
 const form = reactive<Record<string, any>>({
   sellerBrandId: null
 })
-
-const pushForm = reactive<Record<string, any>>({
-  merchantIds: null,
-  goodsIds: null
-})
-
-const pushRules = {
-  merchantIds: [{ required: true, message: '不能为空', trigger: 'blur' }]
-}
 
 const rules = {
   categoryId: [{ required: true, message: '不能为空', trigger: 'blur' }],
@@ -499,7 +456,6 @@ function handleAddSku(row: any) {
 function cancel() {
   open.value = false
   skuOpen.value = false
-  shareOpen.value = false
   skuList.value = []
   reset()
 }
@@ -633,23 +589,6 @@ function submitForm() {
           getList()
         })
       }
-    }
-  })
-}
-
-function handlePush() {
-  pushForm.goodsIds = ids.value
-  shareOpen.value = true
-}
-
-function shareSupplierSubmit() {
-  pushFormRef.value?.validate((valid: boolean) => {
-    if (valid) {
-      pushGoodsToMerchant({ ...pushForm }).then(() => {
-        ElMessage.success('保存成功')
-        shareOpen.value = false
-        getList()
-      })
     }
   })
 }

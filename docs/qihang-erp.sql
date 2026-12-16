@@ -7260,6 +7260,8 @@ INSERT INTO `sys_menu` VALUES (2178, '模型配置', 2177, 1, 'config', 'ai/conf
 INSERT INTO `sys_menu` VALUES (2179, '智能分析', 2177, 2, 'analysis', 'ai/analysis', '', 1, 0, 'C', '0', '0', 'ai:analysis:list', 'chart', 'admin', NOW(), '', NULL, 'AI智能分析');
 -- 通知渠道配置菜单（放在系统设置 parent_id=5 下，order_num=3）
 INSERT INTO `sys_menu` VALUES (2180, '通知渠道', 5, 3, 'alertChannel', 'system/alertChannel/index', '', 1, 0, 'C', '0', '0', '', 'message', 'admin', NOW(), '', NULL, '通知渠道配置');
+INSERT INTO `sys_menu` VALUES (2190, '供应商供货单', 7, 35, 'vendor_supply', 'vendor/supply/index', '', 1, 0, 'C', '0', '0', '', 'shopping', 'admin', NOW(), '', NULL, '供应商供货单（复用采购单）');
+INSERT INTO `sys_menu` VALUES (2191, '云仓库存预警', 9, 35, 'stock_alert', 'wms/stock_alert/index', '', 1, 0, 'C', '0', '0', '', 'message', 'admin', NOW(), '', NULL, '云仓库存预警、云仓入库申请与预警设置');
 
 
 

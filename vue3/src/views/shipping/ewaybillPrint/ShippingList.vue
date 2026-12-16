@@ -127,9 +127,9 @@
       <el-form ref="getCodeFormRef" :model="getCodeForm" :rules="getCodeRules" label-width="120px">
         <el-form-item label="电子面单账户" prop="accountId">
           <el-select v-model="getCodeForm.accountId" placeholder="请选择电子面单账户" clearable style="width:300px">
-            <el-option v-for="item in deliverList" :key="item.id" :label="item.cpCode" :value="item.id">
-              <span style="float:left">{{ item.cpCode }}</span>
-              <span style="float:right;color:#8492a6;font-size:13px">{{ item.branchName }}:{{ item.quantity }}</span>
+            <el-option v-for="item in deliverList" :key="item.id" :label="item.code || item.refLogisticsCode || item.cpCode" :value="item.id">
+              <span style="float:left">{{ item.code || item.refLogisticsCode || item.cpCode }}</span>
+              <span style="float:right;color:#8492a6;font-size:13px">{{ item.branchName || item.name }}:{{ item.num ?? item.quantity ?? 0 }}</span>
             </el-option>
           </el-select>
 
@@ -210,13 +210,21 @@ function handleSelectionChange(selection: any[]) {
 function handleDetail(row: any) {
   getOrder(row.id).then((res: any) => {
     const data = res.data || {}
-    const info = `ID: \${data.id}\n订单号: \${data.orderNum}\n收件人: \${data.receiverName}\n手机: \${data.receiverMobile}\n地址: \${data.province}\${data.city}\${data.town}\${data.address}`
+    const info = `ID: ${data.id}\n订单号: ${data.orderNum}\n收件人: ${data.receiverName}\n手机: ${data.receiverMobile}\n地址: ${data.province}${data.city}${data.town}${data.address}`
     ElMessageBox.alert(info, '订单详情', { confirmButtonText: '确定' })
   })
 }
 
+function unsupportedPlatformTip() {
+  if (props.platform !== 'dou') {
+    ElMessage.warning('当前平台暂未接入电子面单，目前仅支持抖店（dou），其它平台请使用手工发货')
+    return true
+  }
+  return false
+}
 function handleGetEwaybillCode() {
   if (ids.length === 0) { ElMessage.warning('请先选择订单'); return }
+  if (unsupportedPlatformTip()) return
   getWaybillAccountList({ shopType: getPlatformId() }).then((res: any) => {
     deliverList.value = res.rows || []
     if (deliverList.value.length === 0) { ElMessage.warning('没有可用的电子面单账户，请先更新账户信息'); return }
@@ -233,17 +241,19 @@ function getCodeSubmit() {
 }
 function handlePrintEwaybill() {
   if (ids.length === 0) { ElMessage.warning('请先选择订单'); return }
-  ElMessage.success('打印任务已发送，请查看打印机')
+  ElMessage.warning('电子面单打印模板暂未接入，请使用抖店后台打印或手工发货')
 }
 function handleShipSend(row?: any) {
   const shipIds = row ? [row.id] : ids
   if (shipIds.length === 0) { ElMessage.warning('请先选择订单'); return }
+  if (unsupportedPlatformTip()) return
   pushShipSend(props.platform, { ids: shipIds }).then((res: any) => {
     if (res.code === 200) { ElMessage.success('发货成功'); getList() }
     else ElMessage.error(res.msg || '发货失败')
   })
 }
 function handleCancelWaybill(row: any) {
+  if (unsupportedPlatformTip()) return
   ElMessageBox.confirm('确认回收单号？').then(() => {
     cancelWaybillCode(props.platform, { id: row.id }).then(() => { ElMessage.success('回收成功'); getList() })
   }).catch(() => {})

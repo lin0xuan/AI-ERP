@@ -297,5 +297,49 @@ public class DouOrderApiHelper {
 //
 //    }
 
-
+    /**
+     * 订单发货（回传物流单号）
+     * 抖店开放平台：order.logisticsAdd
+     */
+    public static ApiResultVo<String> orderLogisticsAdd(String appKey, String appSecret, String accessToken,
+                                                        String orderId, Long logisticsId, String logisticsCode, String company) {
+        String method = "order.logisticsAdd";
+        Map<String, Object> param = new LinkedHashMap<>();
+        param.put("order_id", orderId);
+        if (logisticsId != null && logisticsId > 0) {
+            param.put("logistics_id", logisticsId);
+        }
+        param.put("logistics_code", logisticsCode);
+        if (StringUtils.hasText(company)) {
+            param.put("company", company);
+        }
+        String paramJson = JSONObject.toJSONString(param);
+        long timestamp = System.currentTimeMillis() / 1000;
+        String signStr = "app_key" + appKey + "method" + method + "param_json" + paramJson + "timestamp" + timestamp + "v" + "2";
+        signStr = appSecret + signStr + appSecret;
+        String sign = MD5Utils.MD5Encode(signStr);
+        String sendUrl = "https://openapi-fxg.jinritemai.com/order/logisticsAdd";
+        Map<String, String> params = new HashMap<>();
+        params.put("method", method);
+        params.put("app_key", appKey);
+        params.put("access_token", accessToken);
+        params.put("timestamp", timestamp + "");
+        params.put("param_json", paramJson);
+        params.put("v", "2");
+        params.put("sign", sign);
+        try {
+            String surl = sendUrl + "?" + HttpUtil.map2Url(params);
+            HttpResponse<String> response = ExpressClient.doPost(surl, paramJson);
+            if (response.statusCode() == 200) {
+                JSONObject resultObj = JSONObject.parseObject(response.body());
+                if (resultObj.getInteger("code") == 10000) {
+                    return ApiResultVo.success("发货成功");
+                }
+                return ApiResultVo.error(ApiResultVoEnum.Fail.getIndex(), "请求API错误：" + resultObj.getString("sub_msg"));
+            }
+            return ApiResultVo.error(ApiResultVoEnum.NETWORK_ERROR.getIndex(), "网络请求错误");
+        } catch (Exception e) {
+            return ApiResultVo.error(ApiResultVoEnum.Fail.getIndex(), "系统异常：" + e.getMessage());
+        }
+    }
 }

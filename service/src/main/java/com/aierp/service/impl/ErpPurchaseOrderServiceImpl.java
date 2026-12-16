@@ -90,11 +90,14 @@ public class ErpPurchaseOrderServiceImpl extends ServiceImpl<ErpPurchaseOrderMap
         pageQuery.setIsAsc("desc");
         Page<ErpPurchaseOrder> pages = erpPurchaseOrderMapper.selectPage(pageQuery.build(), queryWrapper);
 
-        // 查询子订单
-        if(pages.getRecords()!=null){
-            for (ErpPurchaseOrder order:pages.getRecords()) {
-                order.setItemList(erpPurchaseOrderItemMapper.selectList(new LambdaQueryWrapper<ErpPurchaseOrderItem>().eq(ErpPurchaseOrderItem::getOrderId, order.getId())));
-
+        // 批量查询子订单，避免 N+1
+        if (pages.getRecords() != null && !pages.getRecords().isEmpty()) {
+            List<Long> orderIds = pages.getRecords().stream().map(ErpPurchaseOrder::getId).collect(Collectors.toList());
+            Map<Long, List<ErpPurchaseOrderItem>> itemMap = erpPurchaseOrderItemMapper.selectList(
+                            new LambdaQueryWrapper<ErpPurchaseOrderItem>().in(ErpPurchaseOrderItem::getOrderId, orderIds))
+                    .stream().collect(Collectors.groupingBy(ErpPurchaseOrderItem::getOrderId));
+            for (ErpPurchaseOrder order : pages.getRecords()) {
+                order.setItemList(itemMap.getOrDefault(order.getId(), new ArrayList<>()));
             }
         }
 

@@ -1,14 +1,11 @@
 <template>
   <div class="app-container">
-    <el-form v-show="showSearch" ref="queryFormRef" :model="queryParams" size="small" :inline="true" label-width="120px">
+    <el-form v-show="showSearch" :model="queryParams" size="small" :inline="true" label-width="72px">
+      <el-form-item label="商品名称" prop="goodsName">
+        <el-input v-model="queryParams.goodsName" placeholder="请输入商品名称" clearable @keyup.enter="handleQuery" />
+      </el-form-item>
       <el-form-item label="SKU编码" prop="skuCode">
         <el-input v-model="queryParams.skuCode" placeholder="请输入SKU编码" clearable @keyup.enter="handleQuery" />
-      </el-form-item>
-      <el-form-item label="状态" prop="status">
-        <el-select v-model="queryParams.status" placeholder="状态" clearable @change="handleQuery">
-          <el-option label="销售中" value="1" />
-          <el-option label="已下架" value="2" />
-        </el-select>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" size="small" @click="handleQuery">
@@ -24,138 +21,206 @@
       <RightToolbar :showSearch="showSearch" @queryTable="getList" />
     </el-row>
 
-    <el-table v-loading="loading" :data="goodsSpecList" @selection-change="handleSelectionChange">
-      <el-table-column label="SkuId" align="center" prop="id" />
-      <el-table-column label="图片" align="center" prop="colorImage" width="100">
+    <el-table v-loading="loading" :data="stockList">
+      <el-table-column label="商品图片" align="center" width="90">
         <template #default="scope">
-          <ImagePreview :src="scope.row.colorImage" :width="50" :height="50" />
+          <ImagePreview :src="scope.row.goodsImg" :width="50" :height="50" />
         </template>
       </el-table-column>
-      <el-table-column label="商品名" align="left" prop="goodsName" width="300" />
-      <el-table-column label="规格" align="center" prop="skuName" />
-      <el-table-column label="Sku编码" align="left" prop="skuCode" />
-      <el-table-column label="规格值" align="left">
-        <template #default="scope">{{ scope.row.colorValue }} {{ scope.row.sizeValue }} {{ scope.row.styleValue }}</template>
-      </el-table-column>
-      <el-table-column label="建议零售价" align="center" prop="retailPrice">
-        <template #default="scope">{{ amountFormatter(scope.row.retailPrice) }}</template>
-      </el-table-column>
-      <el-table-column label="采购价" align="center" prop="purPrice">
-        <template #default="scope">{{ amountFormatter(scope.row.purPrice) }}</template>
-      </el-table-column>
-      <el-table-column label="状态" align="center" prop="status">
+      <el-table-column label="仓库" align="center" prop="warehouseName" min-width="120" show-overflow-tooltip />
+      <el-table-column label="商品名称" align="left" prop="goodsName" min-width="200" show-overflow-tooltip />
+      <el-table-column label="商品编码" align="center" prop="goodsNo" min-width="130" show-overflow-tooltip />
+      <el-table-column label="SKU编码" align="center" prop="skuCode" min-width="140" show-overflow-tooltip />
+      <el-table-column label="SKU名" align="center" prop="skuName" min-width="110" show-overflow-tooltip />
+      <el-table-column label="可用库存" align="center" prop="usableNum" width="90" />
+      <el-table-column label="预警阈值" align="center" width="100">
         <template #default="scope">
-          <el-tag v-if="scope.row.status === 1" size="small">销售中</el-tag>
-          <el-tag v-else-if="scope.row.status === 2" size="small" type="danger">已下架</el-tag>
+          <span :class="{ 'alert-text': scope.row.alerting }">{{ scope.row.alertQty ?? '未设置' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+      <el-table-column label="状态" align="center" width="100">
         <template #default="scope">
-          <el-button size="small" type="text" @click="handleUpdate(scope.row)">修改</el-button>
+          <el-tag v-if="scope.row.alertQty === null || scope.row.alertQty === undefined" type="info" size="small">未设置</el-tag>
+          <el-tag v-else-if="scope.row.alertStatus === 1 && scope.row.alerting" type="danger" size="small">预警中</el-tag>
+          <el-tag v-else-if="scope.row.alertStatus === 1" type="success" size="small">启用</el-tag>
+          <el-tag v-else type="warning" size="small">已禁用</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" align="center" width="110" class-name="small-padding fixed-width">
+        <template #default="scope">
+          <el-button size="small" link type="primary" @click="handleSet(scope.row)">设置阈值</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <pagination v-show="total > 0" :total="total" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" @pagination="getList" />
 
-    <el-dialog :title="title" v-model="open" width="600px" append-to-body>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
-        <el-form-item label="SKU名" prop="skuName">
-          <el-input v-model="form.skuName" placeholder="请输入SKU名" />
+    <el-dialog title="库存预警设置" v-model="open" width="520px" append-to-body>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+        <el-form-item label="商品">
+          <span>{{ form.goodsName }}<template v-if="form.skuName"> / {{ form.skuName }}</template></span>
         </el-form-item>
-        <el-form-item label="SKU编码" prop="skuCode">
-          <el-input v-model="form.skuCode" placeholder="请输入SKU编码" />
+        <el-form-item label="SKU编码">
+          <span>{{ form.skuCode || '-' }}</span>
         </el-form-item>
-        <el-form-item label="图片URL" prop="colorImage">
-          <el-input v-model="form.colorImage" placeholder="图片URL" />
+        <el-form-item label="当前可用库存">
+          <span>{{ form.usableNum ?? 0 }}</span>
         </el-form-item>
-        <el-form-item label="售价" prop="retailPrice">
-          <el-input type="number" v-model.number="form.retailPrice" placeholder="售价" />
-        </el-form-item>
-        <el-form-item label="ERP商品ID" prop="outerErpGoodsId">
-          <el-input type="number" v-model.number="form.outerErpGoodsId" placeholder="请输入ERP商品ID" />
-        </el-form-item>
-        <el-form-item label="ERP商品SkuID" prop="outerErpSkuId">
-          <el-input type="number" v-model.number="form.outerErpSkuId" placeholder="请输入ERP商品SkuID" />
+        <el-form-item label="预警阈值" prop="alertQty">
+          <el-input-number v-model="form.alertQty" :min="0" :step="1" :precision="0" controls-position="right" />
+          <div class="form-tip">可用库存小于等于该值时触发预警</div>
         </el-form-item>
         <el-form-item label="状态" prop="status">
-          <el-select v-model="form.status" placeholder="状态">
-            <el-option label="销售中" :value="1" />
-            <el-option label="已下架" :value="2" />
-          </el-select>
+          <el-radio-group v-model="form.status">
+            <el-radio :value="1">启用</el-radio>
+            <el-radio :value="0">禁用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="备注" prop="remark">
+          <el-input v-model="form.remark" type="textarea" :rows="2" maxlength="200" placeholder="选填" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button type="primary" @click="submitForm">确 定</el-button>
-        <el-button @click="cancel">取 消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitForm">保 存</el-button>
+        <el-button @click="open = false">取 消</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
+import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
-import { Search, Refresh } from '@element-plus/icons-vue'
-import { listStoredGoodsSku } from '@/api/order/order'
+import { Refresh, Search } from '@element-plus/icons-vue'
+import { listCloudStockInventory, saveStockAlert } from '@/api/order/order'
 import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
 
+interface StockRow {
+  id?: number
+  warehouseId?: number
+  warehouseName?: string
+  goodsId?: number
+  goodsName?: string
+  goodsNo?: string
+  goodsImg?: string
+  skuId?: number
+  skuCode?: string
+  skuName?: string
+  usableNum?: number
+  alertQty?: number | null
+  alertStatus?: number | null
+  alertRemark?: string
+  alerting?: boolean
+}
+
 const loading = ref(true)
 const showSearch = ref(true)
 const total = ref(0)
-const goodsSpecList = ref<any[]>([])
+const stockList = ref<StockRow[]>([])
 const open = ref(false)
-const title = ref('')
+const submitting = ref(false)
+const formRef = ref<FormInstance>()
 
 const queryParams = reactive({
   pageNum: 1,
   pageSize: 10,
-  skuCode: null as string | null,
-  status: null as string | null,
+  goodsName: undefined as string | undefined,
+  skuCode: undefined as string | undefined,
 })
 
-const form = reactive<Record<string, any>>({})
-const rules = {
-  skuName: [{ required: true, message: '不能为空', trigger: 'blur' }],
-  skuCode: [{ required: true, message: 'SKU不能为空', trigger: 'blur' }],
-  retailPrice: [{ required: true, message: '不能为空', trigger: 'blur' }],
+const form = reactive<Record<string, any>>({
+  warehouseId: undefined,
+  goodsId: undefined,
+  goodsName: '',
+  skuId: undefined,
+  skuCode: '',
+  skuName: '',
+  usableNum: 0,
+  alertQty: 0,
+  status: 1,
+  remark: '',
+})
+
+const rules: FormRules = {
+  alertQty: [{ required: true, message: '请输入预警阈值', trigger: 'blur' }],
 }
 
-function getList() {
+async function getList() {
   loading.value = true
-  listStoredGoodsSku(queryParams).then((res: any) => {
-    goodsSpecList.value = res.rows || []
-    total.value = res.total || 0
+  try {
+    const res: any = await listCloudStockInventory({ ...queryParams })
+    stockList.value = res.rows || []
+    total.value = Number(res.total || 0)
+  } finally {
     loading.value = false
-  }).catch(() => { loading.value = false })
+  }
 }
 
-function handleQuery() { queryParams.pageNum = 1; getList() }
-function resetQuery() { queryParams.skuCode = null; queryParams.status = null; handleQuery() }
-function handleSelectionChange() {}
-
-function handleUpdate(row: any) {
-  Object.assign(form, row)
-  open.value = true
-  title.value = '修改商品SKU信息'
-}
-
-function submitForm() {
-  ElMessage.success('保存成功')
-  open.value = false
+function handleQuery() {
+  queryParams.pageNum = 1
   getList()
 }
 
-function cancel() {
-  open.value = false
+function resetQuery() {
+  queryParams.goodsName = undefined
+  queryParams.skuCode = undefined
+  handleQuery()
 }
 
-function amountFormatter(value: number | null | undefined): string {
-  if (value === null || value === undefined) return ''
-  return '¥' + value.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,')
+function handleSet(row: StockRow) {
+  form.warehouseId = row.warehouseId
+  form.goodsId = row.goodsId
+  form.goodsName = row.goodsName || ''
+  form.skuId = row.skuId
+  form.skuCode = row.skuCode || ''
+  form.skuName = row.skuName || ''
+  form.usableNum = row.usableNum ?? 0
+  form.alertQty = row.alertQty ?? 0
+  form.status = row.alertStatus === 0 ? 0 : 1
+  form.remark = row.alertRemark || ''
+  open.value = true
+  formRef.value?.clearValidate()
 }
 
-onMounted(() => { getList() })
+async function submitForm() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  submitting.value = true
+  try {
+    await saveStockAlert({
+      warehouseId: form.warehouseId,
+      goodsId: form.goodsId,
+      skuId: form.skuId,
+      skuCode: form.skuCode,
+      skuName: form.skuName,
+      goodsName: form.goodsName,
+      alertQty: form.alertQty,
+      status: form.status,
+      remark: form.remark,
+    })
+    ElMessage.success('保存成功')
+    open.value = false
+    getList()
+  } finally {
+    submitting.value = false
+  }
+}
+
+onMounted(getList)
 </script>
+
+<style scoped>
+.form-tip {
+  width: 100%;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
+}
+.alert-text {
+  color: var(--el-color-danger);
+  font-weight: 600;
+}
+</style>
