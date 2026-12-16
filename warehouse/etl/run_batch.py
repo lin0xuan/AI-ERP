@@ -340,29 +340,39 @@ def refresh_affected_history(biz_date, win_start, win_end, batch_id):
     for day in affected:
         run_task(day, 'DWD_FACTS', day, day, batch_id)
 
-    # 1) 库存流水变化会影响其后所有日期的累计库存快照，必须从最早库存受影响日
-    #    一次把 DWS 与 ADS 重算到最大业务日期，否则后续库存周转等指标会过期。
+    # 计算顺序统一为：全部受影响 DWD -> 全部受影响 DWS -> 合并区间统一重算 ADS。
+    # 不能先算库存段的 DWS/ADS 再补普通事实的 DWS，否则库存段的 ADS 滚动指标
+    # 可能读到尚未刷新的早期普通事实 DWS。
     stock_from = stock_affected[0] if stock_affected else None
-    if stock_from is not None:
-        run_task(stock_from, 'DWS', stock_from, max_date, batch_id)
-        run_task(stock_from, 'ADS', stock_from, max_date, batch_id)
-
-    # 2) 普通事实只影响当日 DWS；ADS 的 7 日/30 日滚动指标可能引用到该日，
-    #    因此只需把受影响日之后的 29 天滚动区间一起重算，不必回溯全年。
-    #    库存重算区间（stock_from..max_date）之前的普通受影响日才需要单独处理。
+    # 普通事实只影响当日 DWS；库存流水变化会影响其后所有日期的累计库存快照，
+    # 因此从最早库存受影响日一次重算 DWS 到最大业务日期。
     normal_days = [d for d in affected if stock_from is None or d < stock_from]
-    if not normal_days:
-        return affected
     for day in normal_days:
         run_task(day, 'DWS', day, day, batch_id)
-    ads_start = normal_days[0]
-    ads_end = min(normal_days[-1] + timedelta(days=ADS_ROLLING_LOOKBACK_DAYS), max_date)
-    if stock_from is not None and ads_end >= stock_from:
-        # 与库存重算区间重叠的部分由库存任务统一覆盖，避免重复重算
-        ads_end = stock_from - timedelta(days=1)
-    if ads_start <= ads_end:
-        run_task(ads_start, 'ADS', ads_start, ads_end, batch_id)
+    if stock_from is not None:
+        run_task(stock_from, 'DWS', stock_from, max_date, batch_id)
+
+    # ADS 受影响区间：普通事实影响其后 29 天滚动指标，库存事实影响库存周转直到最大业务日期；
+    # 合并重叠/相邻区间后统一重算，兼顾正确性与回刷效率。
+    ads_ranges = [(d, min(d + timedelta(days=ADS_ROLLING_LOOKBACK_DAYS), max_date)) for d in affected]
+    if stock_from is not None:
+        ads_ranges.append((stock_from, max_date))
+    for start, end in merge_date_ranges(ads_ranges):
+        run_task(start, 'ADS', start, end, batch_id)
     return affected
+
+
+def merge_date_ranges(ranges):
+    """合并闭区间 [start, end] 列表，按开始日期升序返回不重叠的区间"""
+    ordered = sorted((s, e) for s, e in ranges if s <= e)
+    merged = []
+    for start, end in ordered:
+        if merged and start <= merged[-1][1] + timedelta(days=1):
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def main():

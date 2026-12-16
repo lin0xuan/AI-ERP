@@ -213,3 +213,51 @@ test('批量打印：请求的同批单据与当前任务不匹配时忽略', ()
   }, batchWaiter)
   assert.equal(outcome.action, 'ignore')
 })
+
+test('批量打印：明细为空时顶层 status=success 不能绕过单据校验', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印：明细为空时顶层 taskStatus=printed 也继续等待', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    taskStatus: 'printed',
+  }, batchWaiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印：明细为空且未带状态时保持等待', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [{ documentID: 'A', status: 'printed' }, { documentID: 'B', status: 'printed' }],
+    extra: [],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'success')
+  // 缺少 printStatus 字段（undefined）同样不能判定批量任务成功
+  const noDetail = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+  }, batchWaiter)
+  assert.equal(noDetail.action, 'pending')
+})
+
+test('单张面单任务：未返回明细时允许按任务级成功判定（兼容）', () => {
+  const singleWaiter = { requestID: 'req-current', taskID: 'task-current', documentIDs: ['A'] }
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    taskStatus: 'printed',
+    status: 'success',
+  }, singleWaiter)
+  assert.equal(outcome.action, 'success')
+})

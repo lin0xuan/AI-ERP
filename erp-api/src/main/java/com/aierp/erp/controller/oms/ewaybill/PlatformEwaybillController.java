@@ -131,6 +131,16 @@ public class PlatformEwaybillController extends BaseController {
                 continue;
             }
             ShopApiParams api = apiResult.getData();
+            // 商品明细查询放在占锁与平台取号之前：查询失败直接跳过该订单，不会持有锁或消耗平台面单额度
+            String goodsDetail;
+            try {
+                goodsDetail = buildGoodsDetail(order.getId());
+            } catch (Exception e) {
+                log.warn("订单[{}]读取商品明细失败，未向平台取号：{}", order.getOrderNum(), e.getMessage());
+                errors.add("订单[" + order.getOrderNum() + "]读取商品明细失败，未向平台取号："
+                        + firstText(e.getMessage(), "数据库异常"));
+                continue;
+            }
             LocalDateTime lockTime = LocalDateTime.now();
             // 唯一锁标识写入独立字段 waybill_lock_token，提交/释放时校验归属，避免超时被接管后旧请求误改新锁
             String lockToken = "LOCK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
@@ -179,7 +189,6 @@ public class PlatformEwaybillController extends BaseController {
             }
             String company = firstText(waybill.getCompany(), account.getRefLogisticsName(), account.getName());
             LocalDateTime now = LocalDateTime.now();
-            String goodsDetail = buildGoodsDetail(order.getId());
             String waybillOrderId = firstText(waybill.getPackId(), waybill.getOrderId(), order.getOrderNum());
             boolean committed;
             try {

@@ -309,6 +309,28 @@ class PlatformEwaybillControllerTest {
     }
 
     @Test
+    void getCodeSkipsClaimAndPlatformWhenGoodsDetailQueryFails() {
+        when(accountService.getById(5L)).thenReturn(account());
+        when(orderMapper.selectById("101")).thenReturn(order());
+        when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
+        when(orderItemMapper.selectList(any())).thenThrow(new RuntimeException("数据库连接异常"));
+
+        try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
+            AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
+
+            assertNotEquals(200, result.get("code"));
+            String message = String.valueOf(result.get("msg"));
+            assertTrue(message.contains("读取商品明细失败"), message);
+            assertTrue(message.contains("未向平台取号"), message);
+            // 查询失败发生在占锁与调用平台之前：不占用锁、不请求平台面单额度
+            helper.verifyNoInteractions();
+        }
+        verify(orderMapper, never()).update(any(), any());
+        verifyCommitNeverCalled();
+        verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
+    }
+
+    @Test
     void getCodeReleasesLockWhenPlatformFails() {
         when(accountService.getById(5L)).thenReturn(account());
         when(orderMapper.selectById("101")).thenReturn(order());
