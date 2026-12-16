@@ -33,6 +33,26 @@ def log(msg):
     print('[wh] %s' % msg, flush=True)
 
 
+def _to_date(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
+
+
+def window_variables(win_start, win_end):
+    """回刷窗口变量：日期边界 + 供 update_time 比较用的左闭右开时间边界"""
+    ws = _to_date(win_start)
+    we = _to_date(win_end)
+    return dict(
+        win_start=ws.strftime('%Y-%m-%d'),
+        win_end=we.strftime('%Y-%m-%d'),
+        win_start_dt=ws.strftime('%Y-%m-%d 00:00:00'),
+        win_end_next=(we + timedelta(days=1)).strftime('%Y-%m-%d 00:00:00'),
+    )
+
+
 def conn(with_db=True):
     cfg = dict(CONF['mysql'])
     cfg['autocommit'] = False
@@ -101,10 +121,12 @@ def run_task(biz_date, task, win_start, win_end, batch_id, retries=2):
             cur = c.cursor()
             record_batch(c, biz_date, spec['layer'], task, 'RUNNING', retry=attempt)
             t0 = time.time()
+            variables = window_variables(win_start, win_end)
+            variables.update(biz_date=_to_date(biz_date).strftime('%Y-%m-%d'),
+                             batch_id=batch_id,
+                             now=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
             for f in spec['sql']:
-                run_sql_file(cur, os.path.join(SQL_DIR, f),
-                             dict(win_start=win_start, win_end=win_end, biz_date=biz_date,
-                                  batch_id=batch_id, now=datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+                run_sql_file(cur, os.path.join(SQL_DIR, f), variables)
             c.commit()
             rows = 0
             if spec['count']:
@@ -206,8 +228,90 @@ def process_date(d, win_start, win_end, batch_id, do_dq=True):
     log('==== 处理业务日期 %s（窗口 %s ~ %s）====' % (d, win_start, win_end))
     for t in ['EXTRACT', 'DIMS', 'DWD_FACTS', 'DIM_GOODS_SCD', 'DWS', 'ADS']:
         run_task(d, t, win_start, win_end, batch_id)
+    refresh_affected_history(d, win_start, win_end, batch_id)
     if do_dq:
         return run_dq(d)
+
+
+# 历史分区变更探测：业务日期在回刷窗口之外、但 update_time 落在窗口内的行
+AFFECTED_QUERIES = [
+    ('sales_order', 1, """
+        SELECT DISTINCT DATE(order_time) FROM erp_src.erp_sales_order
+        WHERE update_time >= %s AND update_time < %s"""),
+    ('sales_order_item', 2, """
+        SELECT DISTINCT DATE(i.create_time) FROM erp_src.erp_sales_order_item i
+        WHERE i.update_time >= %s AND i.update_time < %s
+        UNION
+        SELECT DISTINCT DATE(i.create_time) FROM erp_src.erp_sales_order_item i
+        JOIN erp_src.erp_sales_order o ON o.id = i.order_id
+        WHERE o.update_time >= %s AND o.update_time < %s"""),
+    ('purchase_order', 1, """
+        SELECT DISTINCT order_date FROM erp_src.erp_purchase_order
+        WHERE update_time >= %s AND update_time < %s"""),
+    ('purchase_order_item', 1, """
+        SELECT DISTINCT pi.order_date FROM erp_src.erp_purchase_order_item pi
+        JOIN erp_src.erp_purchase_order p ON p.id = pi.order_id
+        WHERE p.update_time >= %s AND p.update_time < %s"""),
+    ('inventory_operation', 1, """
+        SELECT DISTINCT DATE(create_time) FROM erp_src.o_goods_inventory_operation
+        WHERE update_time >= %s AND update_time < %s"""),
+    ('shipment', 1, """
+        SELECT DISTINCT DATE(ship_time) FROM erp_src.erp_shipment
+        WHERE update_time >= %s AND update_time < %s"""),
+    ('shipment_item', 1, """
+        SELECT DISTINCT DATE(create_time) FROM erp_src.erp_shipment_item
+        WHERE update_time >= %s AND update_time < %s"""),
+    ('settlement', 1, """
+        SELECT DISTINCT DATE(create_time) FROM erp_src.fms_order_settlement
+        WHERE update_time >= %s AND update_time < %s"""),
+]
+
+
+def collect_affected_dates(win_start, win_end):
+    """找出窗口外因 update_time 变化而需要回刷的历史业务日期"""
+    ws = _to_date(win_start)
+    we = _to_date(win_end)
+    min_date = _to_date(CONF['min_date'])
+    max_date = _to_date(CONF['max_date'])
+    ws_dt = ws.strftime('%Y-%m-%d 00:00:00')
+    we_next = (we + timedelta(days=1)).strftime('%Y-%m-%d 00:00:00')
+    affected = set()
+    c = conn(with_db=False)
+    try:
+        cur = c.cursor()
+        for name, repeats, sql in AFFECTED_QUERIES:
+            try:
+                cur.execute(sql, (ws_dt, we_next) * repeats)
+                for (value,) in cur.fetchall():
+                    if value is None:
+                        continue
+                    day = _to_date(value)
+                    if (day < ws or day > we) and min_date <= day <= max_date:
+                        affected.add(day)
+            except Exception as e:
+                log('探测 %s 历史变更失败（忽略）：%s' % (name, e))
+    finally:
+        c.close()
+    return sorted(affected)
+
+
+def refresh_affected_history(biz_date, win_start, win_end, batch_id):
+    """重算窗口外受影响日期的 DWD/DWS，并联动重算依赖滚动窗口的 ADS"""
+    affected = collect_affected_dates(win_start, win_end)
+    if not affected:
+        return []
+    max_date = _to_date(CONF['max_date'])
+    log('检测到窗口外历史数据变化，回刷受影响分区：%s' % ', '.join(str(x) for x in affected))
+    cur_day = min(_to_date(biz_date), max_date)
+    for day in affected:
+        run_task(day, 'DWD_FACTS', day, day, batch_id)
+        # 库存快照按累计流水推算，历史流水变化需把 DWS 重算到当前批次日期
+        dws_end = max(day, cur_day)
+        run_task(day, 'DWS', day, dws_end, batch_id)
+        # ADS 含 7 日/30 日滚动指标，历史分区变化会影响后续最多 29 天
+        ads_end = min(day + timedelta(days=29), max_date)
+        run_task(day, 'ADS', day, ads_end, batch_id)
+    return affected
 
 
 def main():

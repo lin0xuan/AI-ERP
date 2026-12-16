@@ -106,6 +106,7 @@
             <el-tag v-if="scope.row.waybillStatus === 0" size="small">未取号</el-tag>
             <el-tag v-else-if="scope.row.waybillStatus === 1" size="small" type="success">已取号</el-tag>
             <el-tag v-else-if="scope.row.waybillStatus === 2" size="small" type="warning">已打印</el-tag>
+            <el-tag v-else-if="scope.row.waybillStatus === 9" size="small" type="warning">取号中</el-tag>
             <el-tag v-else-if="scope.row.waybillStatus === 3" size="small">已发货</el-tag>
             <el-tag v-else-if="scope.row.waybillStatus === 10" size="small">手动发货</el-tag>
           </div>
@@ -130,7 +131,7 @@
           <template v-if="!isShipped">
             <el-button v-if="scope.row.waybillCode" size="small" type="primary" text :disabled="printing" @click="printOrders([scope.row.id], false)">打印</el-button>
             <el-button v-if="scope.row.waybillCode" size="small" type="text" @click="handleCancelWaybill(scope.row)">回收单号</el-button>
-            <el-button v-if="scope.row.waybillStatus !== 0" size="small" type="success" plain @click="handleShipSend(scope.row)">发货</el-button>
+            <el-button v-if="scope.row.waybillCode && scope.row.waybillStatus !== 0" size="small" type="success" plain @click="handleShipSend(scope.row)">发货</el-button>
           </template>
           <template v-else>
             <el-button v-if="scope.row.waybillCode" size="small" type="primary" text :disabled="printing" @click="printOrders([scope.row.id], false)">补打</el-button>
@@ -181,6 +182,7 @@ import {
 import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
+import { resolvePrintMessage } from './printProtocol'
 
 const props = withDefaults(defineProps<{ platform: string; isShipped?: boolean }>(), { isShipped: false })
 
@@ -220,6 +222,7 @@ let printerResolver: ((printers: any[]) => void) | null = null
 let printerTimer: ReturnType<typeof setTimeout> | null = null
 let printWaiter: {
   requestID: string
+  taskID: string
   resolve: (value?: any) => void
   reject: (reason: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -230,14 +233,6 @@ function randomId(len: number): string {
   let result = ''
   for (let i = 0; i < len; i++) result += chars[Math.floor(Math.random() * chars.length)]
   return result
-}
-
-function isPrintFailure(resp: any): boolean {
-  if (!resp) return false
-  if (resp.success === false || resp.result === false) return true
-  if (typeof resp.code === 'number' && resp.code !== 0 && resp.code !== 200) return true
-  if (resp.status && /fail|error/i.test(String(resp.status))) return true
-  return false
 }
 
 function handleSocketMessage(event: MessageEvent) {
@@ -260,12 +255,15 @@ function handleSocketMessage(event: MessageEvent) {
     return
   }
   if ((resp.cmd === 'print' || resp.cmd === 'notifyPrintResult') && printWaiter) {
-    if (resp.requestID && resp.cmd === 'print' && resp.requestID !== printWaiter.requestID) return
+    // 严格匹配当前打印任务：requestID 对应 print 应答，taskID 对应打印结果通知。
+    // 不匹配的消息（例如上一批任务的迟到通知）直接忽略，避免误判当前任务已打印成功。
+    const outcome = resolvePrintMessage(resp, printWaiter)
+    if (outcome.action === 'ignore' || outcome.action === 'pending') return
     const waiter = printWaiter
     printWaiter = null
     clearTimeout(waiter.timer)
-    if (isPrintFailure(resp)) {
-      waiter.reject(new Error('打印失败：' + (resp.msg || resp.message || resp.error || JSON.stringify(resp))))
+    if (outcome.action === 'failure') {
+      waiter.reject(new Error(outcome.message || '打印失败'))
     } else {
       waiter.resolve(resp)
     }
@@ -425,10 +423,10 @@ async function sendPrintTask(list: any[]): Promise<void> {
     const timer = setTimeout(() => {
       if (printWaiter && printWaiter.requestID === requestID) {
         printWaiter = null
-        reject(new Error('打印超时，请检查打印机是否在线或打印组件是否正常'))
+        reject(new Error('等待打印结果超时，请检查打印机是否在线或打印组件是否正常'))
       }
-    }, 20000)
-    printWaiter = { requestID, timer, resolve: () => resolve(), reject }
+    }, 60000)
+    printWaiter = { requestID, taskID, timer, resolve: () => resolve(), reject }
     try {
       ws.send(JSON.stringify(payload))
     } catch (e: any) {
