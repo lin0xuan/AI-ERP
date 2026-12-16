@@ -234,41 +234,50 @@ def process_date(d, win_start, win_end, batch_id, do_dq=True):
 
 
 # 历史分区变更探测：业务日期在回刷窗口之外、但 update_time 落在窗口内的行
+# 第三项为 True 表示该来源的变更会影响累计库存快照链（需要把 DWS/ADS 重算到最大业务日期）
 AFFECTED_QUERIES = [
-    ('sales_order', 1, """
+    ('sales_order', 1, False, """
         SELECT DISTINCT DATE(order_time) FROM erp_src.erp_sales_order
         WHERE update_time >= %s AND update_time < %s"""),
-    ('sales_order_item', 2, """
+    ('sales_order_item', 2, False, """
         SELECT DISTINCT DATE(i.create_time) FROM erp_src.erp_sales_order_item i
         WHERE i.update_time >= %s AND i.update_time < %s
         UNION
         SELECT DISTINCT DATE(i.create_time) FROM erp_src.erp_sales_order_item i
         JOIN erp_src.erp_sales_order o ON o.id = i.order_id
         WHERE o.update_time >= %s AND o.update_time < %s"""),
-    ('purchase_order', 1, """
+    ('purchase_order', 1, False, """
         SELECT DISTINCT order_date FROM erp_src.erp_purchase_order
         WHERE update_time >= %s AND update_time < %s"""),
-    ('purchase_order_item', 1, """
+    ('purchase_order_item', 1, False, """
         SELECT DISTINCT pi.order_date FROM erp_src.erp_purchase_order_item pi
         JOIN erp_src.erp_purchase_order p ON p.id = pi.order_id
         WHERE p.update_time >= %s AND p.update_time < %s"""),
-    ('inventory_operation', 1, """
+    ('inventory_operation', 1, True, """
         SELECT DISTINCT DATE(create_time) FROM erp_src.o_goods_inventory_operation
         WHERE update_time >= %s AND update_time < %s"""),
-    ('shipment', 1, """
+    ('shipment', 1, False, """
         SELECT DISTINCT DATE(ship_time) FROM erp_src.erp_shipment
         WHERE update_time >= %s AND update_time < %s"""),
-    ('shipment_item', 1, """
+    ('shipment_item', 1, False, """
         SELECT DISTINCT DATE(create_time) FROM erp_src.erp_shipment_item
         WHERE update_time >= %s AND update_time < %s"""),
-    ('settlement', 1, """
+    ('settlement', 1, False, """
         SELECT DISTINCT DATE(create_time) FROM erp_src.fms_order_settlement
         WHERE update_time >= %s AND update_time < %s"""),
 ]
 
+# ADS 滚动窗口指标（7 日/30 日）最多引用前 29 天的 DWS 数据
+ADS_ROLLING_LOOKBACK_DAYS = 29
 
-def collect_affected_dates(win_start, win_end):
-    """找出窗口外因 update_time 变化而需要回刷的历史业务日期"""
+
+def collect_affected_changes(win_start, win_end):
+    """找出窗口外因 update_time 变化而需要回刷的历史业务日期。
+
+    返回 (affected, stock_affected)：
+    - affected：全部受影响的历史业务日期（升序）
+    - stock_affected：其中由库存流水变化引起、需要重算后续累计库存链的日期（升序）
+    """
     ws = _to_date(win_start)
     we = _to_date(win_end)
     min_date = _to_date(CONF['min_date'])
@@ -276,10 +285,11 @@ def collect_affected_dates(win_start, win_end):
     ws_dt = ws.strftime('%Y-%m-%d 00:00:00')
     we_next = (we + timedelta(days=1)).strftime('%Y-%m-%d 00:00:00')
     affected = set()
+    stock_affected = set()
     c = conn(with_db=False)
     try:
         cur = c.cursor()
-        for name, repeats, sql in AFFECTED_QUERIES:
+        for name, repeats, stock_chain, sql in AFFECTED_QUERIES:
             try:
                 cur.execute(sql, (ws_dt, we_next) * repeats)
                 rows = cur.fetchall()
@@ -292,15 +302,23 @@ def collect_affected_dates(win_start, win_end):
                 day = _to_date(value)
                 if (day < ws or day > we) and min_date <= day <= max_date:
                     affected.add(day)
+                    if stock_chain:
+                        stock_affected.add(day)
     finally:
         c.close()
-    return sorted(affected)
+    return sorted(affected), sorted(stock_affected)
+
+
+def collect_affected_dates(win_start, win_end):
+    """兼容旧调用：只返回全部受影响的历史业务日期"""
+    affected, _ = collect_affected_changes(win_start, win_end)
+    return affected
 
 
 def refresh_affected_history(biz_date, win_start, win_end, batch_id):
     """重算窗口外受影响日期的 DWD/DWS/ADS；探测或重算失败必须让批次失败"""
     try:
-        affected = collect_affected_dates(win_start, win_end)
+        affected, stock_affected = collect_affected_changes(win_start, win_end)
     except Exception as e:
         c = conn()
         try:
@@ -316,15 +334,34 @@ def refresh_affected_history(biz_date, win_start, win_end, batch_id):
     if not affected:
         return []
     max_date = _to_date(CONF['max_date'])
-    log('检测到窗口外历史数据变化，回刷受影响分区：%s' % ', '.join(str(x) for x in affected))
+    log('检测到窗口外历史数据变化，回刷受影响分区：%s%s' % (
+        ', '.join(str(x) for x in affected),
+        ('（其中库存流水变化：%s）' % ', '.join(str(x) for x in stock_affected)) if stock_affected else ''))
     for day in affected:
         run_task(day, 'DWD_FACTS', day, day, batch_id)
-    # 库存快照按累计流水推算，历史流水变化会影响其后所有日期的库存快照；
-    # ADS 的 7 日/30 日滚动指标同样依赖后续日期。因此 DWS/ADS 从最早受影响日期
-    # 一次重算到最大业务日期，避免更晚的库存周转等指标过期。
-    earliest = affected[0]
-    run_task(earliest, 'DWS', earliest, max_date, batch_id)
-    run_task(earliest, 'ADS', earliest, max_date, batch_id)
+
+    # 1) 库存流水变化会影响其后所有日期的累计库存快照，必须从最早库存受影响日
+    #    一次把 DWS 与 ADS 重算到最大业务日期，否则后续库存周转等指标会过期。
+    stock_from = stock_affected[0] if stock_affected else None
+    if stock_from is not None:
+        run_task(stock_from, 'DWS', stock_from, max_date, batch_id)
+        run_task(stock_from, 'ADS', stock_from, max_date, batch_id)
+
+    # 2) 普通事实只影响当日 DWS；ADS 的 7 日/30 日滚动指标可能引用到该日，
+    #    因此只需把受影响日之后的 29 天滚动区间一起重算，不必回溯全年。
+    #    库存重算区间（stock_from..max_date）之前的普通受影响日才需要单独处理。
+    normal_days = [d for d in affected if stock_from is None or d < stock_from]
+    if not normal_days:
+        return affected
+    for day in normal_days:
+        run_task(day, 'DWS', day, day, batch_id)
+    ads_start = normal_days[0]
+    ads_end = min(normal_days[-1] + timedelta(days=ADS_ROLLING_LOOKBACK_DAYS), max_date)
+    if stock_from is not None and ads_end >= stock_from:
+        # 与库存重算区间重叠的部分由库存任务统一覆盖，避免重复重算
+        ads_end = stock_from - timedelta(days=1)
+    if ads_start <= ads_end:
+        run_task(ads_start, 'ADS', ads_start, ads_end, batch_id)
     return affected
 
 

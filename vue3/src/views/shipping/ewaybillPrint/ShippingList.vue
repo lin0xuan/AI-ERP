@@ -223,6 +223,7 @@ let printerTimer: ReturnType<typeof setTimeout> | null = null
 let printWaiter: {
   requestID: string
   taskID: string
+  documentIDs: string[]
   resolve: (value?: any) => void
   reject: (reason: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -426,7 +427,14 @@ async function sendPrintTask(list: any[]): Promise<void> {
         reject(new Error('等待打印结果超时，请检查打印机是否在线或打印组件是否正常'))
       }
     }, 60000)
-    printWaiter = { requestID, taskID, timer, resolve: () => resolve(), reject }
+    const documentIDs = Array.from(new Set(
+      documents
+        .map((d: any) => d.documentID)
+        .filter((id: any) => id != null && id !== '')
+        .map(String),
+    ))
+    // 预期单据 ID 集合随打印任务保存，回调通知必须逐张覆盖全部单据才允许进入发货
+    printWaiter = { requestID, taskID, documentIDs, timer, resolve: () => resolve(), reject }
     try {
       ws.send(JSON.stringify(payload))
     } catch (e: any) {

@@ -240,9 +240,17 @@ public class OOrder implements Serializable {
 
     private String cancelReason;
     /**
-     * 取号状态：0未取号 1已取号 2已打印 3已发货 10手动发货
+     * 取号状态：0未取号 1已取号 2已打印 3已发货 10手动发货（9为并发占位“取号中”）
      */
     private Integer waybillStatus;
+    /**
+     * 电子面单取号锁标识（唯一，提交/释放时校验归属）
+     */
+    private String waybillLockToken;
+    /**
+     * 电子面单取号锁占用时间（用于超时接管）
+     */
+    private LocalDateTime waybillLockTime;
     private Integer shareStatus; // 分账状态：0未分账，1已分账
     private LocalDateTime shareTime; // 分账时间
 

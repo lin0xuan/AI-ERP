@@ -112,3 +112,104 @@ test('明细状态缺失或未知时继续等待，不提前判定成功', () =>
   }, waiter)
   assert.equal(outcome.action, 'pending')
 })
+
+const batchWaiter = { requestID: 'req-current', taskID: 'task-current', documentIDs: ['A', 'B'] }
+
+test('批量打印：预期单据全部打印成功才判定成功', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [
+      { documentID: 'A', status: 'printed' },
+      { documentID: 'B', status: 'success' },
+    ],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'success')
+})
+
+test('批量打印：只返回部分单据成功时继续等待', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [{ documentID: 'A', status: 'printed' }],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印：同一单据重复成功不能顶替缺失单据', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [
+      { documentID: 'A', status: 'printed' },
+      { documentID: 'A', status: 'success' },
+    ],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印：预期单据中一张仍在打印时继续等待', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [
+      { documentID: 'A', status: 'success' },
+      { documentID: 'B', status: 'printing' },
+    ],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印：明细缺少 documentID 时无法识别单据，继续等待', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [{ status: 'printed' }, { status: 'success' }],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印：全部预期单据完成后多余单据不影响成功判定', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [
+      { documentID: 'A', status: 'printed' },
+      { documentID: 'B', status: 'printed' },
+      { documentID: 'C', status: 'printed' },
+    ],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'success')
+})
+
+test('批量打印：兼容 documentId 字段且预期单据 ID 自动去重', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [
+      { documentId: 'A', status: 'printed' },
+      { id: 'B', status: 'printed' },
+    ],
+  }, { requestID: 'req-current', taskID: 'task-current', documentIDs: ['A', 'A', 'B'] })
+  assert.equal(outcome.action, 'success')
+})
+
+test('批量打印：请求的同批单据与当前任务不匹配时忽略', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-other',
+    status: 'success',
+    printStatus: [
+      { documentID: 'A', status: 'printed' },
+      { documentID: 'B', status: 'printed' },
+    ],
+  }, batchWaiter)
+  assert.equal(outcome.action, 'ignore')
+})

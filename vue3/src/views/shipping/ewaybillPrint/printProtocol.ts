@@ -10,6 +10,8 @@
 export interface PrintTaskWaiter {
   requestID: string
   taskID: string
+  /** 本次任务预期打印的单据 ID 列表（通常为运单号），用于校验明细通知是否覆盖全部单据 */
+  documentIDs?: string[]
 }
 
 export interface PrintMessageOutcome {
@@ -28,6 +30,15 @@ export function isPrintFailure(resp: any): boolean {
 export function readTaskId(resp: any): string | undefined {
   const id = resp?.taskID ?? resp?.taskId ?? resp?.task?.taskID ?? resp?.task?.taskId
   return id == null || id === '' ? undefined : String(id)
+}
+
+function readDocumentId(doc: any): string | undefined {
+  const id = doc?.documentID ?? doc?.documentId ?? doc?.id
+  return id == null || id === '' ? undefined : String(id)
+}
+
+function isDocPrinted(doc: any): boolean {
+  return ['success', 'printed'].includes(String(doc?.status || '').toLowerCase())
 }
 
 function failureMessage(resp: any): string {
@@ -61,10 +72,25 @@ export function resolvePrintMessage(resp: any, waiter: PrintTaskWaiter): PrintMe
     if (taskStatus === 'rendered' || taskStatus === 'pending' || taskStatus === 'printing') {
       return { action: 'pending' }
     }
-    // 有明细打印状态时，必须所有预期单据都打印成功，任意一张仍在打印/状态未知都继续等待
+    // 有明细打印状态时，必须确认全部预期单据都打印成功：
+    // - 配置了预期单据时逐张按 documentID 匹配并去重，缺失、重复或多余的单据都不能判定完成
+    // - 未配置预期单据（兼容旧调用）时退化为“返回明细全部成功”
     if (printStatus.length > 0) {
-      const allDocsSuccess = printStatus.every((doc: any) =>
-        ['success', 'printed'].includes(String(doc?.status || '').toLowerCase()))
+      const expected = new Set(
+        (Array.isArray(waiter.documentIDs) ? waiter.documentIDs : [])
+          .map((id) => String(id ?? ''))
+          .filter((id) => id !== ''),
+      )
+      if (expected.size > 0) {
+        const printed = new Set<string>()
+        for (const doc of printStatus) {
+          if (!isDocPrinted(doc)) continue
+          const docId = readDocumentId(doc)
+          if (docId && expected.has(docId)) printed.add(docId)
+        }
+        return printed.size === expected.size ? { action: 'success' } : { action: 'pending' }
+      }
+      const allDocsSuccess = printStatus.every(isDocPrinted)
       return allDocsSuccess ? { action: 'success' } : { action: 'pending' }
     }
     if (taskStatus === 'printed' || taskStatus === 'success' || status === 'success') {

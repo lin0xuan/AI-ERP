@@ -5119,6 +5119,8 @@ CREATE TABLE `o_order`  (
   `has_gift` int NOT NULL DEFAULT 0 COMMENT '是否有礼品0没有，大于0表示有，-1表示全是礼品',
   `cancel_reason` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '取消原因',
   `waybill_status` int NULL DEFAULT 0 COMMENT '取号状态：0未取号 1已取号 2已打印 3已发货 10手动发货',
+  `waybill_lock_token` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '电子面单取号锁标识',
+  `waybill_lock_time` datetime NULL DEFAULT NULL COMMENT '电子面单取号锁占用时间',
   `share_status` int NULL DEFAULT 0 COMMENT '分账状态：0未分账，1已分账',
   `share_time` datetime NULL DEFAULT NULL COMMENT '分账时间',
   `settlement_status` int NULL DEFAULT 0 COMMENT '结算状态：0-未结算，1-已结算',

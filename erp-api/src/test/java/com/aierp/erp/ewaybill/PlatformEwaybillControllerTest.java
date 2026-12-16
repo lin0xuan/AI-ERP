@@ -21,6 +21,7 @@ import com.aierp.open.dou.model.WaybillCode;
 import com.aierp.open.dou.request.WaybillCodeRequest;
 import com.aierp.security.LoginUser;
 import com.aierp.security.common.SecurityUtils;
+import com.aierp.service.PlatformEwaybillLocalService;
 import com.aierp.service.ShopWaybillAccountService;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -65,6 +67,7 @@ class PlatformEwaybillControllerTest {
     private OOrderShipWaybillMapper shipWaybillMapper;
     private ShopWaybillAccountService accountService;
     private DouApiCommon douApiCommon;
+    private PlatformEwaybillLocalService ewaybillLocalService;
     private PlatformEwaybillController controller;
     private MockedStatic<SecurityUtils> securityMock;
 
@@ -85,8 +88,9 @@ class PlatformEwaybillControllerTest {
         shipWaybillMapper = mock(OOrderShipWaybillMapper.class);
         accountService = mock(ShopWaybillAccountService.class);
         douApiCommon = mock(DouApiCommon.class);
+        ewaybillLocalService = mock(PlatformEwaybillLocalService.class);
         controller = new PlatformEwaybillController(orderMapper, orderItemMapper, shipWaybillMapper,
-                accountService, douApiCommon);
+                accountService, douApiCommon, ewaybillLocalService);
 
         LoginUser loginUser = mock(LoginUser.class);
         when(loginUser.getUsername()).thenReturn("tester");
@@ -241,6 +245,16 @@ class PlatformEwaybillControllerTest {
 
     // ---------- 并发取号 ----------
 
+    private void stubCommitReturn(boolean result) {
+        when(ewaybillLocalService.commitWaybillCode(any(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), isNull(), anyString(), anyString(), any(LocalDateTime.class))).thenReturn(result);
+    }
+
+    private void verifyCommitNeverCalled() {
+        verify(ewaybillLocalService, never()).commitWaybillCode(any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any());
+    }
+
     @Test
     void getCodeRejectsWhenAtomicClaimLosesRace() {
         when(accountService.getById(5L)).thenReturn(account());
@@ -255,18 +269,19 @@ class PlatformEwaybillControllerTest {
             assertTrue(String.valueOf(result.get("msg")).contains("正在取号"));
             helper.verifyNoInteractions();
         }
+        verifyCommitNeverCalled();
         verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
     }
 
     @Test
-    void getCodeClaimsThenCommitsAndSavesWaybillRecord() {
+    void getCodeClaimsThenCommitsThroughTransactionalService() {
+        OOrder order = order();
         when(accountService.getById(5L)).thenReturn(account());
-        when(orderMapper.selectById("101")).thenReturn(order());
+        when(orderMapper.selectById("101")).thenReturn(order);
         when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
-        when(orderMapper.update(isNull(), any())).thenReturn(1, 1);
+        when(orderMapper.update(isNull(), any())).thenReturn(1);
         when(orderItemMapper.selectList(any())).thenReturn(Collections.emptyList());
-        when(shipWaybillMapper.selectList(any())).thenReturn(Collections.emptyList());
-        when(shipWaybillMapper.insert(any(OOrderShipWaybill.class))).thenReturn(1);
+        stubCommitReturn(true);
 
         try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
             WaybillCode code = new WaybillCode();
@@ -277,15 +292,20 @@ class PlatformEwaybillControllerTest {
 
             AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
 
-            assertEquals(200, result.get("code"));
+            assertEquals(200, result.get("code"), String.valueOf(result.get("msg")));
             helper.verify(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), any(WaybillCodeRequest.class)),
                     times(1));
         }
-        verify(orderMapper, times(2)).update(isNull(), any());
-        ArgumentCaptor<OOrderShipWaybill> captor = ArgumentCaptor.forClass(OOrderShipWaybill.class);
-        verify(shipWaybillMapper, times(1)).insert(captor.capture());
-        assertEquals("YT999", captor.getValue().getWaybillCode());
-        assertEquals("YTO", captor.getValue().getLogisticsCode());
+        // 只有一次占用更新；订单回写与面单记录保存由事务服务完成
+        verify(orderMapper, times(1)).update(isNull(), any());
+        ArgumentCaptor<String> lockCaptor = ArgumentCaptor.forClass(String.class);
+        verify(ewaybillLocalService, times(1)).commitWaybillCode(eq(order), eq("YT999"), eq("SO101"), eq("圆通速递"),
+                eq("[]"), eq("YTO"), isNull(), lockCaptor.capture(), eq("tester"), any(LocalDateTime.class));
+        String claimToken = capturedLockTokens(1).iterator().next();
+        assertEquals(claimToken, lockCaptor.getValue(), "提交事务应携带占用时的同一个锁标识");
+        // 落库类调用（selectList/insert）已迁移到事务服务内部，控制器不再直接写面单表
+        verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
+        verify(shipWaybillMapper, never()).selectList(any());
     }
 
     @Test
@@ -306,6 +326,7 @@ class PlatformEwaybillControllerTest {
         }
         // 一次占用 + 一次释放
         verify(orderMapper, times(2)).update(isNull(), any());
+        verifyCommitNeverCalled();
         verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
         assertEquals(1, capturedLockTokens(2).size(), "占用与释放应使用同一个唯一锁标识");
     }
@@ -327,8 +348,9 @@ class PlatformEwaybillControllerTest {
         when(accountService.getById(5L)).thenReturn(account());
         when(orderMapper.selectById("101")).thenReturn(order());
         when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
-        // 占用成功，但落库时状态已被其他流程改写
-        when(orderMapper.update(isNull(), any())).thenReturn(1, 0);
+        // 占用成功，但事务提交时状态已被其他流程改写（条件更新 0 行）
+        when(orderMapper.update(isNull(), any())).thenReturn(1);
+        stubCommitReturn(false);
 
         try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
             WaybillCode code = new WaybillCode();
@@ -353,7 +375,8 @@ class PlatformEwaybillControllerTest {
         when(accountService.getById(5L)).thenReturn(account());
         when(orderMapper.selectById("101")).thenReturn(order());
         when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
-        when(orderMapper.update(isNull(), any())).thenReturn(1, 0);
+        when(orderMapper.update(isNull(), any())).thenReturn(1);
+        stubCommitReturn(false);
 
         try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
             WaybillCode code = new WaybillCode();
@@ -376,25 +399,69 @@ class PlatformEwaybillControllerTest {
     }
 
     @Test
-    void getCodeCommitUsesSameLockTokenAsClaim() {
+    void getCodeCommitExceptionReleasesLockAndCompensatesPlatform() {
+        when(accountService.getById(5L)).thenReturn(account());
+        when(orderMapper.selectById("101")).thenReturn(order());
+        when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
+        // 占用成功；事务服务抛异常 → 释放锁再回退平台单号
+        when(orderMapper.update(isNull(), any())).thenReturn(1, 1);
+        when(orderItemMapper.selectList(any())).thenReturn(Collections.emptyList());
+        when(ewaybillLocalService.commitWaybillCode(any(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), isNull(), anyString(), anyString(), any(LocalDateTime.class)))
+                .thenThrow(new RuntimeException("面单记录写入失败"));
+
+        try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
+            WaybillCode code = new WaybillCode();
+            code.setTrackNo("YT999");
+            code.setCompany("圆通速递");
+            helper.when(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), any(WaybillCodeRequest.class)))
+                    .thenReturn(ApiResultVo.success(List.of(code)));
+            helper.when(() -> DouWaybillApiHelper.cancelWaybillCode("ak", "sk", "tk", "YTO", "YT999"))
+                    .thenReturn(ApiResultVo.success("取消成功"));
+
+            AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
+
+            assertNotEquals(200, result.get("code"));
+            String message = String.valueOf(result.get("msg"));
+            assertTrue(message.contains("保存失败"), message);
+            assertTrue(message.contains("已回退"), message);
+            helper.verify(() -> DouWaybillApiHelper.cancelWaybillCode("ak", "sk", "tk", "YTO", "YT999"), times(1));
+        }
+        // 一次占用 + 一次释放
+        verify(orderMapper, times(2)).update(isNull(), any());
+        assertEquals(1, capturedLockTokens(2).size(), "落库异常释放锁应使用占用时的同一个唯一锁标识");
+        verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
+    }
+
+    @Test
+    void getCodeCommitExceptionReportsCompensationFailure() {
         when(accountService.getById(5L)).thenReturn(account());
         when(orderMapper.selectById("101")).thenReturn(order());
         when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
         when(orderMapper.update(isNull(), any())).thenReturn(1, 1);
         when(orderItemMapper.selectList(any())).thenReturn(Collections.emptyList());
-        when(shipWaybillMapper.selectList(any())).thenReturn(Collections.emptyList());
-        when(shipWaybillMapper.insert(any(OOrderShipWaybill.class))).thenReturn(1);
+        when(ewaybillLocalService.commitWaybillCode(any(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), isNull(), anyString(), anyString(), any(LocalDateTime.class)))
+                .thenThrow(new RuntimeException("面单记录写入失败"));
 
         try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
             WaybillCode code = new WaybillCode();
             code.setTrackNo("YT999");
+            code.setCompany("圆通速递");
             helper.when(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), any(WaybillCodeRequest.class)))
                     .thenReturn(ApiResultVo.success(List.of(code)));
+            helper.when(() -> DouWaybillApiHelper.cancelWaybillCode("ak", "sk", "tk", "YTO", "YT999"))
+                    .thenReturn(ApiResultVo.error(1, "平台繁忙"));
 
             AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
-            assertEquals(200, result.get("code"));
+
+            assertNotEquals(200, result.get("code"));
+            String message = String.valueOf(result.get("msg"));
+            assertTrue(message.contains("保存失败"), message);
+            assertTrue(message.contains("回退失败"), message);
+            assertTrue(message.contains("YT999"), message);
+            assertTrue(message.contains("手工取消"), message);
         }
-        assertEquals(1, capturedLockTokens(2).size(), "占用与提交应使用同一个唯一锁标识");
     }
 
     // ---------- 打印成功回写 / 发货 ----------
