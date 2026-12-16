@@ -280,9 +280,15 @@ class PlatformEwaybillControllerTest {
         when(orderMapper.selectById("101")).thenReturn(order);
         when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
         when(orderMapper.update(isNull(), any())).thenReturn(1);
-        when(orderItemMapper.selectList(any())).thenReturn(Collections.emptyList());
+        OOrderItem item = new OOrderItem();
+        item.setGoodsTitle("测试商品");
+        item.setGoodsSpec("红色");
+        item.setQuantity(2);
+        item.setSkuNum("SKU-1");
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item));
         stubCommitReturn(true);
 
+        ArgumentCaptor<WaybillCodeRequest> requestCaptor = ArgumentCaptor.forClass(WaybillCodeRequest.class);
         try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
             WaybillCode code = new WaybillCode();
             code.setTrackNo("YT999");
@@ -293,14 +299,23 @@ class PlatformEwaybillControllerTest {
             AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
 
             assertEquals(200, result.get("code"), String.valueOf(result.get("msg")));
-            helper.verify(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), any(WaybillCodeRequest.class)),
+            helper.verify(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), requestCaptor.capture()),
                     times(1));
         }
+        // 商品明细只查询一次，同一批数据同时用于取号请求和面单打印明细
+        verify(orderItemMapper, times(1)).selectList(any());
+        WaybillCodeRequest sentRequest = requestCaptor.getValue();
+        assertEquals(1, sentRequest.getOrder_infos().size());
+        assertEquals("测试商品", sentRequest.getOrder_infos().get(0).getItems().get(0).getItem_name());
+        assertEquals(2, sentRequest.getOrder_infos().get(0).getItems().get(0).getItem_count());
         // 只有一次占用更新；订单回写与面单记录保存由事务服务完成
         verify(orderMapper, times(1)).update(isNull(), any());
         ArgumentCaptor<String> lockCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> goodsDetailCaptor = ArgumentCaptor.forClass(String.class);
         verify(ewaybillLocalService, times(1)).commitWaybillCode(eq(order), eq("YT999"), eq("SO101"), eq("圆通速递"),
-                eq("[]"), eq("YTO"), isNull(), lockCaptor.capture(), eq("tester"), any(LocalDateTime.class));
+                goodsDetailCaptor.capture(), eq("YTO"), isNull(), lockCaptor.capture(), eq("tester"), any(LocalDateTime.class));
+        assertTrue(goodsDetailCaptor.getValue().contains("测试商品"), goodsDetailCaptor.getValue());
+        assertTrue(goodsDetailCaptor.getValue().contains("SKU-1"), goodsDetailCaptor.getValue());
         String claimToken = capturedLockTokens(1).iterator().next();
         assertEquals(claimToken, lockCaptor.getValue(), "提交事务应携带占用时的同一个锁标识");
         // 落库类调用（selectList/insert）已迁移到事务服务内部，控制器不再直接写面单表

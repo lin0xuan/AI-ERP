@@ -131,10 +131,14 @@ public class PlatformEwaybillController extends BaseController {
                 continue;
             }
             ShopApiParams api = apiResult.getData();
-            // 商品明细查询放在占锁与平台取号之前：查询失败直接跳过该订单，不会持有锁或消耗平台面单额度
+            // 商品明细只查询一次并复用：同时用于面单打印明细和取号请求组装。
+            // 全部准备工作放在占锁与平台取号之前，查询或组装失败直接跳过该订单，不会持锁或消耗平台面单额度。
             String goodsDetail;
+            WaybillCodeRequest waybillRequest;
             try {
-                goodsDetail = buildGoodsDetail(order.getId());
+                List<OOrderItem> items = queryOrderItems(order.getId());
+                goodsDetail = buildGoodsDetail(items);
+                waybillRequest = buildWaybillCodeRequest(order, account, logisticsCode, items);
             } catch (Exception e) {
                 log.warn("订单[{}]读取商品明细失败，未向平台取号：{}", order.getOrderNum(), e.getMessage());
                 errors.add("订单[" + order.getOrderNum() + "]读取商品明细失败，未向平台取号："
@@ -165,7 +169,6 @@ public class PlatformEwaybillController extends BaseController {
                 errors.add("订单[" + order.getOrderNum() + "]正在取号或状态已变更，请刷新后重试");
                 continue;
             }
-            WaybillCodeRequest waybillRequest = buildWaybillCodeRequest(order, account, logisticsCode);
             ApiResultVo<WaybillCode> result;
             try {
                 result = DouWaybillApiHelper.getWaybillCode(
@@ -603,9 +606,16 @@ public class PlatformEwaybillController extends BaseController {
         return false;
     }
 
-    private String buildGoodsDetail(String orderId) {
-        List<OOrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
+    private List<OOrderItem> queryOrderItems(String orderId) {
+        return orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
                 .eq(OOrderItem::getOrderId, orderId));
+    }
+
+    private String buildGoodsDetail(String orderId) {
+        return buildGoodsDetail(queryOrderItems(orderId));
+    }
+
+    private String buildGoodsDetail(List<OOrderItem> items) {
         List<Map<String, Object>> details = new ArrayList<>();
         for (OOrderItem item : items) {
             Map<String, Object> detail = new LinkedHashMap<>();
@@ -669,7 +679,8 @@ public class PlatformEwaybillController extends BaseController {
         return list.isEmpty() ? null : list.get(0);
     }
 
-    private WaybillCodeRequest buildWaybillCodeRequest(OOrder order, ShopWaybillAccount account, String logisticsCode) {
+    private WaybillCodeRequest buildWaybillCodeRequest(OOrder order, ShopWaybillAccount account, String logisticsCode,
+                                                       List<OOrderItem> items) {
         WaybillCodeRequest request = new WaybillCodeRequest();
         request.setLogistics_code(logisticsCode);
         request.setOrder_channel("1");
@@ -678,8 +689,6 @@ public class PlatformEwaybillController extends BaseController {
         WaybillOrderInfo orderInfo = new WaybillOrderInfo();
         orderInfo.setOrder_id(order.getOrderNum());
         orderInfo.setReceiver_info(buildReceiverInfo(order));
-        List<OOrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>()
-                .eq(OOrderItem::getOrderId, order.getId()));
         List<WaybillOrderItem> waybillItems = new ArrayList<>();
         for (OOrderItem item : items) {
             WaybillOrderItem waybillItem = new WaybillOrderItem();
