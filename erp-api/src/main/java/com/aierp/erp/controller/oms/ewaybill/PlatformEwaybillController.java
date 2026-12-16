@@ -140,9 +140,9 @@ public class PlatformEwaybillController extends BaseController {
                 goodsDetail = buildGoodsDetail(items);
                 waybillRequest = buildWaybillCodeRequest(order, account, logisticsCode, items);
             } catch (Exception e) {
-                log.warn("订单[{}]读取商品明细失败，未向平台取号：{}", order.getOrderNum(), e.getMessage());
-                errors.add("订单[" + order.getOrderNum() + "]读取商品明细失败，未向平台取号："
-                        + firstText(e.getMessage(), "数据库异常"));
+                // 原始异常（可能含 SQL、表名等内部信息）只记录到服务端日志，前端返回统一提示
+                log.warn("订单[{}]商品明细读取失败，未向平台取号", order.getOrderNum(), e);
+                errors.add("订单[" + order.getOrderNum() + "]商品明细读取失败，未向平台取号，请稍后重试");
                 continue;
             }
             LocalDateTime lockTime = LocalDateTime.now();

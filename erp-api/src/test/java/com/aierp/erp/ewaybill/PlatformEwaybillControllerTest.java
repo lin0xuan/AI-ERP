@@ -335,8 +335,11 @@ class PlatformEwaybillControllerTest {
 
             assertNotEquals(200, result.get("code"));
             String message = String.valueOf(result.get("msg"));
-            assertTrue(message.contains("读取商品明细失败"), message);
+            assertTrue(message.contains("商品明细读取失败"), message);
             assertTrue(message.contains("未向平台取号"), message);
+            assertTrue(message.contains("请稍后重试"), message);
+            // 数据库等内部异常细节不能透传给前端
+            assertTrue(!message.contains("数据库连接异常"), message);
             // 查询失败发生在占锁与调用平台之前：不占用锁、不请求平台面单额度
             helper.verifyNoInteractions();
         }
