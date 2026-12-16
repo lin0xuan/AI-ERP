@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolvePrintMessage, isPrintFailure, readTaskId } from '../src/views/shipping/ewaybillPrint/printProtocol.ts'
+import { resolvePrintMessage, isPrintFailure, readTaskId } from '../src/views/shipping/ewaybillPrint/printProtocol'
 
 const waiter = { requestID: 'req-current', taskID: 'task-current' }
 
@@ -71,4 +71,44 @@ test('isPrintFailure 识别常见失败字段', () => {
   assert.equal(isPrintFailure({ status: 'failed' }), true)
   assert.equal(isPrintFailure({ code: 500 }), true)
   assert.equal(isPrintFailure({ status: 'success', code: 0 }), false)
+})
+
+test('批量打印存在未完成单据时不能判定整批成功', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [{ status: 'printed' }, { status: 'printing' }],
+  }, waiter)
+  assert.equal(outcome.action, 'pending')
+})
+
+test('批量打印所有明细都成功才判定成功', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [{ status: 'printed' }, { status: 'success' }],
+  }, waiter)
+  assert.equal(outcome.action, 'success')
+})
+
+test('批量打印任一面单失败则整批失败', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    taskStatus: 'printed',
+    printStatus: [{ status: 'printed' }, { status: 'failed', msg: '第2张卡纸' }],
+  }, waiter)
+  assert.equal(outcome.action, 'failure')
+})
+
+test('明细状态缺失或未知时继续等待，不提前判定成功', () => {
+  const outcome = resolvePrintMessage({
+    cmd: 'notifyPrintResult',
+    taskID: 'task-current',
+    status: 'success',
+    printStatus: [{ status: 'printed' }, {}],
+  }, waiter)
+  assert.equal(outcome.action, 'pending')
 })

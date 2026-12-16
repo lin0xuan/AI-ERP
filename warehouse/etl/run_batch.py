@@ -282,35 +282,49 @@ def collect_affected_dates(win_start, win_end):
         for name, repeats, sql in AFFECTED_QUERIES:
             try:
                 cur.execute(sql, (ws_dt, we_next) * repeats)
-                for (value,) in cur.fetchall():
-                    if value is None:
-                        continue
-                    day = _to_date(value)
-                    if (day < ws or day > we) and min_date <= day <= max_date:
-                        affected.add(day)
+                rows = cur.fetchall()
             except Exception as e:
-                log('探测 %s 历史变更失败（忽略）：%s' % (name, e))
+                # 探测失败不能静默忽略，否则批次显示成功但历史分区没有刷新
+                raise RuntimeError('探测 %s 历史变更失败，批次终止：%s' % (name, e)) from e
+            for (value,) in rows:
+                if value is None:
+                    continue
+                day = _to_date(value)
+                if (day < ws or day > we) and min_date <= day <= max_date:
+                    affected.add(day)
     finally:
         c.close()
     return sorted(affected)
 
 
 def refresh_affected_history(biz_date, win_start, win_end, batch_id):
-    """重算窗口外受影响日期的 DWD/DWS，并联动重算依赖滚动窗口的 ADS"""
-    affected = collect_affected_dates(win_start, win_end)
+    """重算窗口外受影响日期的 DWD/DWS/ADS；探测或重算失败必须让批次失败"""
+    try:
+        affected = collect_affected_dates(win_start, win_end)
+    except Exception as e:
+        c = conn()
+        try:
+            record_batch(c, biz_date, 'dws', 'HISTORY_PROBE', 'FAILED', 0, 0, str(e)[:480])
+        finally:
+            c.close()
+        raise
+    c = conn()
+    try:
+        record_batch(c, biz_date, 'dws', 'HISTORY_PROBE', 'SUCCESS', len(affected))
+    finally:
+        c.close()
     if not affected:
         return []
     max_date = _to_date(CONF['max_date'])
     log('检测到窗口外历史数据变化，回刷受影响分区：%s' % ', '.join(str(x) for x in affected))
-    cur_day = min(_to_date(biz_date), max_date)
     for day in affected:
         run_task(day, 'DWD_FACTS', day, day, batch_id)
-        # 库存快照按累计流水推算，历史流水变化需把 DWS 重算到当前批次日期
-        dws_end = max(day, cur_day)
-        run_task(day, 'DWS', day, dws_end, batch_id)
-        # ADS 含 7 日/30 日滚动指标，历史分区变化会影响后续最多 29 天
-        ads_end = min(day + timedelta(days=29), max_date)
-        run_task(day, 'ADS', day, ads_end, batch_id)
+    # 库存快照按累计流水推算，历史流水变化会影响其后所有日期的库存快照；
+    # ADS 的 7 日/30 日滚动指标同样依赖后续日期。因此 DWS/ADS 从最早受影响日期
+    # 一次重算到最大业务日期，避免更晚的库存周转等指标过期。
+    earliest = affected[0]
+    run_task(earliest, 'DWS', earliest, max_date, batch_id)
+    run_task(earliest, 'ADS', earliest, max_date, batch_id)
     return affected
 
 

@@ -53,17 +53,21 @@ export function resolvePrintMessage(resp: any, waiter: PrintTaskWaiter): PrintMe
     const taskStatus = String(resp.taskStatus || '').toLowerCase()
     const status = String(resp.status || '').toLowerCase()
     const printStatus: any[] = Array.isArray(resp.printStatus) ? resp.printStatus : []
-    const docFailed = printStatus.some((doc: any) =>
+    const failedDocs = printStatus.filter((doc: any) =>
       ['failed', 'error', 'canceled', 'cancelled'].includes(String(doc?.status || '').toLowerCase()))
-    if (taskStatus === 'failed' || status === 'failed' || status === 'canceled' || docFailed || isPrintFailure(resp)) {
+    if (taskStatus === 'failed' || status === 'failed' || status === 'canceled' || failedDocs.length > 0 || isPrintFailure(resp)) {
       return { action: 'failure', message: failureMessage(resp) }
     }
     if (taskStatus === 'rendered' || taskStatus === 'pending' || taskStatus === 'printing') {
       return { action: 'pending' }
     }
-    const allDocsSuccess = printStatus.length > 0 && printStatus.every((doc: any) =>
-      ['success', 'printed'].includes(String(doc?.status || '').toLowerCase()))
-    if (taskStatus === 'printed' || taskStatus === 'success' || status === 'success' || allDocsSuccess) {
+    // 有明细打印状态时，必须所有预期单据都打印成功，任意一张仍在打印/状态未知都继续等待
+    if (printStatus.length > 0) {
+      const allDocsSuccess = printStatus.every((doc: any) =>
+        ['success', 'printed'].includes(String(doc?.status || '').toLowerCase()))
+      return allDocsSuccess ? { action: 'success' } : { action: 'pending' }
+    }
+    if (taskStatus === 'printed' || taskStatus === 'success' || status === 'success') {
       return { action: 'success' }
     }
     return { action: 'pending' }

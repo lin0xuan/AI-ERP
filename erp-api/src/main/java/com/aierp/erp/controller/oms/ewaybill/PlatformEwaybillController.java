@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -131,6 +132,8 @@ public class PlatformEwaybillController extends BaseController {
             }
             ShopApiParams api = apiResult.getData();
             LocalDateTime lockTime = LocalDateTime.now();
+            // 唯一锁标识写入 update_by，释放/提交时校验锁归属，避免超时被接管后旧请求误改新锁
+            String lockToken = "LOCK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
             // 原子占用“取号中”状态，防止并发请求同时通过校验后向平台重复取号；
             // 超过锁定时长的历史占用视为异常残留，允许接管。
             int claimed = orderMapper.update(null, new LambdaUpdateWrapper<OOrder>()
@@ -143,7 +146,7 @@ public class PlatformEwaybillController extends BaseController {
                                     .lt(OOrder::getUpdateTime, lockTime.minusMinutes(WAYBILL_LOCK_TIMEOUT_MINUTES))))
                     .set(OOrder::getWaybillStatus, WAYBILL_STATUS_LOCKED)
                     .set(OOrder::getUpdateTime, lockTime)
-                    .set(OOrder::getUpdateBy, getUsername()));
+                    .set(OOrder::getUpdateBy, lockToken));
             if (claimed == 0) {
                 errors.add("订单[" + order.getOrderNum() + "]正在取号或状态已变更，请刷新后重试");
                 continue;
@@ -154,19 +157,19 @@ public class PlatformEwaybillController extends BaseController {
                 result = DouWaybillApiHelper.getWaybillCode(
                         api.getAppKey(), api.getAppSecret(), api.getAccessToken(), waybillRequest);
             } catch (Exception e) {
-                releaseWaybillLock(order.getId());
+                releaseWaybillLock(order.getId(), lockToken);
                 errors.add("订单[" + order.getOrderNum() + "]取号异常：" + firstText(e.getMessage(), "调用平台失败"));
                 continue;
             }
             if (result == null || result.getCode() != 0 || CollectionUtils.isEmpty(result.getList())) {
-                releaseWaybillLock(order.getId());
+                releaseWaybillLock(order.getId(), lockToken);
                 errors.add("订单[" + order.getOrderNum() + "]取号失败："
                         + firstText(result == null ? null : result.getMsg(), "平台未返回面单信息"));
                 continue;
             }
             WaybillCode waybill = result.getList().get(0);
             if (waybill == null || !StringUtils.hasText(waybill.getTrackNo())) {
-                releaseWaybillLock(order.getId());
+                releaseWaybillLock(order.getId(), lockToken);
                 errors.add("订单[" + order.getOrderNum() + "]取号失败：平台未返回运单号");
                 continue;
             }
@@ -175,6 +178,7 @@ public class PlatformEwaybillController extends BaseController {
             int committed = orderMapper.update(null, new LambdaUpdateWrapper<OOrder>()
                     .eq(OOrder::getId, order.getId())
                     .eq(OOrder::getWaybillStatus, WAYBILL_STATUS_LOCKED)
+                    .eq(OOrder::getUpdateBy, lockToken)
                     .and(w -> w.isNull(OOrder::getWaybillCode).or().eq(OOrder::getWaybillCode, ""))
                     .set(OOrder::getWaybillCode, waybill.getTrackNo())
                     .set(OOrder::getWaybillCompany, company)
@@ -182,9 +186,14 @@ public class PlatformEwaybillController extends BaseController {
                     .set(OOrder::getUpdateTime, now)
                     .set(OOrder::getUpdateBy, getUsername()));
             if (committed == 0) {
-                // 锁定期间订单状态被其他流程改变：回退平台单号，避免本地无记录但平台额度被占用
-                compensateCancelPlatformWaybill(order, api, logisticsCode, waybill.getTrackNo());
-                errors.add("订单[" + order.getOrderNum() + "]取号状态已变化，本次取号已回退");
+                // 锁定期间订单状态被其他流程改变或锁已被超时接管：回退本次平台单号，避免占用额度
+                boolean rolledBack = compensateCancelPlatformWaybill(order, api, logisticsCode, waybill.getTrackNo());
+                if (rolledBack) {
+                    errors.add("订单[" + order.getOrderNum() + "]取号状态已变化，本次取号已回退");
+                } else {
+                    errors.add("订单[" + order.getOrderNum() + "]取号状态已变化，且平台单号[" + waybill.getTrackNo()
+                            + "]回退失败，请到抖店后台手工取消");
+                }
                 continue;
             }
             saveWaybillRecord(order, waybill, account, logisticsCode, now);
@@ -534,15 +543,17 @@ public class PlatformEwaybillController extends BaseController {
     }
 
     /**
-     * 取号失败时释放“取号中”占位（仅释放仍处于锁定且尚无单号的订单）
+     * 取号失败时释放“取号中”占位：必须同时校验锁标识，避免误释放已被超时接管的锁
      */
-    private void releaseWaybillLock(String orderId) {
+    private void releaseWaybillLock(String orderId, String lockToken) {
         try {
             orderMapper.update(null, new LambdaUpdateWrapper<OOrder>()
                     .eq(OOrder::getId, orderId)
                     .eq(OOrder::getWaybillStatus, WAYBILL_STATUS_LOCKED)
+                    .eq(OOrder::getUpdateBy, lockToken)
                     .and(w -> w.isNull(OOrder::getWaybillCode).or().eq(OOrder::getWaybillCode, ""))
                     .set(OOrder::getWaybillStatus, 0)
+                    .set(OOrder::getUpdateBy, getUsername())
                     .set(OOrder::getUpdateTime, LocalDateTime.now()));
         } catch (Exception e) {
             log.warn("释放订单[{}]取号锁失败，等待超时自动接管：{}", orderId, e.getMessage());
@@ -550,19 +561,23 @@ public class PlatformEwaybillController extends BaseController {
     }
 
     /**
-     * 取号结果无法落库（状态被并发改变）时，尽力回退平台单号
+     * 取号结果无法落库（状态被并发改变或锁已被接管）时，尽力回退平台单号
+     *
+     * @return true 表示平台确认回退成功（含已取消的幂等成功），false 表示回退失败需人工处理
      */
-    private void compensateCancelPlatformWaybill(OOrder order, ShopApiParams api, String logisticsCode, String trackNo) {
+    private boolean compensateCancelPlatformWaybill(OOrder order, ShopApiParams api, String logisticsCode, String trackNo) {
         try {
             ApiResultVo<String> cancel = DouWaybillApiHelper.cancelWaybillCode(api.getAppKey(), api.getAppSecret(),
                     api.getAccessToken(), logisticsCode, trackNo);
-            if (cancel == null || cancel.getCode() != 0) {
-                log.warn("订单[{}]取号状态已变化，平台单号[{}]回退失败：{}", order.getOrderNum(), trackNo,
-                        cancel == null ? "无返回" : cancel.getMsg());
+            if (cancel != null && cancel.getCode() == 0) {
+                return true;
             }
+            log.warn("订单[{}]取号状态已变化，平台单号[{}]回退失败：{}", order.getOrderNum(), trackNo,
+                    cancel == null ? "无返回" : cancel.getMsg());
         } catch (Exception e) {
             log.warn("订单[{}]取号状态已变化，平台单号[{}]回退异常：{}", order.getOrderNum(), trackNo, e.getMessage());
         }
+        return false;
     }
 
     private void saveWaybillRecord(OOrder order, WaybillCode waybill, ShopWaybillAccount account, String logisticsCode, LocalDateTime now) {

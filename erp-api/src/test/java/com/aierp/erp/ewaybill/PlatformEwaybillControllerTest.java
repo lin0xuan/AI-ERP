@@ -23,6 +23,7 @@ import com.aierp.security.LoginUser;
 import com.aierp.security.common.SecurityUtils;
 import com.aierp.service.ShopWaybillAccountService;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,8 @@ import org.mockito.MockedStatic;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -304,6 +307,19 @@ class PlatformEwaybillControllerTest {
         // 一次占用 + 一次释放
         verify(orderMapper, times(2)).update(isNull(), any());
         verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
+        assertEquals(1, capturedLockTokens(2).size(), "占用与释放应使用同一个唯一锁标识");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Set<String> capturedLockTokens(int expectedUpdates) {
+        ArgumentCaptor<LambdaUpdateWrapper<OOrder>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(orderMapper, times(expectedUpdates)).update(isNull(), wrapperCaptor.capture());
+        return wrapperCaptor.getAllValues().stream()
+                .flatMap(wrapper -> wrapper.getParamNameValuePairs().values().stream())
+                .filter(value -> value instanceof String && ((String) value).startsWith("LOCK-"))
+                .map(String.class::cast)
+                .collect(Collectors.toSet());
     }
 
     @Test
@@ -330,6 +346,55 @@ class PlatformEwaybillControllerTest {
             helper.verify(() -> DouWaybillApiHelper.cancelWaybillCode("ak", "sk", "tk", "YTO", "YT999"), times(1));
         }
         verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
+    }
+
+    @Test
+    void getCodeCompensationFailureAsksForManualCancel() {
+        when(accountService.getById(5L)).thenReturn(account());
+        when(orderMapper.selectById("101")).thenReturn(order());
+        when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
+        when(orderMapper.update(isNull(), any())).thenReturn(1, 0);
+
+        try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
+            WaybillCode code = new WaybillCode();
+            code.setTrackNo("YT999");
+            code.setCompany("圆通速递");
+            helper.when(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), any(WaybillCodeRequest.class)))
+                    .thenReturn(ApiResultVo.success(List.of(code)));
+            helper.when(() -> DouWaybillApiHelper.cancelWaybillCode("ak", "sk", "tk", "YTO", "YT999"))
+                    .thenReturn(ApiResultVo.error(1, "平台繁忙"));
+
+            AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
+
+            assertNotEquals(200, result.get("code"));
+            String message = String.valueOf(result.get("msg"));
+            assertTrue(message.contains("回退失败"));
+            assertTrue(message.contains("YT999"));
+            assertTrue(message.contains("手工取消"));
+        }
+        verify(shipWaybillMapper, never()).insert(any(OOrderShipWaybill.class));
+    }
+
+    @Test
+    void getCodeCommitUsesSameLockTokenAsClaim() {
+        when(accountService.getById(5L)).thenReturn(account());
+        when(orderMapper.selectById("101")).thenReturn(order());
+        when(douApiCommon.checkBefore(10L)).thenReturn(ResultVo.success(apiParams()));
+        when(orderMapper.update(isNull(), any())).thenReturn(1, 1);
+        when(orderItemMapper.selectList(any())).thenReturn(Collections.emptyList());
+        when(shipWaybillMapper.selectList(any())).thenReturn(Collections.emptyList());
+        when(shipWaybillMapper.insert(any(OOrderShipWaybill.class))).thenReturn(1);
+
+        try (MockedStatic<DouWaybillApiHelper> helper = mockStatic(DouWaybillApiHelper.class)) {
+            WaybillCode code = new WaybillCode();
+            code.setTrackNo("YT999");
+            helper.when(() -> DouWaybillApiHelper.getWaybillCode(eq("ak"), eq("sk"), eq("tk"), any(WaybillCodeRequest.class)))
+                    .thenReturn(ApiResultVo.success(List.of(code)));
+
+            AjaxResult result = controller.getWaybillCode("dou", actionRequest("101"));
+            assertEquals(200, result.get("code"));
+        }
+        assertEquals(1, capturedLockTokens(2).size(), "占用与提交应使用同一个唯一锁标识");
     }
 
     // ---------- 打印成功回写 / 发货 ----------
