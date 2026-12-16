@@ -38,7 +38,9 @@ if ($Status) {
 # ---------- 1. MySQL ----------
 if (-not (Test-Port 3307)) {
   Say '启动 MySQL（--defaults-file=rt/conf/my.ini）'
-  Start-Process -FilePath $MySQL -ArgumentList @("--defaults-file=$Conf\my.ini") -WindowStyle Hidden -RedirectStandardOutput "$RT\mysql.out.log" -RedirectStandardError "$RT\mysql.err.log" | Out-Null
+  # datadir 等 path 配置在 my.ini 中，这里额外按脚本位置覆盖 datadir，仓库移动后也不会读写旧目录
+  $dataDir = Join-Path $Repo '_runtime\mysql-data'
+  Start-Process -FilePath $MySQL -ArgumentList @("--defaults-file=$Conf\my.ini", "--datadir=$dataDir") -WindowStyle Hidden -RedirectStandardOutput "$RT\mysql.out.log" -RedirectStandardError "$RT\mysql.err.log" | Out-Null
   if (-not (Wait-Port 3307 60)) { Say 'MySQL 启动失败，见 C:\rt\mysql.err.log'; exit 1 }
 } else { Say 'MySQL 已在运行' }
 
