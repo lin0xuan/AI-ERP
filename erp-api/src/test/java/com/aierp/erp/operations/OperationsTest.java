@@ -2,6 +2,7 @@ package com.aierp.erp.operations;
 
 import com.aierp.service.foundation.StockLedgerService;
 import com.aierp.service.ErpPurchaseOrderService;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.*;
@@ -14,14 +15,24 @@ import static org.mockito.Mockito.*;
 import static com.aierp.service.foundation.StockLedgerService.*;
 
 class OperationsTest {
-    JdbcTemplate jdbc;StockLedgerService stock;OperationsService service;ErpPurchaseOrderService purchases;
+    JdbcTemplate jdbc;StockLedgerService stock;OperationsService service;ErpPurchaseOrderService purchases;HikariDataSource pool;
     final OperationsService.Actor admin=new OperationsService.Actor(1,true,Set.of());
     final OperationsService.Actor maker=new OperationsService.Actor(2,false,Set.of("erp:operations:read","erp:operations:write","erp:operations:post"));
     final OperationsService.Actor approver=new OperationsService.Actor(3,false,Set.of("erp:operations:read","erp:operations:approve"));
+    @AfterEach void teardown() { if(pool!=null) { pool.close(); pool=null; } }
     @BeforeEach void setup() {
         String url=System.getenv("OPERATIONS_TEST_JDBC_URL");
         if(url!=null && !url.matches("jdbc:mysql://127\\.0\\.0\\.1:23316/operations_test.*")) throw new IllegalStateException("仅允许独立 operations_test 数据库");
-        var ds=new DriverManagerDataSource(url==null?"jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000":url,url==null?"sa":"root","");
+        javax.sql.DataSource ds;
+        if(url!=null) {
+            // 每个测试方法会执行大量 SQL；复用连接池避免每次都新建 TCP 连接耗尽本地端口/缓冲区。
+            pool=new HikariDataSource();
+            pool.setJdbcUrl(url); pool.setUsername("root"); pool.setPassword("");
+            pool.setMaximumPoolSize(4); pool.setMinimumIdle(1); pool.setConnectionTimeout(10000);
+            ds=pool;
+        } else {
+            ds=new DriverManagerDataSource("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000","sa","");
+        }
         jdbc=new JdbcTemplate(ds);var manager=new DataSourceTransactionManager(ds);
         if(url!=null) for(String table:List.of("ef_stock_balance","ef_stock_ledger","ef_scope","ef_policy","ef_document","ef_audit","ef_reorder","ef_field","ef_custom_value","o_goods_inventory","erp_supplier","o_goods_sku","o_goods","erp_purchase_order","erp_purchase_order_item","o_shop","erp_warehouse")) jdbc.execute("DROP TABLE IF EXISTS "+table);
         stock=new StockLedgerService(jdbc,manager);stock.afterPropertiesSet();stock.afterPropertiesSet();

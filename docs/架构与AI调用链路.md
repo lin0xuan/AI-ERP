@@ -55,7 +55,7 @@
 | 百万级分页基准 | 1,000,000 单，200 次随机页 OFFSET 平均 960.7 ms / P95 1697.8 ms；深分页 OFFSET 平均 2000.9 ms vs 游标 7.7 ms（约 259.9 倍），同页 ID 5/5 一致 | `evaluation/pagination-benchmark.ps1`、`evaluation/results/pagination-benchmark-20261218-030454.md` |
 | 演示数据 | 4 家店铺、410 笔订单、39 笔退款；最近 30 天支付 23,882.05 元 / 377 单、成功退款 929.33 元、净销售额 22,952.72 元；最近 7 天 2 条异常、缺货 2 个、积压 5 个 | `evaluation/seed-demo-analysis.ps1`（日期随执行日滚动，结果以脚本输出为准） |
 | 备份与恢复演练 | 本地备份约 9.8 MB、SHA256 通过；恢复临时库逐表行数一致（`o_order=2500 / sys_user=4 / dc_job=35 / dc_fact=7461`）；`monitor.ps1` 单轮健康探针通过 | `ops/backup/*.ps1`、`ops/monitor/monitor.ps1`、`docs/运维手册-备份监控与故障恢复.md` |
-| CI | 4 个 job（后端 / 端到端含健康监控冒烟与真实 MySQL 备份恢复演练 / 前端 / 数仓） | GitHub Actions，待本次提交推送后确认 |
+| CI | 4 个 job（后端 / 端到端含健康监控冒烟与真实 MySQL 备份恢复演练 / 前端 / 数仓），全绿（2026-12-18） | GitHub Actions |
 
 ## 5. 已知边界
 
