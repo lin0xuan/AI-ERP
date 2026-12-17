@@ -57,11 +57,14 @@ public class MemoryTools {
             @Override public String call(String input,ToolContext context) {
                 int stepNo=step.incrementAndGet();
                 String name=getToolDefinition().name();
-                String redacted=MemoryPolicy.redact(input);
+                // 流式工具调用里模型可能把“不传则不过滤”的可选数值参数写成空字符串，Spring AI 转 Integer 会失败；
+                // 按工具定义 schema，把数值/布尔参数的空字符串视为未传，其余参数原样传递。
+                String callInput=normalizeArguments(getToolDefinition(),input);
+                String redacted=MemoryPolicy.redact(callInput);
                 String id=store.startWork(user,session,run,stepNo,name,redacted);
                 report(hook, stepNo, name, "running", redacted, null);
                 try {
-                    String output=delegate.call(input,context);
+                    String output=delegate.call(callInput,context);
                     // readWorkMemory is itself recorded without recursively duplicating the entire work log.
                     String stored=name.startsWith("readWorkMemory")?"已读取工作记录":MemoryPolicy.redact(output);
                     store.finishWork(user,id,stored,"completed");
@@ -75,6 +78,28 @@ public class MemoryTools {
                 }
             }
         }).toArray(ToolCallback[]::new);
+    }
+
+    static String normalizeArguments(ToolDefinition definition,String input) {
+        if(input==null||input.isBlank()||!input.trim().startsWith("{")) return input;
+        try {
+            var schema=JSON.parseObject(definition.inputSchema());
+            var props=schema==null?null:schema.getJSONObject("properties");
+            if(props==null||props.isEmpty()) return input;
+            var args=JSON.parseObject(input);
+            if(args==null) return input;
+            boolean changed=false;
+            for(String key:new java.util.ArrayList<>(args.keySet())) {
+                if(!(args.get(key) instanceof String text)||!text.isBlank()) continue;
+                Object prop=props.get(key);
+                if(!(prop instanceof com.alibaba.fastjson2.JSONObject field)) continue;
+                Object type=field.get("type");
+                boolean typed="integer".equals(type)||"number".equals(type)||"boolean".equals(type)
+                        ||(type instanceof java.util.Collection<?> list&&list.stream().anyMatch(t->"integer".equals(t)||"number".equals(t)||"boolean".equals(t)));
+                if(typed) { args.remove(key); changed=true; }
+            }
+            return changed?args.toJSONString():input;
+        } catch(RuntimeException ignored) { return input; }
     }
 
     private static void report(TraceHook hook,int step,String name,String status,String input,String output) {
