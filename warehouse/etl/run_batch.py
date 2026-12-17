@@ -18,7 +18,9 @@ from datetime import datetime, timedelta, date
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, '_libs'))
+sys.path.insert(0, ROOT)
 import pymysql
+from dq import alert as dq_alert
 
 CONF_PATH = os.path.join(ROOT, 'conf', 'warehouse.json')
 with open(CONF_PATH, encoding='utf-8') as f:
@@ -219,9 +221,16 @@ def run_dq(biz_date):
     c.commit()
     c.close()
     log('DQ 完成：%d 条规则，通过 %d，失败 %d，质量分 %.2f' % (len(rules), passed, failed, score))
-    return dict(date=str(biz_date), total=len(rules), passed=passed, failed=failed,
-                check_rows=total_check, fail_rows=total_fail, score=score,
-                failed_rules=[d[0]['id'] + ' ' + d[0]['name'] for d in details if d[4] == 'FAIL'])
+    result = dict(date=str(biz_date), total=len(rules), passed=passed, failed=failed,
+                  check_rows=total_check, fail_rows=total_fail, score=score,
+                  failed_rules=[d[0]['id'] + ' ' + d[0]['name'] for d in details if d[4] == 'FAIL'])
+    # 质量门禁失败 -> 告警通道（飞书/钉钉/企微 Webhook，见 dq/alert.py；未配置渠道时只写日志）
+    if failed > 0:
+        try:
+            dq_alert.notify_dq_failure(result)
+        except Exception as e:
+            log('DQ 告警推送异常: %s' % e)
+    return result
 
 
 def process_date(d, win_start, win_end, batch_id, do_dq=True):
@@ -434,4 +443,12 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as ex:
+        # 任务重试后仍失败：推一条调度告警后保持非零退出码，交给调度平台判定
+        try:
+            dq_alert.notify_task_failure(' '.join(sys.argv[1:]), ex)
+        except Exception as alert_ex:
+            log('调度告警推送异常: %s' % alert_ex)
+        raise
