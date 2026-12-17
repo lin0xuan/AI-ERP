@@ -22,7 +22,7 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 .\evaluation\import-catalog.ps1 -OrderCount 2500
 ```
 
-脚本会先删掉上一轮 `DJ` / `FS` / `EVAL-` 数据，再写入。已下载的 JSON 会复用，避免每次都请求外网。
+脚本会先删掉上一轮 `DJ` / `FS` / `EVAL-` 数据，再写入。已下载的 JSON 会复用，避免每次都请求外网。非默认 MySQL 可用 `-MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword *** -Database qihang-erp` 指定客户端与连接参数（CI 中即如此调用）。
 
 ## 压测
 
@@ -55,7 +55,7 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 .\evaluation\e2e-closure.ps1
 ```
 
-脚本通过真实 HTTP 接口走完：新建商品与初始库存 → 采购草稿提交/审批/过账/收货（库存 0→10）→ 重复收货被拒 → 出库扣减 → 取消并生成反向流水恢复余额 → 超量出库触发二级审批、过账被拒且事务回滚 → 数据中台同步（含退款后净销售额变化并逐笔 SQL 对账）→ 全局不变量（无负库存、`available = quantity - locked`、库存余额表与库存表一致、流水累计等于当前库存）。每次运行生成 `results/e2e-closure-<时间戳>.json`，共 43 项断言。最近一次结果：`results/e2e-closure-20261217-122048.json`，43 / 43 通过。
+脚本通过真实 HTTP 接口走完：新建商品与初始库存 → 采购草稿提交/审批/过账/收货（库存 0→10）→ 重复收货被拒 → 出库扣减 → 取消并生成反向流水恢复余额 → 超量出库触发二级审批、过账被拒且事务回滚 → 数据中台同步（含退款后净销售额变化并逐笔 SQL 对账）→ 全局不变量（无负库存、`available = quantity - locked`、库存余额表与库存表一致、流水累计等于当前库存）。每次运行生成 `results/e2e-closure-<时间戳>.json`，共 43 项断言。最近一次结果：`results/e2e-closure-20261217-125306.json`，43 / 43 通过。
 
 ## 并发压测 `concurrency-stress.ps1`
 
@@ -68,13 +68,26 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 
 | 场景 | 并发 | 验证目标 | 2026-12-17 结果（未调优） |
 | --- | ---: | --- | --- |
-| S1 同一出库单并发过账 | 100 | 只扣一次库存、只生成一条流水 | 1 成功 / 99 业务拒绝，P99 42.1 ms |
-| S2 同一采购单并发收货 | 100 | 只入库一次 | 1 成功 / 99 业务拒绝，P99 28.7 ms |
-| S3 100 张出库单抢 10 件库存 | 100 | 无超卖、无负库存 | 10 成功 / 90 拒绝，库存归零、流水 10 条合计 -10，P99 16.5 ms |
-| S4 同一 requestKey 并发建草稿 | 100 | 只落一张单、无 HTTP 500 | 100 个 200 响应，库中 1 行，P99 28.0 ms |
-| S5 订单列表分页（2500 单，200 次随机页） | 1 | 读路径基准 | 200 / 200 成功，平均 13.9 ms，P95 17.4 ms，P99 23.0 ms |
+| S1 同一出库单并发过账 | 100 | 只扣一次库存、只生成一条流水 | 1 成功 / 99 业务拒绝(2001) / 0 其他异常，P99 48.6 ms |
+| S2 同一采购单并发收货 | 100 | 只入库一次 | 1 成功 / 99 业务拒绝 / 0 其他异常，P99 40.7 ms |
+| S3 100 张出库单抢 10 件库存 | 100 | 无超卖、无负库存 | 10 成功 / 90 业务拒绝 / 0 其他异常，库存归零、流水 10 条合计 -10，P99 44.7 ms |
+| S4 同一 requestKey 并发建草稿 | 100 | 只落一张单、无 HTTP 500 | 100 个 200 响应，库中 1 行，P99 30.2 ms |
+| S5 订单列表分页（2500 单，200 次随机页） | 1 | 读路径基准 | 200 / 200 成功，平均 14.4 ms，P95 17.2 ms，P99 26.4 ms |
 
-每次运行生成 `results/concurrency-report-<时间戳>.md`（含 19 项断言明细）和同名 `.json` 原始数据。说明：分页基准是 2500 单测评数据，不代表百万级；面单取号依赖外部平台凭证，未做 HTTP 压测（由后端自动化用例覆盖）。最近一次结果：`results/concurrency-report-20261217-122104.md`，19 / 19 通过。
+每次运行生成 `results/concurrency-report-<时间戳>.md`（含 23 项断言明细）和同名 `.json` 原始数据。脚本按实际响应把每次请求分为成功 `200`、业务拒绝 `2001`、其他异常（HTTP 500/超时或其它业务码）三类：S1～S4 断言“其他异常 = 0”，S1～S3 断言“业务拒绝数 = 并发数 − 成功数”，报告的响应分类与结论由实际统计生成。说明：S5 分页基准是 2500 单测评数据，百万级见下一节；面单取号依赖外部平台凭证，未做 HTTP 压测（由后端自动化用例覆盖）。最近一次结果：`results/concurrency-report-20261217-124249.md`，23 / 23 通过。
+
+## 百万级分页基准 `pagination-benchmark.ps1`
+
+用 MySQL 8 递归 CTE 向 `o_order` 写入大量 `BENCH-` 前缀合成订单（默认 100 万条，约 20 秒），然后对 `/api/erp-api/order/list` 随机抽样并统计延迟；默认跑完即删除这些合成订单（`-KeepData` 可保留）。**请只在测试库执行，不要对生产库或需要保留的开发库运行。**
+
+```powershell
+$env:MYSQL_PASSWORD = "your-mysql-password"
+.\evaluation\pagination-benchmark.ps1 -BenchRows 1000000 -Samples 200
+# 测试实例示例
+.\evaluation\pagination-benchmark.ps1 -MysqlPort 23316 -MysqlUser ci -MysqlPassword *** -Database ci_qihang -BaseUrl http://127.0.0.1:8089 -BenchRows 1000000
+```
+
+2026-12-17 在独立测试库（127.0.0.1:23316 / `ci_qihang`，pageSize=10，未调优）的结果：总订单 1,002,500 条，200 次随机页全部成功，平均 1278.2 ms、P50 1265.1 ms、P95 2212.1 ms、P99 2760.4 ms、最大 3612.1 ms；深分页（页号 ≥ 90225，20 次）平均 2151.4 ms、P95 2228.1 ms。结果见 `results/pagination-benchmark-20261217-125231.md`。订单列表是 `LIMIT/OFFSET` 分页，深页慢是这种分页方式的固有成本，本基准如实记录、不做美化。
 
 ## AI 评测 `ai-eval-set.json` + `ai-eval.ps1`
 
@@ -88,6 +101,6 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 .\evaluation\ai-eval.ps1 -Online
 ```
 
-- 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，17 项断言。最近一次：`results/ai-eval-20261217-122104.json`，17 / 17 通过。
-- 在线层会先用一道探测题确认默认模型可用；本机 `.env` 里的模型 key 失效（401）时会直接说明并停止，不产出伪造结果。换入可用 key 后执行 `-Online` 即可。
+- 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，17 项断言。最近一次：`results/ai-eval-20261217-125307.json`，17 / 17 通过。
+- 在线层会先用一道探测题确认默认模型可用；本机 `.env` 里的模型 key 失效（401）时会直接说明并停止，不产出伪造结果。换入可用 key 后执行 `-Online`，结果 JSON 的 `online.metrics` 会给出：工具选择命中率、回答正确率、拒答/边界题通过率、禁调工具泄漏题数、平均/P50/P95/最大耗时。
 - 评测会创建（已存在则复用）一个无角色、无菜单、无 `ef_scope` 的临时账号 `ai_eval_outsider` 用于验证越权拦截，脚本会清空它的角色绑定和 `ef_scope` 授权（走数据库），但不会删除该账号本身。

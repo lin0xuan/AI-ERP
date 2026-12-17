@@ -21,8 +21,8 @@
 | AI 配置管理 | `views/ai/config.vue` | `AiConfigController` | ✅ 完整 | 支持多模型配置 |
 | AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 | 历史恢复、用户隔离、上下文管理；真实模型联调另验 |
 | 分层对话记忆 | ChatWidget 记忆面板 | `memory/` + `MemoryController` | 已实现并通过独立 MySQL 测试 | [配置与限制](AI对话记忆.md)；向量检索需配置 embedding 模型 |
-| AI Tool 系统 | — | 3 个包共 13 个 Tool 类、20 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果） |
-| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线层 17/17 通过 | 43 道题覆盖全部 20 个 @Tool 与拒答/权限边界；在线层需有效模型 key |
+| AI Tool 系统 | — | 3 个包共 13 个 Tool 类、20 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权） |
+| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线层 17/17 通过 | 43 道题覆盖全部 20 个 @Tool 与拒答/权限边界；`-Online` 输出工具命中率、回答正确率、越权拒答率与延迟指标，当前模型 key 401 未执行 |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
 | 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 20 个 Tool | ✅ 完整 | 替代独立分析页 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
@@ -48,21 +48,21 @@
 | `RefundTools` | `serviceImpl/ai/RefundTools.java` | 1 | `getRefundList` 退款列表 | merchant_id + shop_id |
 | `InventoryTools` | `serviceImpl/ai/InventoryTools.java` | 1 | `getInventoryList` 库存列表（可按可用库存上限筛选） | merchant_id + shop_id + warehouse_id |
 | `PurchaseTools` | `serviceImpl/ai/PurchaseTools.java` | 1 | `getPurchaseOrderList` 采购单列表 | merchant_id + shop_id + warehouse_id |
-| `ShopTools` | `serviceImpl/ai/ShopTools.java` | 1 | `getShopList` 店铺列表 | merchant_id |
+| `ShopTools` | `serviceImpl/ai/ShopTools.java` | 1 | `getShopList` 店铺列表 | merchant_id + 店铺主键 id（`applyShop`，单店铺授权只返回该店铺） |
 | `MemberTools` | `serviceImpl/ai/MemberTools.java` | 1 | `getMemberList` 会员列表 | merchant_id + shop_id |
 | `SupplierTools` | `serviceImpl/ai/SupplierTools.java` | 1 | `getSupplierList` 供应商列表 | merchant_id + shop_id |
 | `LogisticsTools` | `serviceImpl/ai/LogisticsTools.java` | 1 | `getWaybillList` 运单列表 | merchant_id + shop_id |
-| `WarehouseTools` | `serviceImpl/ai/WarehouseTools.java` | 1 | `getWarehouseList` 启用仓库列表 | merchant_id + shop_id |
+| `WarehouseTools` | `serviceImpl/ai/WarehouseTools.java` | 1 | `getWarehouseList` 启用仓库列表 | merchant_id + shop_id + 仓库主键 id（`applyWarehouseMaster`，仓库级授权只返回该仓库） |
 | `StockFlowTools` | `serviceImpl/ai/StockFlowTools.java` | 2 | `getStockInList` 入库单、`getStockOutList` 出库单 | merchant_id + shop_id + warehouse_id |
 | `OperationsTools` | `operations/OperationsTools.java` | 4 | `getScopedInventory`、`getReplenishmentSuggestions`、`getStockLedger`、`getOperationDocuments`（含成本、补货建议、库存账本、审批状态） | 每轮按登录用户 `ef_scope` 构造 `Actor`，服务层强制校验 |
 | `DataCenterTools` | `datacenter/DataCenterTools.java` | 1 | `getDataCenterMetrics` 支付金额/成功退款/净销售额/库存/采购指标（与看板同一口径 `payment-cohort-v1`） | `data:center:read` 权限，在请求线程捕获 |
 | `MemoryTools` | `memory/MemoryTools.java` | 2 | `readWorkMemory`、`readWorkMemoryDetail` 当前会话工作记录 | user + session 在服务端捕获，不接受模型参数 |
 
-**数据范围实现**：`ChatService.send()` 在请求线程取 `OperationsController.actor()` → `OperationsService.toolDataScope(actor)` 生成 `ToolDataScope`（admin 为 `ALL`；非 admin 将 `ef_scope` 授权拼成 `merchant_id/shop_id/warehouse_id` 的 OR 谓词；无任何授权为恒假 `1=0`）→ `AiToolsetFactory.forScope(scope)` 每轮 `new` 一组旧业务 Tool 并注入该范围。旧 Tool 不再是 Spring 单例，避免跨请求共享范围；`MessageScheduler` 的定时 AI 分析没有登录用户，显式使用 `ToolDataScope.ALL`。
+**数据范围实现**：`ChatService.send()` 在请求线程取 `OperationsController.actor()` → `OperationsService.toolDataScope(actor)` 生成 `ToolDataScope`（admin 为 `ALL`；非 admin 将 `ef_scope` 授权拼成 `merchant_id/shop_id/warehouse_id` 的 OR 谓词；无任何授权为恒假 `1=0`）→ `AiToolsetFactory.forScope(scope)` 每轮 `new` 一组旧业务 Tool 并注入该范围。业务流水表用 `applyMerchant` / `applyMerchantShop` / `applyWarehouse`；`o_shop`、`erp_warehouse` 两张主表的店铺/仓库标识是主键 `id`，分别用 `applyShop`、`applyWarehouseMaster` 按 id 精确匹配授权，避免单店铺/单仓库授权看到同商户其它店铺/仓库。旧 Tool 不再是 Spring 单例，避免跨请求共享范围；`MessageScheduler` 的定时 AI 分析没有登录用户，显式使用 `ToolDataScope.ALL`。
 
 **Tool 调用方式**：由 `ChatService` 构造 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling；每次调用由 `MemoryTools.observe` 记录到工作记忆并经 `AiTraceService` 写入轨迹。
 
-**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界，`-Online` 可在配置有效模型后跑全量问答并输出工具命中率/拒答率/耗时。
+**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界；`-Online` 在配置有效模型后跑全量问答，并在结果 JSON 的 `online.metrics` 输出工具选择命中率、回答正确率、越权拒答率、禁调工具泄漏题数与平均/P50/P95/最大耗时。回归测试 `OperationsTest` 同时在真实表上验证库存、店铺、仓库三类谓词的行数（含单店铺/单仓库授权）。
 
 ---
 
@@ -187,7 +187,7 @@
 
 | 任务 | 说明 | 工作量 |
 |------|------|--------|
-| Tool 权限改造 | 已完成（2026-12-17）：`ToolDataScope` + `AiToolsetFactory` 每轮按 `ef_scope` 过滤 11 个旧业务 Tool；`OperationsTools`/`DataCenterTools` 原本就在请求线程捕获权限；无授权用户返回空结果 | 已完成 |
+| Tool 权限改造 | 已完成（2026-12-17）：`ToolDataScope` + `AiToolsetFactory` 每轮按 `ef_scope` 过滤 11 个旧业务 Tool；`OperationsTools`/`DataCenterTools` 原本就在请求线程捕获权限；店铺主表 `o_shop` 与仓库主表 `erp_warehouse` 按主键 id 精确匹配授权（复审修复）；无授权用户返回空结果 | 已完成 |
 | 操作确认流设计 | 定义确认协议 + 前端弹窗组件 | 3 天 |
 | 第一个操作型 Tool | 创建采购单或修改发货地址 | 2-3 天 |
 | 预警阈值配置化 | 前端配置页 + 后端持久化 | 3 天 |
