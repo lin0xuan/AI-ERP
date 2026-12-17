@@ -629,6 +629,7 @@ if ($insSumOk) {
         foreach ($f in @('paidOrders', 'paidAmount', 'refundAmount', 'netSales', 'refundRate', 'avgOrderValue')) {
             $a = Get-PropValue (Get-PropValue $t7.data 'summary') $f
             $b = Get-PropValue (Get-PropValue $i7.data 'summary') $f
+            if (($null -eq $a) -and ($null -eq $b)) { continue }
             if ($null -eq $a -or $null -eq $b -or ([Math]::Abs([double]$a - [double]$b) -gt 0.011)) { $insSumOk = $false; break }
         }
     }

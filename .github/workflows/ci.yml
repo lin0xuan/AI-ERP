@@ -140,7 +140,7 @@ jobs:
       - name: 全链路 E2E 闭环（43 项断言）
         run: pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
 
-      - name: AI 评测离线层与权限边界（17 项断言）
+      - name: AI 评测离线层、口径一致性与权限边界（31 项断言）
         run: pwsh -NoProfile -File evaluation/ai-eval.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
 
       - name: 写路径并发压测与读路径基准（23 项断言）
