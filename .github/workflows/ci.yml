@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: 后端构建与测试（含 MySQL 集成测试）
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 23316:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备独立的测试数据库
+        run: |
+          mysql -h 127.0.0.1 -P 23316 -uroot -e "
+            CREATE DATABASE datacenter_test CHARACTER SET utf8mb4;
+            CREATE DATABASE operations_test CHARACTER SET utf8mb4;
+            CREATE DATABASE memory_test CHARACTER SET utf8mb4;"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: 运行后端测试
+        env:
+          # 三个 URL 只在测试专用库上生效，测试代码会校验库名前缀，不会连接业务库
+          OPERATIONS_TEST_JDBC_URL: jdbc:mysql://127.0.0.1:23316/operations_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+          DATA_CENTER_TEST_JDBC_URL: jdbc:mysql://127.0.0.1:23316/datacenter_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+          AI_MEMORY_TEST_JDBC_URL: jdbc:mysql://127.0.0.1:23316/memory_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+        run: mvn -B -ntp test
+
+      - name: 上传测试报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: erp-api/target/surefire-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend:
+    name: 前端单测与构建
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vue3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: vue3/package-lock.json
+
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run build
+
+  warehouse:
+    name: 数仓脚本语法检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 编译检查与质量规则文件校验
+        run: |
+          python -m compileall -q warehouse/etl warehouse/dq warehouse/api warehouse/spark
+          python -c "import json; r=json.load(open('warehouse/dq/rules.json', encoding='utf-8')); print('dq rules:', len(r) if isinstance(r, list) else len(r.get('rules', r)))"
+      - name: 告警通道格式自测（本地 HTTP 服务，不访问外网）
+        run: python warehouse/dq/alert.py --selftest
