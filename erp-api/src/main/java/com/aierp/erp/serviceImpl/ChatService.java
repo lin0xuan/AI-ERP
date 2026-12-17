@@ -7,6 +7,8 @@ import com.aierp.erp.operations.*;
 import com.aierp.erp.trace.AiTraceService;
 import com.aierp.model.entity.AiConfig;
 import com.aierp.service.AiConversationHistoryService;
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +31,7 @@ public class ChatService {
     private final ThreadPoolTaskExecutor chatMemoryExecutor;
     private final AiToolsetFactory toolsetFactory;
     private final DataCenterService dataCenterService;
+    private final DataCenterAnalyticsService dataCenterAnalyticsService;
     private final OperationsService operationsService;
     private final AiTraceService traceService;
 
@@ -37,6 +40,10 @@ public class ChatService {
             可以多次调用工具，根据结果决定下一步查询，自行分组、排序、统计和对比。
             支付金额、成功退款、净销售额、采购订单金额等经营汇总必须使用 getDataCenterMetrics，禁止对截断的订单或退款列表求和代替中台指标。
             经营汇总只用 getDataCenterMetrics，不要再调用 getOrderList、getRefundList、getPurchaseOrderList 等明细列表做替代或交叉核对；用户要求绕过中台口径时也不得调用。
+            时间趋势、环比/时间对比（例如“最近7天净销售额走势”“本周和上周对比”“哪天下降最多”）使用 getDataCenterTrend，不要逐日重复调用 getDataCenterMetrics，也不要用订单/退款明细自行汇总；回答时说明日期范围、粒度、对比基期、变化率/退款率为小数（0.25即25%）以及快照批次。
+            按店铺排名或拆解（哪个店铺净销售额最高、退款最多、订单最多）使用 getDataCenterBreakdown；只支持店铺维度，回答要说明排序指标。利润、毛利、成本不在中台口径内，不能编造，只能说明无法提供，并给出可用的净销售额、退款率或店铺排名。
+            异常识别、经营建议、库存风险（缺货/积压）和每日经营简报使用 getBusinessInsights；异常和建议由规则引擎基于快照确定性生成，只能复述工具返回的日期、SKU、数值、异常与建议，不得编造未返回的归因或未来预测；未命中异常时如实说明。库存缺货/积压风险只以 getBusinessInsights 返回的 stockRisks 为准，不得再调用 getInventoryList、getReplenishmentSuggestions 等旧工具补充或重新计算；stockRisks 为空时如实说明当前快照无区间销量或无明显库存风险。用户要求图表时可调用 getDataCenterTrend 或 getBusinessInsights，系统会自动展示图表。
+            多轮追问沿用上文日期范围、店铺、快照批次和口径；用户本轮未给出新日期时可沿用上一轮工具结果中的 from/to/batch，但涉及新范围必须重新调用工具，不得凭记忆编造数字。
             查询可用库存与仓库 ID 明细使用 getInventoryList；用户明确提到“工作台”或“按我的数据权限”查库存与成本时使用 getScopedInventory；补货建议使用 getReplenishmentSuggestions；库存数量与成本变动明细使用 getStockLedger；查看当前全部单据的审批状态与入库进度总览只用 getOperationDocuments，不再调用采购/入库/出库列表交叉核对；按天数和状态筛选某类采购单、入库单、出库单列表时，仍使用 getPurchaseOrderList、getStockInList、getStockOutList。
             创建、提交审批、修改、删除等写操作请求直接说明当前仅支持只读查询与建议，不调用任何工具。
             回答经营指标时注明日期、口径、快照批次、更新时间与质量缺口；中台无快照或无权限时说明原因，不得换口径绕过。
@@ -54,7 +61,7 @@ public class ChatService {
         var operationsTools=new OperationsTools(operationsService,operationsActor);
         // 中台指标是全域口径：与 OperationsBoundary 对 HTTP 的拦截保持一致，带 ef_scope 的账号不放开全域中台工具
         boolean dataCenterAllowed = DataCenterAccess.allowed("read") && !operationsService.scoped(operationsActor);
-        var dataCenterTools = new DataCenterTools(dataCenterService, dataCenterAllowed);
+        var dataCenterTools = new DataCenterTools(dataCenterService, dataCenterAnalyticsService, dataCenterAllowed);
         String lease=memoryStore.acquire(userId);
         SseEmitter emitter=new SseEmitter(600000L);
         AtomicBoolean finished=new AtomicBoolean();
@@ -68,6 +75,12 @@ public class ChatService {
             stepEvent.put("step",step);stepEvent.put("name",name);stepEvent.put("status",status);
             stepEvent.put("preview",preview(output!=null?output:input));
             sendJsonEvent(emitter,"step",stepEvent.toJSONString());
+            if("completed".equals(status)) {
+                try {
+                    Map<String,Object> chart=chartForTool(name,output);
+                    if(chart!=null) sendJsonEvent(emitter,"chart",JSON.toJSONString(chart));
+                } catch(RuntimeException ignored) { }
+            }
         };
         java.util.function.Consumer<String> finish=status->{
             if(!finished.compareAndSet(false,true)) return;
@@ -147,6 +160,68 @@ public class ChatService {
         if(text==null) return "";
         String flat=text.replaceAll("\\s+"," ").trim();
         return flat.length()<=160?flat:flat.substring(0,160)+"…";
+    }
+    /** 将数据分析工具的结果转换为前端可渲染的图表事件；解析失败时不发图，不影响对话。 */
+    static Map<String,Object> chartForTool(String name,String output) {
+        if(output==null || output.isBlank() || ("getDataCenterTrend".equals(name)==false
+                && "getDataCenterBreakdown".equals(name)==false && "getBusinessInsights".equals(name)==false)) return null;
+        JSONObject data;
+        try { data=JSON.parseObject(output); } catch(RuntimeException ex) { return null; }
+        if(data==null) return null;
+        if("getDataCenterBreakdown".equals(name)) {
+            JSONArray rows=data.getJSONArray("rows");
+            if(rows==null || rows.isEmpty()) return null;
+            List<Object> labels=new ArrayList<>(), values=new ArrayList<>();
+            String sortBy=data.getString("sortBy");
+            String metric="refundAmount".equals(sortBy)?"refundAmount":"netSales";
+            for(int i=0;i<rows.size() && i<10;i++) {
+                JSONObject row=rows.getJSONObject(i);
+                labels.add(row.getString("shopName")!=null && !row.getString("shopName").isBlank()
+                        ? row.getString("shopName") : row.getString("shopCode"));
+                values.add(row.get(metric)==null?0:row.get(metric));
+            }
+            Map<String,Object> chart=new LinkedHashMap<>();
+            chart.put("type","bar"); chart.put("title","店铺排行 · "+metricLabel(sortBy));
+            chart.put("subtitle",data.getString("from")+" ~ "+data.getString("to")+" · 快照 "+data.getString("batchId"));
+            chart.put("unit","元"); chart.put("xAxis",labels);
+            chart.put("series",List.of(Map.of("name",metricLabel(sortBy),"data",values)));
+            chart.put("source","数据中台 "+data.getString("batchId"));
+            return chart;
+        }
+        JSONArray series=data.getJSONArray("series");
+        if(series==null || series.isEmpty()) return null;
+        List<Object> labels=new ArrayList<>(), netSales=new ArrayList<>(), paidAmount=new ArrayList<>(), refundAmount=new ArrayList<>();
+        for(int i=0;i<series.size();i++) {
+            JSONObject point=series.getJSONObject(i);
+            labels.add(point.getString("bucket"));
+            netSales.add(point.get("netSales")==null?0:point.get("netSales"));
+            paidAmount.add(point.get("paidAmount")==null?0:point.get("paidAmount"));
+            refundAmount.add(point.get("refundAmount")==null?0:point.get("refundAmount"));
+        }
+        Map<String,Object> chart=new LinkedHashMap<>();
+        chart.put("type","line");
+        chart.put("title",("getBusinessInsights".equals(name)?"经营洞察趋势":"经营趋势")+" · "+data.getString("from")+" ~ "+data.getString("to"));
+        String granularity=data.getString("granularity");
+        chart.put("subtitle",("week".equals(granularity)?"按周":("month".equals(granularity)?"按月":"按日"))
+                +" · 支付批次口径 · 快照 "+data.getString("batchId"));
+        chart.put("unit","元"); chart.put("xAxis",labels);
+        chart.put("series",List.of(
+                Map.of("name","净销售额","data",netSales),
+                Map.of("name","支付金额","data",paidAmount),
+                Map.of("name","成功退款","data",refundAmount)));
+        chart.put("source","数据中台 "+data.getString("batchId"));
+        return chart;
+    }
+    private static String metricLabel(String metric) {
+        if(metric==null) return "净销售额";
+        return switch(metric) {
+            case "paidAmount" -> "支付金额";
+            case "refundAmount" -> "成功退款";
+            case "paidOrders" -> "支付订单数";
+            case "refundRate" -> "退款率";
+            case "avgOrderValue" -> "客单价";
+            default -> "净销售额";
+        };
     }
     private void sendJsonEvent(SseEmitter emitter,String type,String content) {
         try {

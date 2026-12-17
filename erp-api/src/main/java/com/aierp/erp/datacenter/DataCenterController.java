@@ -12,9 +12,11 @@ import java.util.Map;
 @RequestMapping("/api/erp-api/data-center")
 public class DataCenterController {
     private final DataCenterService service;
+    private final DataCenterAnalyticsService analytics;
     @GetMapping("/catalog") public AjaxResult catalog() {
         DataCenterAccess.require("read");
-        return AjaxResult.success(Map.of("sources",DataSources.ALL,"metrics",DataCenterService.definitions(),
+        return AjaxResult.success(java.util.Map.of("sources",DataSources.ALL,"metrics",DataCenterService.definitions(),
+                "derivedMetrics",DataCenterService.derivedDefinitions(),"dimensions",DataCenterService.dimensions(),
                 "metricVersion",DataCenterService.VERSION,"syncMode","全量对账快照","currency","CNY"));
     }
     @GetMapping("/jobs") public AjaxResult jobs() {DataCenterAccess.require("read");return AjaxResult.success(service.jobs());}
@@ -34,6 +36,21 @@ public class DataCenterController {
     }
     @GetMapping("/lineage") public AjaxResult lineage(@RequestParam String kind,@RequestParam long id,@RequestParam(required=false) String batch) {
         DataCenterAccess.require("read");return AjaxResult.success(service.lineage(kind,id,batch));
+    }
+    @GetMapping("/trend") public AjaxResult trend(@RequestParam LocalDate from,@RequestParam LocalDate to,
+            @RequestParam(required=false) String granularity,@RequestParam(required=false) String shop,
+            @RequestParam(required=false) String batch) {
+        DataCenterAccess.require("read");return AjaxResult.success(analytics.trend(from,to,granularity,shop,batch));
+    }
+    @GetMapping("/breakdown") public AjaxResult breakdown(@RequestParam LocalDate from,@RequestParam LocalDate to,
+            @RequestParam(required=false) String dimension,@RequestParam(required=false) String sortBy,
+            @RequestParam(defaultValue="10") int limit,@RequestParam(required=false) String shop,
+            @RequestParam(required=false) String batch) {
+        DataCenterAccess.require("read");return AjaxResult.success(analytics.breakdown(from,to,dimension,sortBy,limit,shop,batch));
+    }
+    @GetMapping("/insights") public AjaxResult insights(@RequestParam LocalDate from,@RequestParam LocalDate to,
+            @RequestParam(required=false) String shop,@RequestParam(required=false) String batch) {
+        DataCenterAccess.require("read");return AjaxResult.success(analytics.insights(from,to,shop,batch));
     }
     @ExceptionHandler(IllegalArgumentException.class) public AjaxResult invalid(IllegalArgumentException ex) {
         return AjaxResult.error(ex.getMessage());

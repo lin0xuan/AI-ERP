@@ -24,6 +24,9 @@
           <div v-for="(msg, i) in messages" :key="i" :class="['message', msg.role]">
             <div class="message-stack">
               <div class="message-bubble" v-html="renderMarkdown(filterContent(msg.content))"></div>
+              <div v-if="msg.charts?.length" class="chat-charts">
+                <AiChart v-for="(chart, ci) in msg.charts" :key="ci" :spec="chart" />
+              </div>
               <button v-if="msg.traceId" type="button" class="trace-link" @click="openTrace(msg.traceId)">查看执行过程</button>
             </div>
           </div>
@@ -37,6 +40,9 @@
               <ol v-if="liveSteps.length" class="trace-live">
                 <li v-for="step in liveSteps" :key="`${step.step}-${step.status}`">{{ step.step }}. {{ step.name }} · {{ stepLabel(step.status) }}<span v-if="step.preview"> — {{ step.preview }}</span></li>
               </ol>
+              <div v-if="liveCharts.length" class="chat-charts">
+                <AiChart v-for="(chart, ci) in liveCharts" :key="ci" :spec="chart" />
+              </div>
             </div>
           </div>
         </div>
@@ -136,15 +142,18 @@ import { getToken } from '@/utils/auth'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { getChatHistory, getChatSessions, endChatSession, deleteChatSession, getMemories, forgetMemory, getMemoryRevisions, getWorkMemory } from '@/api/ai/chat'
+import type { ChatChartSpec } from '@/api/ai/chat'
 import { getAiTraces, getAiTrace } from '@/api/ai/trace'
 import { buildApiUrl } from '@/utils/request'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AiChart from './AiChart.vue'
 
 interface Msg {
   sessionId: string
   role: 'user' | 'assistant'
   content: string
   traceId?: string
+  charts?: ChatChartSpec[]
 }
 interface TraceStep { step: number; name: string; status: string; preview?: string }
 
@@ -172,6 +181,7 @@ const traceVisible = ref(false)
 const traceList = ref<any[]>([])
 const traceDetail = ref<any>(null)
 const liveSteps = ref<TraceStep[]>([])
+const liveCharts = ref<ChatChartSpec[]>([])
 const currentTraceId = ref('')
 let restoreRequest = 0
 
@@ -265,6 +275,7 @@ async function restoreSession(id: string) {
     const result: any = await getChatHistory(id)
     if (request !== restoreRequest) return
     messages.value = result.data || []
+    liveCharts.value = []
     sessionId.value = id
     selectedSession.value = id
     scrollToBottom()
@@ -284,10 +295,14 @@ async function open() {
       role: 'assistant',
       content: `你好！我是 AI ERP 智能助手，可以帮你：
 
-**📦 商品查询** — 搜索商品名称、SKU编码、价格、规格等信息
+**📦 商品与单据** — 搜索商品、订单、库存、采购与售后数据
+
+**📈 经营分析** — 指标查询、趋势对比、店铺排名、异常识别与经营建议（会附图表）
 
 你可以这样问我：
-- "搜索商品名中含黄金的商品"
+- "最近7天净销售额趋势怎么样？和前7天对比呢？"
+- "最近7天哪个店铺净销售额最高？"
+- "帮我看看最近7天有哪些经营异常和库存风险"
 - "帮我查一下SKU编码SS001-YN"`
     })
   }
@@ -312,6 +327,7 @@ async function send() {
   memoryNotice.value = ''
   streamingText.value = ''
   liveSteps.value = []
+  liveCharts.value = []
   currentTraceId.value = ''
 
   if (!sessionId.value) {
@@ -388,11 +404,23 @@ async function send() {
             scrollToBottom()
           } else if (type === 'session') {
             if (content) sessionId.value = content
+          } else if (type === 'chart') {
+            try {
+              const chart = JSON.parse(content) as ChatChartSpec
+              if (chart && Array.isArray(chart.xAxis) && Array.isArray(chart.series)) {
+                liveCharts.value.push(chart)
+                scrollToBottom()
+              }
+            } catch {
+              // ignore malformed chart payload
+            }
           } else if (type === 'memory') {
             memoryNotice.value = content
           } else if (type === 'error') {
             failed = true
-            messages.value.push({ sessionId: sessionId.value, role: 'assistant', content, traceId: currentTraceId.value || undefined })
+            const errCharts = liveCharts.value.length ? [...liveCharts.value] : undefined
+            messages.value.push({ sessionId: sessionId.value, role: 'assistant', content, traceId: currentTraceId.value || undefined, charts: errCharts })
+            liveCharts.value = []
             streamingText.value = null
           }
         } catch {
@@ -402,14 +430,25 @@ async function send() {
     }
 
     streamingText.value = null
-    if (fullContent) {
-      messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: fullContent, traceId: currentTraceId.value || undefined })
+    const charts = liveCharts.value.length ? [...liveCharts.value] : undefined
+    if (fullContent || charts?.length) {
+      messages.value.push({
+        sessionId: sessionId.value,
+        role: 'assistant',
+        content: fullContent || '已生成图表，请查看下方可视化。',
+        traceId: currentTraceId.value || undefined,
+        charts
+      })
     } else if (currentTraceId.value && !failed) {
       messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: '这次没有生成文字回复，可以查看执行过程。', traceId: currentTraceId.value })
     }
   } catch (e: any) {
     if (e.name === 'AbortError') {
-      if (currentTraceId.value) messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: '已停止等待回复，执行记录仍会保留。', traceId: currentTraceId.value })
+      if (currentTraceId.value) {
+        const charts = liveCharts.value.length ? [...liveCharts.value] : undefined
+        messages.value.push({ sessionId: sessionId.value, role: 'assistant', content: '已停止等待回复，执行记录仍会保留。', traceId: currentTraceId.value, charts })
+      }
+      liveCharts.value = []
       return
     }
     streamingText.value = null
@@ -422,6 +461,7 @@ async function send() {
   } finally {
     loading.value = false
     streamingText.value = null
+    liveCharts.value = []
     abortRef.value = null
     scrollToBottom()
   }
@@ -438,6 +478,7 @@ function newConversation() {
   sessionId.value = ''
   selectedSession.value = ''
   streamingText.value = null
+  liveCharts.value = []
   input.value = ''
   memoryNotice.value = ''
 }
@@ -463,6 +504,7 @@ function scrollToBottom() {
 .memory-notice { padding: 8px 12px; color: #667085; font-size: 12px; }
 .message-stack { max-width: 80%; display: flex; flex-direction: column; gap: 4px; }
 .message-stack .message-bubble { max-width: 100%; }
+.chat-charts { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .trace-link, .trace-row { border: 0; background: transparent; color: #409eff; text-align: left; cursor: pointer; font-size: 12px; padding: 0; }
 .trace-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 0; border-bottom: 1px solid #e4e7ed; color: #263446; }
 .trace-live { margin: 0; padding-left: 18px; color: #667085; font-size: 12px; }

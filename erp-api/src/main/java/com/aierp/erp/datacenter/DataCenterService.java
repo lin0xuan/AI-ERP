@@ -283,6 +283,19 @@ public class DataCenterService {
             Map.of("code","availableStock","name","快照可用库存","unit","件","definition","同步时 ERP 自有库存 available_quantity 合计；排除删除或隔离行；不随支付日期变化。"),
             Map.of("code","purchaseAmount","name","采购订单金额","unit","元/CNY","definition","按采购 order_time 日期统计 order_amount；排除状态99；不代表采购付款或成本。"));
     }
+    public static List<Map<String,String>> derivedDefinitions() {
+        return List.of(
+            Map.of("code","paidOrders","name","支付订单数","unit","单","definition","筛选支付期内 eligible=1 的平台订单笔数；重复业务键整组隔离不计入。"),
+            Map.of("code","refundRate","name","退款率","unit","小数","definition","成功退款 ÷ 支付金额，保留 4 位小数；支付金额为 0 时为空，不按 0 处理。"),
+            Map.of("code","avgOrderValue","name","客单价","unit","元/单","definition","支付金额 ÷ 支付订单数，保留 2 位小数；仅表示支付批次口径的笔单价，不是利润或成本指标。"));
+    }
+    public static List<Map<String,String>> dimensions() {
+        return List.of(
+            Map.of("code","shop","name","统一店铺","definition","按 dc_mapping 映射后的统一店铺编码拆解；映射变更只影响新快照。"),
+            Map.of("code","time:day","name","自然日","definition","Asia/Shanghai 自然日，趋势桶为 YYYY-MM-DD。"),
+            Map.of("code","time:week","name","自然周","definition","周一为桶起点，桶标识为 YYYY-MM-DD，from/to 给出实际覆盖日期。"),
+            Map.of("code","time:month","name","自然月","definition","自然月，桶标识为 YYYY-MM，from/to 给出实际覆盖日期。"));
+    }
     public Map<String,Object> rows(String kind,String batch,int page,int size,boolean issues) {
         if(page<1 || page>100000 || size<1 || size>100) throw new IllegalArgumentException("分页参数无效");
         DataSources.of(kind); batch=publishedBatch(batch);

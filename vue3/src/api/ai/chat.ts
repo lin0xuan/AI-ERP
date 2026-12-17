@@ -10,6 +10,16 @@ export interface ChatMessage {
   createTime?: string
 }
 
+export interface ChatChartSpec {
+  type: 'line' | 'bar'
+  title: string
+  subtitle?: string
+  unit?: string
+  xAxis: string[]
+  series: Array<{ name: string; data: number[] }>
+  source?: string
+}
+
 export function sendChatMessage(sessionId: string, message: string): Promise<Response> {
   const token = getToken()
   return fetch('/api/ai/chat/send', {
