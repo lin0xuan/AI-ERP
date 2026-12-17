@@ -62,7 +62,7 @@
 
 **Tool 调用方式**：由 `ChatService` 构造 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling；每次调用由 `MemoryTools.observe` 记录到工作记忆并经 `AiTraceService` 写入轨迹。
 
-**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界；`-Online` 调用真实模型跑全量问答（2026-12-17 结果：离线 17/17 + 在线 43/43，合计 60/60；工具命中率 100%、回答正确率 100%、拒答/边界 8/8、禁调工具泄漏 0、平均 7241 ms / P50 4366 ms / P95 20357 ms / 最大 53206 ms，见 `evaluation/results/ai-eval-20261217-140154.json`）。在线评测同时推动三项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试；后台记忆整理对 `pending=2` 会话无静默窗口会长时间持锁导致对话 409，已记入技术体检剩余风险。回归测试 `OperationsTest` 同时在真实表上验证库存、店铺、仓库三类谓词的行数（含单店铺/单仓库授权）。
+**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界；`-Online` 调用真实模型跑全量问答（2026-12-17 结果：离线 17/17 + 在线 43/43，合计 60/60；工具命中率 100%、回答正确率 100%、拒答/边界 8/8、禁调工具泄漏 0、平均 7241 ms / P50 4366 ms / P95 20357 ms / 最大 53206 ms，见 `evaluation/results/ai-eval-20261217-140154.json`）。在线评测同时推动四项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试、`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间，避免后台记忆整理抢锁阻塞下一轮对话。回归测试 `OperationsTest` 同时在真实表上验证库存、店铺、仓库三类谓词的行数（含单店铺/单仓库授权）。
 
 ---
 
