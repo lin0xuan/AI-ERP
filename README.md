@@ -14,7 +14,7 @@
 | 写路径并发压测 | **19 / 19 通过**（5 个场景）：同一出库单 100 并发过账仅 1 次成功（P99 42.1 ms）；同一采购单 100 并发收货仅 1 次生效（P99 28.7 ms）；100 张出库单抢 10 件库存成功 10 次（P99 16.5 ms）、无超卖无负库存；同一 requestKey 100 并发只建 1 行（P99 28 ms）；订单分页 200 次 P99 23 ms | `evaluation/concurrency-stress.ps1`，报告见 `evaluation/results/concurrency-report-*.md` |
 | AI 评测集（离线层） | **17 / 17 通过**：43 道题覆盖全部 20 个 `@Tool`、12 个分类、8 道拒答题；权限边界（授权/未授权/数据范围账号）符合预期 | `evaluation/ai-eval.ps1`；配置可用模型后加 `-Online` 跑真实问答 |
 | 数仓 DQ 告警通道 | 自测通过：飞书 / 钉钉加签 / 企微三种请求体 + 失败推送 | `python warehouse/dq/alert.py --selftest` |
-| CI | `.github/workflows/ci.yml` 三个 job：后端（MySQL 8.4 服务容器 + 测试）/ 前端（单测 + 构建）/ 数仓（编译 + 规则文件 + 告警自测） | 本地已逐项等价验证，推送到 GitHub 后首次在线运行 |
+| CI | `.github/workflows/ci.yml` 三个 job：后端（MySQL 8.4 服务容器 + 测试）/ 前端（单测 + 构建）/ 数仓（编译 + 规则文件 + 告警自测） | **已在 GitHub Actions 在线跑通，三个 job 全绿**（2026-12-17，提交 `e91c460`，run 49975260503） |
 
 体检发现并修复的真实缺陷：MySQL `tinyint(1)` 被 Connector/J 映射为 `Boolean` 导致数据中台同步与采购入库在真实 MySQL 上必然失败（`DataCenterService` / `StockLedgerService` 数值解析已兼容）；`docker-compose.yml` 漏挂系统配置菜单迁移。AI 旧业务查询工具全部接入 `ef_scope` 行级数据范围。详见 [技术体检报告](docs/技术体检-20261217.md)、[数据口径边界](docs/数据口径边界-数据中台与数仓.md)。
 
