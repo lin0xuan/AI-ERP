@@ -137,8 +137,16 @@ jobs:
       - name: 导入测评数据（商品/店铺/仓库/2500 订单）
         run: pwsh -NoProfile -File evaluation/import-catalog.ps1 -OrderCount 2500 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
 
-      - name: 全链路 E2E 闭环（43 项断言）
+      - name: 全链路 E2E 闭环（48 项断言，含游标分页与增量迟到退款）
         run: pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+
+      - name: 健康检查与监控脚本冒烟
+        run: pwsh -NoProfile -File ops/monitor/monitor.ps1 -BaseUrl http://127.0.0.1:8088 -Count 1 -MaxHeapPercent 95 -OutputDir logs
+
+      - name: 备份与恢复演练（真实 MySQL）
+        env:
+          MYSQL_PASSWORD: ""
+        run: pwsh -NoProfile -File ops/backup/backup-restore-drill.ps1 -MysqldumpPath mysqldump -MysqlPath mysql -MysqlPort 23316 -MysqlUser root -Database qihang-erp -VerifyTables o_order,sys_user,dc_job,dc_fact
 
       - name: AI 评测离线层、口径一致性、反例自测与权限边界（47 项断言）
         run: pwsh -NoProfile -File evaluation/ai-eval.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw

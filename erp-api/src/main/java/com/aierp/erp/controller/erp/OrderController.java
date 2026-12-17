@@ -1,6 +1,7 @@
 package com.aierp.erp.controller.erp;
 
 import com.aierp.common.AjaxResult;
+import com.aierp.common.CursorPageResult;
 import com.aierp.common.PageQuery;
 import com.aierp.common.ResultVo;
 import com.aierp.common.TableDataInfo;
@@ -24,6 +25,20 @@ public class OrderController extends BaseController {
     @GetMapping("/list")
     public TableDataInfo list(OrderSearchRequest query, PageQuery pageQuery) {
         return getDataTable(orderService.queryPageList(query, pageQuery));
+    }
+
+    /** 订单列表深分页入口：按 (create_time, id) 游标翻页；/list 保留为 OFFSET 基准对照。 */
+    @GetMapping("/cursor")
+    public CursorPageResult<com.aierp.model.entity.OOrder> cursor(OrderSearchRequest query,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(defaultValue = "true") boolean includeTotal) {
+        return orderService.queryCursorPage(query, cursor, pageSize, includeTotal);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public AjaxResult invalidCursor(IllegalArgumentException ex) {
+        return AjaxResult.error(ex.getMessage());
     }
 
     @GetMapping("/{id}")

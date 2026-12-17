@@ -34,10 +34,11 @@ public class ChatService {
     private final DataCenterAnalyticsService dataCenterAnalyticsService;
     private final OperationsService operationsService;
     private final AiTraceService traceService;
+    private final ToolResultCache toolCache;
 
     private static final String SYSTEM_PROMPT = """
             你是AI ERP智能助手，帮助处理电商、订单、商品、库存、采购、仓库、售后问题，用专业简洁中文回答。
-            可以多次调用工具，根据结果决定下一步查询，自行分组、排序、统计和对比。
+            可以多次调用工具，根据结果决定下一步查询，自行分组、排序、统计和对比。同一轮内相同工具与相同参数不要重复调用；一次工具结果已包含所需字段时直接回答，不要为了确认而重复查询，尽量减少工具轮次。
             支付金额、成功退款、净销售额、采购订单金额等经营汇总必须使用 getDataCenterMetrics，禁止对截断的订单或退款列表求和代替中台指标。
             经营汇总只用 getDataCenterMetrics，不要再调用 getOrderList、getRefundList、getPurchaseOrderList 等明细列表做替代或交叉核对；用户要求绕过中台口径时也不得调用。
             时间趋势、环比/时间对比（例如“最近7天净销售额走势”“本周和上周对比”“哪天下降最多”）使用 getDataCenterTrend，不要逐日重复调用 getDataCenterMetrics，也不要用订单/退款明细自行汇总；回答时说明日期范围、粒度、对比基期、变化率/退款率为小数（0.25即25%）以及快照批次。
@@ -57,7 +58,8 @@ public class ChatService {
         var operationsActor=OperationsController.actor();
         // 读侧数据范围在请求线程捕获（工具回调运行在流式线程，不能依赖 SecurityContext）；
         // 旧业务查询工具统一按 ef_scope 过滤：admin 不过滤，未授权用户看到空结果。
-        var tools=toolsetFactory.forScope(operationsService.toolDataScope(operationsActor));
+        ToolDataScope scope=operationsService.toolDataScope(operationsActor);
+        var tools=toolsetFactory.forScope(scope);
         var operationsTools=new OperationsTools(operationsService,operationsActor);
         // 中台指标是全域口径：与 OperationsBoundary 对 HTTP 的拦截保持一致，带 ef_scope 的账号不放开全域中台工具
         boolean dataCenterAllowed = DataCenterAccess.allowed("read") && !operationsService.scoped(operationsActor);
@@ -69,7 +71,9 @@ public class ChatService {
         String run=traceId;
         AtomicReference<String> workId=new AtomicReference<>();
         AtomicReference<String> modelEvent=new AtomicReference<>();
+        TurnStats stats=new TurnStats();
         MemoryTools.TraceHook traceHook=(step,name,status,input,output)->{
+            stats.onTool(step,status);
             traceService.noteTool(traceId,step,name,status,input,output);
             JSONObject stepEvent=new JSONObject();
             stepEvent.put("step",step);stepEvent.put("name",name);stepEvent.put("status",status);
@@ -114,7 +118,9 @@ public class ChatService {
                     messages.add(new SystemMessage(SYSTEM_PROMPT+"\n当前日期（Asia/Shanghai）："+today+"\n本轮记忆写入状态："+memoryStatus));
                     messages.addAll(memory.context(userId,sessionId,history));
                     if(finished.get()) return;
-                    var callbacks=MemoryTools.observe(memoryStore,userId,sessionId,run,traceHook,
+                    var cacheTurn=toolCache.begin(scope.signature());
+                    stats.attachCache(cacheTurn);
+                    var callbacks=MemoryTools.observe(memoryStore,userId,sessionId,run,traceHook,cacheTurn,
                             tools.goodsTools(),tools.orderTools(),tools.refundTools(),tools.inventoryTools(),tools.shopTools(),
                             tools.purchaseTools(),tools.memberTools(),tools.supplierTools(),tools.logisticsTools(),
                             tools.warehouseTools(),tools.stockFlowTools(),dataCenterTools,operationsTools,new MemoryTools(memoryStore,userId,sessionId));
@@ -122,21 +128,24 @@ public class ChatService {
                     modelEvent.set(traceService.event(traceId,0,"MODEL",config.getModelName(),""));
                     var disposable=orchestrationService.buildChatClient(config).prompt().messages(messages).toolCallbacks(callbacks)
                             .stream().content().timeout(java.time.Duration.ofMinutes(8)).subscribe(chunk->{
-                                if(!finished.get()) {response.append(chunk);sendJsonEvent(emitter,"message",chunk);}
+                                if(!finished.get()) {stats.onToken(chunk);response.append(chunk);sendJsonEvent(emitter,"message",chunk);}
                             },error->{
                                 log.warn("AI stream failed ({})",error.getClass().getSimpleName());
                                 traceService.finishEvent(modelEvent.get(),"", "FAILED");
-                                endTrace(traceId,response.toString(),"FAILED",error.getClass().getSimpleName());sendJsonEvent(emitter,"error","AI服务暂时不可用，历史与工作记录已保留");
+                                endTrace(traceId,response.toString(),"FAILED",error.getClass().getSimpleName(),stats);sendJsonEvent(emitter,"error","AI服务暂时不可用，历史与工作记录已保留");
                                 finish.accept("failed");safeComplete(emitter);
                             },()->{
                                 if(finished.get()) return;
                                 try {
                                     if(!response.isEmpty()) historyService.saveMessage(sessionId,userId,"assistant",response.toString());
                                     traceService.finishEvent(modelEvent.get(),"流式输出结束","COMPLETED");
-                                    endTrace(traceId,response.toString(),"COMPLETED",null);finish.accept("completed");sendJsonEvent(emitter,"done","");
+                                    endTrace(traceId,response.toString(),"COMPLETED",null,stats);
+                                    finish.accept("completed");
+                                    sendJsonEvent(emitter,"timing",stats.json().toJSONString());
+                                    sendJsonEvent(emitter,"done","");
                                 } catch(Exception error) {
                                     traceService.finishEvent(modelEvent.get(),"", "FAILED");
-                                    endTrace(traceId,response.toString(),"FAILED",error.getClass().getSimpleName());
+                                    endTrace(traceId,response.toString(),"FAILED",error.getClass().getSimpleName(),stats);
                                     finish.accept("failed");sendJsonEvent(emitter,"error","回答保存失败，请查看历史后重试");
                                 }
                                 finally {safeComplete(emitter);}
@@ -146,15 +155,53 @@ public class ChatService {
                     log.warn("AI conversation failed ({})",error.getClass().getSimpleName());
                     traceService.finishEvent(modelEvent.get(),"", "FAILED");
                     sendJsonEvent(emitter,"error",error instanceof IllegalStateException ? error.getMessage() : "对话处理失败，原始消息已保留");
-                    endTrace(traceId,"","FAILED",error.getClass().getSimpleName());finish.accept("failed");safeComplete(emitter);
+                    endTrace(traceId,"","FAILED",error.getClass().getSimpleName(),stats);finish.accept("failed");safeComplete(emitter);
                 }
             });
-        } catch(Exception error) {endTrace(traceId,"","FAILED",error.getClass().getSimpleName());finish.accept("failed");safeComplete(emitter);throw error;}
+        } catch(Exception error) {endTrace(traceId,"","FAILED",error.getClass().getSimpleName(),stats);finish.accept("failed");safeComplete(emitter);throw error;}
         return emitter;
     }
-    private void endTrace(String traceId,String output,String status,String error) {
-        try { traceService.finish(traceId,output,status,error); }
+    private void endTrace(String traceId,String output,String status,String error,TurnStats stats) {
+        try { traceService.finish(traceId,output,status,error,stats==null?null:stats.latency()); }
         catch(RuntimeException ex) { log.warn("trace finish failed ({})",ex.getClass().getSimpleName()); }
+    }
+    /** 单轮耗时拆分：首 token 前的模型等待、工具执行耗时与纯模型耗时互补，总耗时以端到端流结束为准。 */
+    static final class TurnStats {
+        final long started=System.currentTimeMillis();
+        final AtomicLong firstTokenMs=new AtomicLong(-1);
+        final AtomicLong toolMs=new AtomicLong();
+        final AtomicInteger toolCalls=new AtomicInteger();
+        final java.util.concurrent.ConcurrentHashMap<Integer,Long> toolStarts=new java.util.concurrent.ConcurrentHashMap<>();
+        volatile ToolResultCache.Turn cache;
+        void attachCache(ToolResultCache.Turn turn){cache=turn;}
+        void onTool(int step,String status) {
+            long now=System.currentTimeMillis();
+            if("running".equals(status)) toolStarts.put(step,now);
+            else {
+                Long begin=toolStarts.remove(step);
+                if(begin!=null) toolMs.addAndGet(Math.max(0,now-begin));
+                if("completed".equals(status)) toolCalls.incrementAndGet();
+            }
+        }
+        void onToken(String chunk) {
+            if(chunk!=null && !chunk.isEmpty()) firstTokenMs.compareAndSet(-1,Math.max(0,System.currentTimeMillis()-started));
+        }
+        long totalMs(){return Math.max(0,System.currentTimeMillis()-started);}
+        int cacheHits(){return cache==null?0:cache.hits();}
+        AiTraceService.Latency latency() {
+            long total=totalMs(), tool=Math.min(total,Math.max(0,toolMs.get()));
+            long first=firstTokenMs.get();
+            if(first<0) first=total;
+            return new AiTraceService.Latency(total,first,tool,Math.max(0,total-tool),toolCalls.get(),cacheHits());
+        }
+        JSONObject json() {
+            AiTraceService.Latency l=latency();
+            JSONObject out=new JSONObject();
+            out.put("firstTokenMs",l.firstTokenMs()); out.put("totalMs",l.totalMs());
+            out.put("toolMs",l.toolMs()); out.put("modelMs",l.modelMs());
+            out.put("toolCalls",l.toolCalls()); out.put("cacheHits",l.cacheHits());
+            return out;
+        }
     }
     private static String preview(String text) {
         if(text==null) return "";

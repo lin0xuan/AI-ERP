@@ -66,3 +66,7 @@ warehouse/rt/kafka-data/
 warehouse/rt/lib/
 warehouse/rt/jars/
 warehouse/**/__pycache__/
+
+# 本地备份与监控运行日志
+backups/
+logs/

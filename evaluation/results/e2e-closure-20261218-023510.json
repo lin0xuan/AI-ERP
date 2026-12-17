@@ -1,0 +1,346 @@
+{
+  "at": "2026-12-18T02:35:10",
+  "run": "1218023595",
+  "baseUrl": "http://127.0.0.1:8088",
+  "total": 48,
+  "passed": 48,
+  "failed": 0,
+  "checks": [
+    {
+      "step": "0-准备",
+      "check": "管理员登录",
+      "pass": true,
+      "expected": "token",
+      "actual": "ok"
+    },
+    {
+      "step": "0-准备",
+      "check": "一级审批人 e2e_approver 可用",
+      "pass": true,
+      "expected": "token",
+      "actual": "ok"
+    },
+    {
+      "step": "0-准备",
+      "check": "二级审批人 e2e_finance 可用",
+      "pass": true,
+      "expected": "token",
+      "actual": "ok"
+    },
+    {
+      "step": "1-商品创建",
+      "check": "通过接口创建商品及SKU",
+      "pass": true,
+      "expected": "code=200",
+      "actual": "code=200 msg=操作成功"
+    },
+    {
+      "step": "1-商品创建",
+      "check": "商品/SKU 已落库",
+      "pass": true,
+      "expected": "goods>0,sku>0",
+      "actual": "goodsId=250 skuId=277"
+    },
+    {
+      "step": "1-商品创建",
+      "check": "准备供应商与库存行",
+      "pass": true,
+      "expected": "supplier>0,inventory>0",
+      "actual": "supplierId=15 inventoryId=235"
+    },
+    {
+      "step": "1-商品创建",
+      "check": "授予审批人数据范围权限(0/0/10)",
+      "pass": true,
+      "expected": "code=200",
+      "actual": "g1=200 g2=200"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "创建采购草稿",
+      "pass": true,
+      "expected": "code=200",
+      "actual": "code=200 msg=操作成功"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "提交审批 submit",
+      "pass": true,
+      "expected": "PENDING",
+      "actual": "PENDING"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "审批人 approve（双人分离）",
+      "pass": true,
+      "expected": "APPROVED",
+      "actual": "APPROVED msg=操作成功"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "记账 post 生成采购单",
+      "pass": true,
+      "expected": "POSTED",
+      "actual": "POSTED msg=操作成功"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "采购单已生成且金额正确（125 元货款 + 5 元运费）",
+      "pass": true,
+      "expected": "1",
+      "actual": "1"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "记账阶段不提前加库存",
+      "pass": true,
+      "expected": "0|0|0",
+      "actual": "0|0|0"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "收货入库 receive 10 件",
+      "pass": true,
+      "expected": "code=200",
+      "actual": "code=200 msg=操作成功"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "库存 +10 且 available=quantity-locked",
+      "pass": true,
+      "expected": "10|0|10",
+      "actual": "10|0|10"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "库存流水唯一且入账成本 130.00（12.5×10+5）",
+      "pass": true,
+      "expected": "1|10|130.000000",
+      "actual": "1|10|130.000000"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "库存余额 130.00",
+      "pass": true,
+      "expected": "130.00",
+      "actual": "130.00"
+    },
+    {
+      "step": "2-采购闭环",
+      "check": "采购单状态=已完成(3)",
+      "pass": true,
+      "expected": "3",
+      "actual": "3"
+    },
+    {
+      "step": "3-重复入库幂等",
+      "check": "旧版本号重复收货被拒",
+      "pass": true,
+      "expected": "拒绝",
+      "actual": "code=2001 msg=单据已变化，请刷新后重试"
+    },
+    {
+      "step": "3-重复入库幂等",
+      "check": "超剩余量再次收货被拒",
+      "pass": true,
+      "expected": "拒绝",
+      "actual": "code=2001 msg=收货数量超过剩余采购量"
+    },
+    {
+      "step": "3-重复入库幂等",
+      "check": "重复入库后库存仍为 10（未重复加）",
+      "pass": true,
+      "expected": "10|0|10",
+      "actual": "10|0|10"
+    },
+    {
+      "step": "3-重复入库幂等",
+      "check": "入库流水仍为 1 条",
+      "pass": true,
+      "expected": "1",
+      "actual": "1"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "创建出库草稿（4 件）",
+      "pass": true,
+      "expected": "code=200",
+      "actual": "code=200 msg=操作成功"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "出库 post 成功",
+      "pass": true,
+      "expected": "POSTED",
+      "actual": "POSTED msg=操作成功"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "出库后库存 10→6",
+      "pass": true,
+      "expected": "6|0|6",
+      "actual": "6|0|6"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "移动平均出库成本 52.00（13.00×4），余额 78.00",
+      "pass": true,
+      "expected": "78.00",
+      "actual": "78.00"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "取消已记账出库单",
+      "pass": true,
+      "expected": "CANCELLED",
+      "actual": "CANCELLED msg=操作成功"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "取消后库存恢复 6→10",
+      "pass": true,
+      "expected": "10|0|10",
+      "actual": "10|0|10"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "取消后库存成本恢复 78.00→130.00",
+      "pass": true,
+      "expected": "130.00",
+      "actual": "130.00"
+    },
+    {
+      "step": "4-出库与取消释放",
+      "check": "撤销以反向流水留痕（不是物理删除）",
+      "pass": true,
+      "expected": ">=1",
+      "actual": "1"
+    },
+    {
+      "step": "5-超量出库保护",
+      "check": "大额出库单完成审批（触发二级财务审批）",
+      "pass": true,
+      "expected": "APPROVED",
+      "actual": "APPROVED msg=操作成功"
+    },
+    {
+      "step": "5-超量出库保护",
+      "check": "库存不足 999 件时 post 被拒",
+      "pass": true,
+      "expected": "拒绝",
+      "actual": "code=2001 msg=可用库存不足、解锁超量或数量超限"
+    },
+    {
+      "step": "5-超量出库保护",
+      "check": "被拒后库存保持 10|0|10 且无负数",
+      "pass": true,
+      "expected": "10|0|10",
+      "actual": "10|0|10"
+    },
+    {
+      "step": "5-超量出库保护",
+      "check": "被拒后未产生新流水（事务回滚）",
+      "pass": true,
+      "expected": "4",
+      "actual": "4"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "基线快照读取（同步 + 指标）",
+      "pass": true,
+      "expected": "code=200",
+      "actual": "sync=200 metrics=200 basePaid=0"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "同步后支付金额 +300.00",
+      "pass": true,
+      "expected": "300",
+      "actual": "300"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "同步后成功退款 +40.00",
+      "pass": true,
+      "expected": "40",
+      "actual": "40"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "净销售额 +260.00（300-40）",
+      "pass": true,
+      "expected": "260",
+      "actual": "260"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "ERP 业务表 SUM 与数据中台快照一致（全量口径复核）",
+      "pass": true,
+      "expected": "等于快照 260",
+      "actual": "paid=300 refund=40 net=260"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "退款追加走增量同步且只重算受影响支付日",
+      "pass": true,
+      "expected": "mode=INCREMENTAL 分区含 2026-12-18",
+      "actual": "mode=INCREMENTAL changed=239 reused=889 partitions=[\"order:2026-12-18\",\"refund:2026-12-18\",\"item:2026-12-18\",\"inventory:all\"]"
+    },
+    {
+      "step": "6-数据中台与退款",
+      "check": "追加退款 10.00 后净销售额 -10.00（250.00）",
+      "pass": true,
+      "expected": "-10 / 累计+250",
+      "actual": "-10 / 累计+250"
+    },
+    {
+      "step": "7-全局不变量",
+      "check": "全表无负库存且 available=quantity-locked",
+      "pass": true,
+      "expected": "0",
+      "actual": "0"
+    },
+    {
+      "step": "7-全局不变量",
+      "check": "库存余额表与库存表数量一致",
+      "pass": true,
+      "expected": "0",
+      "actual": "0"
+    },
+    {
+      "step": "7-全局不变量",
+      "check": "流水累计数量=当前库存（已纳管库存）",
+      "pass": true,
+      "expected": "0",
+      "actual": "0"
+    },
+    {
+      "step": "8-订单游标分页",
+      "check": "游标首页返回成功且总数与 OFFSET 列表一致",
+      "pass": true,
+      "expected": "code=200 total=2500",
+      "actual": "code=200 total=2500 msg=查询成功"
+    },
+    {
+      "step": "8-订单游标分页",
+      "check": "游标逐页遍历无重复且覆盖全部订单",
+      "pass": true,
+      "expected": "code=200 dup=0 count=2500",
+      "actual": "ok=True dup=0 count=2500 pages=125 hasMore=False"
+    },
+    {
+      "step": "8-订单游标分页",
+      "check": "后续页 includeTotal=false 不再返回 total",
+      "pass": true,
+      "expected": "total=null",
+      "actual": "laterTotalNull=True"
+    },
+    {
+      "step": "8-订单游标分页",
+      "check": "非法游标被拒绝并提示从第一页重新查询",
+      "pass": true,
+      "expected": "code!=200 且提示游标无效",
+      "actual": "code=2001 msg=游标格式无效，请从第一页重新查询"
+    }
+  ]
+}

@@ -38,27 +38,29 @@
 | 问题 | 采用方案 | 原因与边界 |
 | --- | --- | --- |
 | 让模型直接写 SQL 还是选工具 | 模型只选择 23 个类型化只读工具 | 口径集中在服务层，权限与限流可逐工具控制；模型不能绕过 `ef_scope` 或修改数据 |
-| 指标从哪里来 | 数据中台 `payment-cohort-v1` 快照 | 看板、AI 指标、经营分析共用同一指标服务；固定批次可复核；当前为全量快照，不是增量数仓 |
+| 指标从哪里来 | 数据中台 `payment-cohort-v1` 快照 | 看板、AI 指标、经营分析共用同一指标服务；固定批次可复核；默认按支付日分区增量同步，支持 `mode=full` 全量对账 |
 | 如何避免“数字张冠李戴” | 工具返回 + 指标名-数值绑定校验 + 反例回归 | 评测不再用全文数字匹配，表格区分“本期/上期”列，规则建议逐主题与 SKU 校验 |
 | 如何防越权 | HTTP 边界 + SQL 行级范围 + 按请求构造工具实例 | 店铺与仓库主表按 `id` 匹配授权；单店铺/单仓库授权不会看到同商户其他数据 |
 | 如何防超卖与重复写 | 单事务 `SELECT ... FOR UPDATE` + 库存台账业务键 `id` 幂等 + 余额校验 | 库存与台账在同一事务提交；同一业务键重放返回原结果；压测严格区分成功、业务拒绝与其他异常 |
 | 测试数据库用什么 | JUnit + H2 快速回归 + 3 组独立 MySQL 8.4 集成测试 | 真实 MySQL 才能暴露 `tinyint(1)` 被 Connector/J 映射为 `Boolean` 这类差异；CI 用 MySQL 服务容器复跑 |
 
-## 4. 2026-12-17 量化证据索引
+## 4. 2026-12-18 量化证据索引
 
 | 项目 | 结果 | 证据 |
 | --- | --- | --- |
-| 后端自动化测试 | 122 / 122，18 个测试类 | `.github/workflows/ci.yml` 后端 job；`mvn -B test` |
-| 全链路业务闭环 E2E | 43 / 43 | `evaluation/e2e-closure.ps1`、`evaluation/results/e2e-closure-*.json` |
-| 写路径并发压测 | 23 / 23（5 个场景，0 异常） | `evaluation/concurrency-stress.ps1`、`evaluation/results/concurrency-report-*.md` |
-| AI 评测 | 离线 47 / 47 + 在线 53 / 53 = 100 / 100；确定性 9 / 9；图表 14 / 14（21 图）；禁调泄漏 0；0 次重试/409 等待 | `evaluation/ai-eval.ps1`、`evaluation/results/ai-eval-20261217-235610.json` |
-| 百万级分页基准 | 1,002,500 单，200 次随机页，P50 1265 ms / P95 2212 ms | `evaluation/pagination-benchmark.ps1`、`evaluation/results/pagination-benchmark-*.md` |
-| 演示数据 | 4 家店铺、33 天、414 笔订单、42 笔退款；30 天支付 23,412.22 元 / 377 单、净销售额 22,087.01 元 | `evaluation/seed-demo-analysis.ps1`（日期随执行日滚动，结果以脚本输出为准） |
-| CI | 4 个 job 全绿（后端 / 端到端 / 前端 / 数仓） | GitHub Actions |
+| 后端自动化测试 | 136 / 136，21 个测试类 | `.github/workflows/ci.yml` 后端 job；`mvn -B test` |
+| 全链路业务闭环 E2E | 48 / 48（含迟到退款增量重算与游标分页 2500 单遍历） | `evaluation/e2e-closure.ps1`、`evaluation/results/e2e-closure-20261218-023510.json` |
+| 写路径并发压测 | 23 / 23（5 个场景，0 异常，2026-12-17 实测） | `evaluation/concurrency-stress.ps1`、`evaluation/results/concurrency-report-*.md` |
+| AI 评测 | 离线 47 / 47 + 在线 53 / 53 = 100 / 100；确定性 9 / 9；图表 14 / 14（16 图）；禁调泄漏 0；平均 5531 ms / P95 17461 ms；首 token 平均 3412 ms / P95 12275 ms；工具累计平均 10 ms；工具调用 97 次（轮均 1.8）；缓存命中 1 次 | `evaluation/ai-eval.ps1`、`evaluation/results/ai-eval-20261218-024642.json` |
+| 百万级分页基准 | 1,000,000 单，200 次随机页 OFFSET 平均 960.7 ms / P95 1697.8 ms；深分页 OFFSET 平均 2000.9 ms vs 游标 7.7 ms（约 259.9 倍），同页 ID 5/5 一致 | `evaluation/pagination-benchmark.ps1`、`evaluation/results/pagination-benchmark-20261218-030454.md` |
+| 演示数据 | 4 家店铺、410 笔订单、39 笔退款；最近 30 天支付 23,882.05 元 / 377 单、成功退款 929.33 元、净销售额 22,952.72 元；最近 7 天 2 条异常、缺货 2 个、积压 5 个 | `evaluation/seed-demo-analysis.ps1`（日期随执行日滚动，结果以脚本输出为准） |
+| 备份与恢复演练 | 本地备份约 9.8 MB、SHA256 通过；恢复临时库逐表行数一致（`o_order=2500 / sys_user=4 / dc_job=35 / dc_fact=7461`）；`monitor.ps1` 单轮健康探针通过 | `ops/backup/*.ps1`、`ops/monitor/monitor.ps1`、`docs/运维手册-备份监控与故障恢复.md` |
+| CI | 4 个 job（后端 / 端到端含健康监控冒烟与真实 MySQL 备份恢复演练 / 前端 / 数仓） | GitHub Actions，待本次提交推送后确认 |
 
 ## 5. 已知边界
 
-- 数据中台首版为全量快照重建，适合当前中小数据量与口径演示；数据量增长后可演进为分区增量同步，但需要额外处理迟到退款与批次重算。
+- 数据中台默认增量水位只识别 `id` 或更新列变化，源记录硬删除、无分区基线、映射变化或未写更新列的旧行修改需通过 `mode=full` 对账；不是实时 CDC。
 - 自动化评测通过率衡量脚本规则下的工具选择、数值绑定与格式合规，不等同于开放域语义 100% 正确；在线评测依赖外部模型服务，延迟会随上游波动。
 - 演示数据脚本使用 `DEMO-` 前缀合成订单，位于独立演示店铺；不表示真实平台经营数据。
-- 百万级深分页仍是 OFFSET 实现，报告如实记录其成本；生产优化方向为游标分页（`(create_time, id)` 复合索引 + 上一页游标）或覆盖索引，而不是继续调大 OFFSET。
+- `/order/list` 保留 OFFSET 作为基准对照（含总数统计与深页扫描）；订单列表页面改用 `/order/cursor` 的 `(create_time, id)` 键集游标分页，首页按需返回总数，后续页不重复 COUNT。游标接口按 `(create_time, id)` 确定性排序，旧 OFFSET 列表按 `order_time` 排序且没有二级排序键；分页基准合成数据令 `order_time = create_time` 且秒级唯一，因此两接口返回同一页顺序。
+- AI 延迟观测通过每轮 `timing` SSE 事件与 `ai_trace_run` 延迟列拆分首 token / 工具 / 模型耗时，并对同轮相同工具+参数结果做缓存；缓存不跨轮保证实时性，非中台工具共享短 TTL 缓存。

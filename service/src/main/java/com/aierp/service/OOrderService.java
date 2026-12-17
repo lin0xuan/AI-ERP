@@ -10,6 +10,7 @@ import com.aierp.request.OrderSearchRequest;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.aierp.common.PageQuery;
 import com.aierp.common.PageResult;
+import com.aierp.common.CursorPageResult;
 import com.aierp.common.ResultVo;
 
 
@@ -27,6 +28,8 @@ public interface OOrderService extends IService<OOrder> {
     ResultVo<Long> shopOrderMessage(Long shopOrderId);
     List<OOrder> getList(OOrder order);
     PageResult<OOrder> queryPageList(OrderSearchRequest bo, PageQuery pageQuery);
+    /** 深分页推荐入口：基于 (create_time, id) 复合索引的键集游标；queryPageList 保留为 OFFSET 基准对照。 */
+    CursorPageResult<OOrder> queryCursorPage(OrderSearchRequest bo, String cursor, int pageSize, boolean includeTotal);
     PageResult<OOrder> queryWaitDistOrderPageList(OrderSearchRequest bo, PageQuery pageQuery);
 
     /**

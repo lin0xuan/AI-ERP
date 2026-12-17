@@ -47,6 +47,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# 原生 mysql 客户端输出 UTF-8；显式统一控制台/管道编码，避免非 UTF-8 代码页（如 GBK）下中文 JSON 转义引号被破坏导致校验误判。
+try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
+$OutputEncoding = [System.Text.Encoding]::UTF8
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $EvalFile) { $EvalFile = Join-Path $PSScriptRoot "ai-eval-set.json" }
 if (-not $ResultsDir) { $ResultsDir = Join-Path $PSScriptRoot "results" }
@@ -55,6 +58,7 @@ if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -
 
 $script:results = [System.Collections.Generic.List[object]]::new()
 $script:onlineRows = [System.Collections.Generic.List[object]]::new()
+$script:onlineTimings = [System.Collections.Generic.List[object]]::new()
 
 function Check {
     param([string]$Step, [string]$Name, [bool]$Pass, [string]$Expected = "", [string]$Actual = "")
@@ -123,12 +127,13 @@ function Invoke-ChatSse {
     $text = [System.Text.StringBuilder]::new()
     $raw = ""
     $traceId = ""
+    $timing = $null
     $busyWaits = 0
     $netRetries = 0
     $deadline = (Get-Date).AddSeconds($BusyWaitSeconds)
     $sw = [System.Diagnostics.Stopwatch]::new()
     while ($true) {
-        [void]$text.Clear(); $raw = ""; $traceId = ""; $errors.Clear(); $steps.Clear(); $charts.Clear()
+        [void]$text.Clear(); $raw = ""; $traceId = ""; $timing = $null; $errors.Clear(); $steps.Clear(); $charts.Clear()
         $sw.Restart()
         $busy = $false; $netFail = $false
         try {
@@ -161,6 +166,17 @@ function Invoke-ChatSse {
                         } catch { }
                     }
                     "trace" { $traceId = [string]$ev.content }
+                    "timing" {
+                        # 后端在 done 之前发送：首 token、总耗时、工具累计、模型耗时、工具调用数与缓存命中数
+                        try {
+                            $td = [string]$ev.content | ConvertFrom-Json
+                            $timing = [pscustomobject]@{
+                                firstTokenMs = [double]$td.firstTokenMs; totalMs = [double]$td.totalMs
+                                toolMs = [double]$td.toolMs; modelMs = [double]$td.modelMs
+                                toolCalls = [int]$td.toolCalls; cacheHits = [int]$td.cacheHits
+                            }
+                        } catch { }
+                    }
                     "chart" {
                         try {
                             $cd = [string]$ev.content | ConvertFrom-Json
@@ -194,7 +210,7 @@ function Invoke-ChatSse {
     }
     return [pscustomobject]@{
         text = $text.ToString(); steps = $steps; charts = $charts; errors = $errors; busyWaits = $busyWaits; netRetries = $netRetries;
-        traceId = $traceId; elapsedMs = [int]$sw.ElapsedMilliseconds; rawLength = $raw.Length
+        traceId = $traceId; timing = $timing; elapsedMs = [int]$sw.ElapsedMilliseconds; rawLength = $raw.Length
     }
 }
 
@@ -963,12 +979,15 @@ if ($Online) {
             $totalBusy = [int]$r.busyWaits
             $totalRetry = [int]$r.netRetries
             $turnCount = 1
+            $turnTimings = [System.Collections.Generic.List[object]]::new()
+            if ($null -ne $r.timing) { $turnTimings.Add($r.timing); $script:onlineTimings.Add($r.timing) }
             $follow = $null
             $followRecords = @()
             if ($null -ne $case.followUp) {
                 $turnCount = 2
                 $follow = Invoke-ChatSse -Token $token -SessionId $session -Message ([string]$case.followUp.question)
                 $followRecords = @(Get-ToolWorkRecords -TraceId ([string]$follow.traceId))
+                if ($null -ne $follow.timing) { $turnTimings.Add($follow.timing); $script:onlineTimings.Add($follow.timing) }
                 $turns.Add([pscustomobject]@{ text = $follow.text; steps = @($follow.steps); charts = @($follow.charts); errors = @($follow.errors); traceId = $follow.traceId; records = $followRecords })
                 $allText = $allText + "`n" + $follow.text
                 $allSteps = @($allSteps + @($follow.steps))
@@ -1040,6 +1059,7 @@ if ($Online) {
                 verifyOk = $verifyOk; verifyDetail = ($verifyDetails -join ' | ')
                 chartDataChecked = $chartDataChecked; chartDataOk = $chartDataOk; chartDataDetail = ($chartDataDetails -join ' | ')
                 noError = $noError; expectRefusal = [bool]$case.expectRefusal; elapsedMs = $totalElapsed; busyWaits = $totalBusy; netRetries = $totalRetry; pass = $ok
+                timings = @($turnTimings | ForEach-Object { [pscustomobject]@{ firstTokenMs = $_.firstTokenMs; totalMs = $_.totalMs; toolMs = $_.toolMs; modelMs = $_.modelMs; toolCalls = $_.toolCalls; cacheHits = $_.cacheHits } })
                 traceIds = @($turns | ForEach-Object { $_.traceId })
                 errors = @($allErrors); answerPreview = if ($allText.Length -gt 300) { $allText.Substring(0, 300) } else { $allText }
             })
@@ -1063,6 +1083,19 @@ if ($Online) {
         $lats = @($rowsAll | ForEach-Object { [double]$_.elapsedMs } | Sort-Object)
         $pct = { param([double]$p) if ($lats.Count -eq 0) { 0 } else { [Math]::Round($lats[[Math]::Min($lats.Count - 1, [Math]::Max(0, [Math]::Ceiling($p * $lats.Count) - 1))], 0) } }
         $avgMs = if ($lats.Count -gt 0) { [Math]::Round(($lats | Measure-Object -Average).Average, 0) } else { 0 }
+        $timingsAll = @($script:onlineTimings)
+        $statOf = {
+            param([string]$Field)
+            $vals = @($timingsAll | ForEach-Object { [double]$_.$Field } | Sort-Object)
+            $p = { param([double]$q) if ($vals.Count -eq 0) { 0 } else { [Math]::Round($vals[[Math]::Min($vals.Count - 1, [Math]::Max(0, [Math]::Ceiling($q * $vals.Count) - 1))], 0) } }
+            [ordered]@{ avg = if ($vals.Count -gt 0) { [Math]::Round(($vals | Measure-Object -Average).Average, 0) } else { 0 }; p50 = (& $p 0.50); p95 = (& $p 0.95); max = if ($vals.Count -gt 0) { [Math]::Round($vals[-1], 0) } else { 0 } }
+        }
+        $firstTokenStats = & $statOf "firstTokenMs"
+        $timingTotalStats = & $statOf "totalMs"
+        $toolStats = & $statOf "toolMs"
+        $modelStats = & $statOf "modelMs"
+        $timingToolCalls = [int](($timingsAll | Measure-Object -Property toolCalls -Sum).Sum)
+        $timingCacheHits = [int](($timingsAll | Measure-Object -Property cacheHits -Sum).Sum)
         $onlineSummary.metrics = [ordered]@{
             toolHitCount = $hitCount
             toolHitRate = if ($rowsAll.Count -gt 0) { [Math]::Round(100.0 * $hitCount / $rowsAll.Count, 1) } else { 0 }
@@ -1081,10 +1114,18 @@ if ($Online) {
             chartCasesPassed = @($rowsAll | Where-Object { $_.expectChart -and $_.chartOk }).Count
             multiTurnCases = $multiTurnCount
             avgMs = $avgMs; p50Ms = (& $pct 0.50); p95Ms = (& $pct 0.95); maxMs = if ($lats.Count -gt 0) { [Math]::Round($lats[-1], 0) } else { 0 }
+            timingTurns = $timingsAll.Count
+            firstToken = $firstTokenStats; timingTotal = $timingTotalStats; tool = $toolStats; model = $modelStats
+            toolCallsTotal = $timingToolCalls
+            toolCallsAvg = if ($timingsAll.Count -gt 0) { [Math]::Round($timingToolCalls / [double]$timingsAll.Count, 2) } else { 0 }
+            cacheHitsTotal = $timingCacheHits
+            cacheHitTurns = @($timingsAll | Where-Object { $_.cacheHits -gt 0 }).Count
         }
         $om = $onlineSummary.metrics
         Write-Host ("在线层汇总：{0}/{1} 通过；工具命中率 {2}%（{3}/{1}）；自动化评测通过率 {4}%；确定性校验 {5}/{6}；图表数据一致 {7}/{8}（{9} 个图表）；拒答/边界题 {10}/{11}（{12}%）；禁调工具泄漏 {13} 题；耗时 平均 {14}ms / P50 {15}ms / P95 {16}ms / 最大 {17}ms" -f `
             $passCount, $rowsAll.Count, $om.toolHitRate, $om.toolHitCount, $om.evalPassRate, $om.deterministicPassed, $om.deterministicTotal, $om.chartDataPassed, $om.chartDataCases, $om.chartDataChecked, $om.refusalPassed, $om.refusalTotal, $om.refusalRate, $om.forbiddenLeakRows, $om.avgMs, $om.p50Ms, $om.p95Ms, $om.maxMs)
+        Write-Host ("延迟拆分（{0} 轮 timing 事件）：首 token 平均 {1}ms / P95 {2}ms；工具累计 平均 {3}ms / P95 {4}ms；模型耗时 平均 {5}ms / P95 {6}ms；工具调用合计 {7} 次（轮均 {8}）；缓存命中 {9} 次（{10} 轮命中）" -f `
+            $om.timingTurns, $om.firstToken.avg, $om.firstToken.p95, $om.tool.avg, $om.tool.p95, $om.model.avg, $om.model.p95, $om.toolCallsTotal, $om.toolCallsAvg, $om.cacheHitsTotal, $om.cacheHitTurns)
     }
 }
 

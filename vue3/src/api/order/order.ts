@@ -3,6 +3,9 @@ import request from '@/utils/request'
 export function listOrder(query?: Record<string, any>) {
   return request({ url: '/api/erp-api/order/list', method: 'get', params: query })
 }
+export function listOrderCursor(query?: Record<string, any>) {
+  return request({ url: '/api/erp-api/order/cursor', method: 'get', params: query })
+}
 export function getOrder(id: number | string) {
   return request({ url: '/api/erp-api/order/' + id, method: 'get' })
 }

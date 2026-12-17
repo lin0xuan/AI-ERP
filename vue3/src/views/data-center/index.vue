@@ -16,11 +16,11 @@
     </section>
     <el-tabs v-model="tab" @tab-change="loadRows">
       <el-tab-pane label="数据接入" name="sources">
-        <div class="section-heading"><div><h2>来源与同步批次</h2><p>先由 ERP 拉取平台数据，再发布中台全量对账快照。任一来源失败时保留上一个成功版本。</p></div>
-          <el-button type="primary" :disabled="!canManage" :loading="syncing" @click="synchronize">{{ syncing ? '同步中，请勿重复提交' : '同步并发布快照' }}</el-button></div>
+        <div class="section-heading"><div><h2>来源与同步批次</h2><p>默认按支付日分区增量同步：只重读变更订单/退款/明细所属支付日，迟到退款会回算原订单支付期；库存分区每次重算。任一来源失败时保留上一个成功版本。发现源记录硬删除或修改映射后，请执行全量对账。</p></div>
+          <div class="sync-actions"><el-button type="primary" :disabled="!canManage" :loading="syncing" @click="synchronize('incremental')">{{ syncing ? '同步中，请勿重复提交' : '增量同步并发布' }}</el-button><el-button :disabled="!canManage || syncing" @click="synchronize('full')">全量对账</el-button></div></div>
         <el-table :data="catalog.sources || []"><el-table-column prop="kind" label="主题" width="130" /><el-table-column prop="table" label="来源表" width="240" /><el-table-column prop="description" label="数据范围" /></el-table>
         <h2>最近 50 次同步</h2>
-        <el-table :data="jobs"><el-table-column label="开始时间" width="190"><template #default="{row}">{{ formatTime(row.started_at) }}</template></el-table-column><el-table-column prop="status" label="状态" width="110" /><el-table-column prop="row_count" label="快照行数" width="110" /><el-table-column prop="issue_count" label="质量问题" width="110" /><el-table-column prop="error_message" label="失败原因 / 重试提示" /><el-table-column prop="id" label="批次" width="300" /></el-table>
+        <el-table :data="jobs"><el-table-column label="开始时间" width="180"><template #default="{row}">{{ formatTime(row.started_at) }}</template></el-table-column><el-table-column prop="status" label="状态" width="95" /><el-table-column prop="mode" label="模式" width="115" /><el-table-column prop="changed_rows" label="重算行" width="85" /><el-table-column prop="reused_rows" label="复用行" width="85" /><el-table-column prop="row_count" label="快照行数" width="95" /><el-table-column prop="issue_count" label="质量问题" width="95" /><el-table-column prop="error_message" label="失败原因 / 重试提示" /><el-table-column prop="id" label="批次" width="290" /></el-table>
       </el-tab-pane>
       <el-tab-pane label="主数据" name="master">
         <h2>统一编码映射</h2><p>保存后重新同步生效，历史快照保持原映射。最多显示 1,000 条，变更留存审计历史。</p>
@@ -111,9 +111,16 @@ async function loadRows() {
   await safe(async () => { const data = await dcGet('rows', { kind: kind.value, batch: batch.value, page: page.value, size: 20, issues: tab.value === 'quality' }); rows.value = data.rows; total.value = data.total })
 }
 async function resetRows() { page.value = 1; await loadRows() }
-async function synchronize() {
+async function synchronize(mode: 'incremental' | 'full' = 'incremental') {
   syncing.value = true
-  await safe(async () => { const job = await dcSync(); if (job.status === 'SUCCESS') { batch.value = job.id; ElMessage.success('新快照已发布') } else { ElMessage.error(job.error_message) } await reload() })
+  await safe(async () => {
+    const job = await dcSync(mode)
+    if (job.status === 'SUCCESS') {
+      batch.value = job.id
+      ElMessage.success((job.mode === 'FULL' ? '全量对账完成，' : '增量快照已发布，') + `重算 ${job.changed_rows ?? 0} 行 / 复用 ${job.reused_rows ?? 0} 行`)
+    } else { ElMessage.error(job.error_message) }
+    await reload()
+  })
   syncing.value = false
 }
 async function saveMapping() {
@@ -137,6 +144,7 @@ p { color:#64748b; line-height:1.7; } .filters, .query { display:flex; align-ite
 .filters { margin:20px 0; } .el-alert { margin:12px 0; }
 .el-tabs { background:white; padding:20px; border:1px solid #e5eaf0; border-radius:12px; }
 .mapping-form { display:grid; grid-template-columns:130px 1fr 1fr 1fr auto; gap:14px; align-items:center; margin:20px 0; }
+.sync-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; margin:24px 0; }
 .cards strong { display:block; font-size:28px; margin:14px 0; color:#12666b; } .cards small { color:#64748b; }
 .table { margin:18px 0; } pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.7; }

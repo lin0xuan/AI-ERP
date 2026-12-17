@@ -24,7 +24,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.aierp.common.PageQuery;
 import com.aierp.common.PageResult;
+import com.aierp.common.CursorPageResult;
 import com.aierp.common.ResultVo;
+import com.aierp.service.order.OrderCursor;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -151,6 +153,30 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
 
         attachOrderItems(pages.getRecords());
         return PageResult.build(pages);
+    }
+
+    @Override
+    public CursorPageResult<OOrder> queryCursorPage(OrderSearchRequest bo, String cursor, int pageSize, boolean includeTotal) {
+        if (bo == null) bo = new OrderSearchRequest();
+        if (pageSize < 1 || pageSize > 200) throw new IllegalArgumentException("每页条数需在 1 到 200 之间");
+        DateHelper.DateRange range = DateHelper.normalizeDateRange(bo.getStartTime(), bo.getEndTime());
+        bo.setStartTime(range.startTime());
+        bo.setEndTime(range.endTime());
+        OrderCursor position = OrderCursor.decode(cursor);
+        // 多取一条判断是否还有下一页，避免额外 COUNT 依赖
+        List<OOrder> rows = orderMapper.selectCursorPage(bo,
+                position == null ? null : position.createTime(), position == null ? null : position.id(), false, pageSize + 1);
+        boolean hasMore = rows.size() > pageSize;
+        if (hasMore) rows = new ArrayList<>(rows.subList(0, pageSize));
+        attachOrderItems(rows);
+        CursorPageResult<OOrder> result = new CursorPageResult<>();
+        result.setRows(rows);
+        result.setPageSize(pageSize);
+        result.setHasMore(hasMore);
+        result.setNextCursor(hasMore && !rows.isEmpty() ? OrderCursor.encode(rows.get(rows.size() - 1)) : null);
+        // 总数只在首页或显式请求时计算，后续翻页只走索引范围扫描
+        result.setTotal(includeTotal ? orderMapper.selectCursorCount(bo) : null);
+        return result;
     }
 
     private void attachOrderItems(List<OOrder> orders) {

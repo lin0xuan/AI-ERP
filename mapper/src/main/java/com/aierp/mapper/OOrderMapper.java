@@ -4,8 +4,10 @@ import com.aierp.model.entity.OOrder;
 import com.aierp.model.vo.OrderDiscountVo;
 import com.aierp.model.vo.SalesDailyVo;
 import com.aierp.model.vo.WaitShipReportVo;
+import com.aierp.request.OrderSearchRequest;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Param;
+import java.time.LocalDateTime;
 
 
 import java.util.List;
@@ -30,6 +32,15 @@ public interface OOrderMapper extends BaseMapper<OOrder> {
     List<WaitShipReportVo> waitOrderReport(@Param("merchantId") Long merchantId);
     SalesDailyVo getTodaySalesDaily(@Param("merchantId") Long merchantId);
     Integer getWaitShipOrderAllCount(@Param("merchantId") Long merchantId);
+
+    /** 按 (create_time, id) 降序的键集分页；prev=true 时先取游标之前的记录（升序返回，由服务层翻转）。 */
+    List<OOrder> selectCursorPage(@Param("bo") OrderSearchRequest bo,
+                                  @Param("cursorTime") LocalDateTime cursorTime,
+                                  @Param("cursorId") Long cursorId,
+                                  @Param("prev") boolean prev,
+                                  @Param("limit") int limit);
+
+    long selectCursorCount(@Param("bo") OrderSearchRequest bo);
 
 }
 

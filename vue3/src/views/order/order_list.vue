@@ -191,13 +191,20 @@
       </el-table-column>
     </el-table>
 
-    <pagination
-      v-show="total > 0"
-      :total="total"
-      v-model:page="queryParams.pageNum"
-      v-model:limit="queryParams.pageSize"
-      @pagination="getList"
-    />
+    <div v-show="total > 0" class="cursor-pager">
+      <span>共 {{ total }} 条</span>
+      <el-button size="small" :disabled="pageIndex <= 1 || loading" @click="prevPage">上一页</el-button>
+      <span>第 {{ pageIndex }} 页</span>
+      <el-button size="small" :disabled="!hasNext || loading" @click="nextPage">下一页</el-button>
+      <span>每页</span>
+      <el-select v-model="queryParams.pageSize" size="small" style="width: 78px" @change="handlePageSizeChange">
+        <el-option :value="10" label="10" />
+        <el-option :value="20" label="20" />
+        <el-option :value="50" label="50" />
+        <el-option :value="100" label="100" />
+      </el-select>
+      <span>条</span>
+    </div>
 
     <!-- 订单详情对话框 -->
     <el-dialog :title="detailTitle" v-model="detailOpen" width="1400px" append-to-body>
@@ -321,18 +328,21 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh, DocumentCopy } from '@element-plus/icons-vue'
-import { listOrder, getOrder } from '@/api/order/order'
+import { listOrderCursor, getOrder } from '@/api/order/order'
 import { listPlatform, listShop } from '@/api/shop/shop'
 import { listMerchant } from '@/api/shop/merchant'
 import { getUserProfile } from '@/api/system/user'
 import { parseTime } from '@/utils/zhijian'
-import Pagination from '@/components/Pagination/index.vue'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import ImagePreview from '@/components/ImagePreview/index.vue'
 
 const loading = ref(true)
 const showSearch = ref(true)
 const total = ref(0)
+const pageIndex = ref(1)
+const cursorStack = ref<(string | null)[]>([null])
+const nextCursor = ref<string | null>(null)
+const hasNext = ref(false)
 const orderList = ref<any[]>([])
 const platformList = ref<any[]>([])
 const shopList = ref<any[]>([])
@@ -352,7 +362,6 @@ function amountFormatter(value: number | string | null | undefined): string {
 }
 
 const queryParams = reactive({
-  pageNum: 1,
   pageSize: 10,
   orderNum: null as string | null,
   merchantId: null as number | null,
@@ -375,16 +384,39 @@ function getList() {
     queryParams.endTime = null
   }
   loading.value = true
-  listOrder(queryParams).then((res: any) => {
+  const cursor = cursorStack.value[cursorStack.value.length - 1]
+  // 总数只在首页/返回首页时统计；后续页不再执行全表 COUNT
+  listOrderCursor({ ...queryParams, cursor, includeTotal: pageIndex.value === 1 }).then((res: any) => {
     orderList.value = res.rows || []
-    total.value = res.total || 0
+    if (res.total !== null && res.total !== undefined) total.value = res.total || 0
+    hasNext.value = !!res.hasMore
+    nextCursor.value = res.nextCursor || null
     loading.value = false
-  }).catch(() => { loading.value = false })
+  }).catch(() => { hasNext.value = false; loading.value = false })
 }
 
 function handleQuery() {
-  queryParams.pageNum = 1
+  cursorStack.value = [null]
+  pageIndex.value = 1
   getList()
+}
+
+function nextPage() {
+  if (!hasNext.value || !nextCursor.value) return
+  cursorStack.value.push(nextCursor.value)
+  pageIndex.value += 1
+  getList()
+}
+
+function prevPage() {
+  if (cursorStack.value.length <= 1) return
+  cursorStack.value.pop()
+  pageIndex.value -= 1
+  getList()
+}
+
+function handlePageSizeChange() {
+  handleQuery()
 }
 
 function resetQuery() {
@@ -507,6 +539,15 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.cursor-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: #606266;
+}
 .copy-icon {
   cursor: pointer;
   margin-left: 4px;

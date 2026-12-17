@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS ai_trace_run (
  id VARCHAR(64) PRIMARY KEY, user_id BIGINT NOT NULL, session_id VARCHAR(64) NOT NULL,
  input_text MEDIUMTEXT NOT NULL, status VARCHAR(24) NOT NULL, model VARCHAR(128),
  started_at BIGINT NOT NULL, finished_at BIGINT, error_message VARCHAR(500), output_text MEDIUMTEXT,
+ total_ms BIGINT, first_token_ms BIGINT, tool_ms BIGINT, model_ms BIGINT, tool_calls INT, cache_hits INT,
  INDEX ix_trace_user_session(user_id,session_id,started_at)
 );
 CREATE TABLE IF NOT EXISTS ai_trace_event (

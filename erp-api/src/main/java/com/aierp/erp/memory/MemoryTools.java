@@ -49,6 +49,10 @@ public class MemoryTools {
     }
 
     public static ToolCallback[] observe(MemoryStore store,long user,String session,String run,TraceHook hook,Object... toolObjects) {
+        return observe(store, user, session, run, hook, null, toolObjects);
+    }
+
+    public static ToolCallback[] observe(MemoryStore store,long user,String session,String run,TraceHook hook,ToolResultCache.Turn cache,Object... toolObjects) {
         AtomicInteger step=new AtomicInteger();
         return Arrays.stream(ToolCallbacks.from(toolObjects)).map(delegate->new ToolCallback() {
             @Override public ToolDefinition getToolDefinition() { return delegate.getToolDefinition(); }
@@ -64,7 +68,14 @@ public class MemoryTools {
                 String id=store.startWork(user,session,run,stepNo,name,redacted);
                 report(hook, stepNo, name, "running", redacted, null);
                 try {
-                    String output=delegate.call(callInput,context);
+                    String cached=cache==null?null:cache.get(name,callInput);
+                    String output;
+                    if(cached!=null) {
+                        output=cached;
+                    } else {
+                        output=delegate.call(callInput,context);
+                        if(cache!=null) cache.put(name,callInput,output);
+                    }
                     // readWorkMemory is itself recorded without recursively duplicating the entire work log.
                     String stored=name.startsWith("readWorkMemory")?"已读取工作记录":MemoryPolicy.redact(output);
                     store.finishWork(user,id,stored,"completed");

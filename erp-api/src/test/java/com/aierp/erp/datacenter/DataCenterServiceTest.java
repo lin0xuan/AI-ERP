@@ -24,12 +24,18 @@ class DataCenterServiceTest {
         jdbc=new JdbcTemplate(ds);
         if(url!=null) {
             for(var source:DataSources.ALL) jdbc.execute("DROP TABLE IF EXISTS "+source.table());
-            for(String table:List.of("dc_issue","dc_fact","dc_job","dc_mapping_history","dc_mapping","dc_state")) jdbc.execute("DROP TABLE IF EXISTS "+table);
+            for(String table:List.of("dc_watermark","dc_issue","dc_fact","dc_job","dc_mapping_history","dc_mapping","dc_state")) jdbc.execute("DROP TABLE IF EXISTS "+table);
         }
         service=new DataCenterService(jdbc,new DataSourceTransactionManager(ds));service.initialize();service.initialize();
         analytics=new DataCenterAnalyticsService(jdbc,service);
         for(var source:DataSources.ALL) {
-            var cols=Arrays.stream(source.columns().split(",")).map(c->c.equals("id")?"id BIGINT PRIMARY KEY":c+" VARCHAR(200)").toList();
+            var cols=Arrays.stream(source.columns().split(",")).map(c->switch(c) {
+                case "id" -> "id BIGINT PRIMARY KEY";
+                case "update_on","update_time" -> c+" TIMESTAMP NULL";
+                case "pay_time","order_time","merchant_id","shop_id","shop_type","refund_status","order_status","payment_amount","refund_amount" -> c+" BIGINT";
+                case "order_amount" -> "order_amount DECIMAL(14,2)";
+                default -> c+" VARCHAR(200)";
+            }).toList();
             jdbc.execute("CREATE TABLE "+source.table()+"("+String.join(",",cols)+")");
         }
     }
@@ -56,7 +62,48 @@ class DataCenterServiceTest {
     @Test void repeatedSyncDoesNotDoubleCountAndOldSnapshotsRemainStable() {
         order(1,1,"a",10000,TIME);String old=sync();sync();amount("100",metrics(null).get("netSales"));
         refund(1,1,"r","a",4000,3);sync();amount("60",metrics(null).get("netSales"));amount("100",metrics(old).get("netSales"));
-        jdbc.update("DELETE FROM oms_shop_refund");sync();amount("100",metrics(null).get("netSales"));
+        // 增量同步按变更水位识别新增/更新，硬删除需由全量对账发现并重新发布快照
+        jdbc.update("DELETE FROM oms_shop_refund");
+        var reconcile=service.synchronize(1,true);assertEquals("SUCCESS",reconcile.get("status"));
+        assertEquals("FULL",reconcile.get("mode"));amount("100",metrics(null).get("netSales"));
+    }
+    @Test void incrementalSyncRecomputesLateRefundCohortAndKeepsOtherPartitionsReused() {
+        LocalDate day2=DAY.plusDays(1); long time2=day2.atStartOfDay(DataCenterService.ZONE).toEpochSecond();
+        order(1,1,"a",10000,TIME);order(2,1,"b",20000,time2);
+        // 首轮全量：两笔订单分别属于两个支付日
+        String first=sync();assertEquals("FULL",jdbc.queryForMap("SELECT mode FROM dc_job WHERE id=?",first).get("mode"));
+        // 次日才到达的成功退款，归属原订单支付日 DAY；另一个支付日不受影响
+        refund(1,1,"late","a",4000,3);
+        var late=service.synchronize(1);assertEquals("SUCCESS",late.get("status"),late.toString());
+        assertEquals("INCREMENTAL",late.get("mode"));assertEquals(first,late.get("parent_batch_id"));
+        assertTrue(((Number)late.get("changed_rows")).longValue()>=2);
+        assertEquals(1L,((Number)late.get("reused_rows")).longValue());
+        assertTrue(late.get("changed_partitions").toString().contains("refund:"+DAY));
+        amount("60",metrics(null).get("netSales"));amount("200",service.metrics(day2,day2,null,null).get("netSales"));
+        amount("100",metrics(first).get("netSales"));
+        // 已存在退款单从“待退款”变为“成功退款”只有 update_on 变更，也必须在增量中被重算
+        refund(2,1,"pending-update","b",3000,2);
+        sync();amount("200",service.metrics(day2,day2,null,null).get("netSales"));
+        jdbc.update("UPDATE oms_shop_refund SET refund_status=3, update_on=TIMESTAMP '2026-12-18 10:00:00' WHERE id=2");
+        var updated=service.synchronize(1);assertEquals("INCREMENTAL",updated.get("mode"),updated.toString());
+        amount("170",service.metrics(day2,day2,null,null).get("netSales"));
+        amount("60",metrics(null).get("netSales"));
+    }
+    @Test void mappingChangeForcesFullReconcileBeforePublishing() {
+        order(1,1,"a",10000,TIME);sync();
+        service.saveMapping(new DataCenterService.Mapping("shop","1:1","SHOP-A","统一店铺"),8);
+        var job=service.synchronize(1);
+        assertEquals("SUCCESS",job.get("status"),job.toString());
+        assertEquals("FULL",job.get("mode"));
+        amount("100",service.metrics(DAY,DAY,"SHOP-A",null).get("netSales"));
+    }
+    @Test void incrementalSyncPersistsSourceWatermarks() {
+        order(1,1,"a",10000,TIME);sync();
+        assertEquals(1L,jdbc.queryForObject("SELECT last_source_id FROM dc_watermark WHERE source_kind='order'",Long.class));
+        jdbc.update("UPDATE oms_shop_order SET payment_amount=12000, update_on=TIMESTAMP '2026-12-18 11:00:00' WHERE id=1");
+        var job=service.synchronize(1);assertEquals("INCREMENTAL",job.get("mode"),job.toString());
+        amount("120",metrics(null).get("netSales"));
+        assertTrue(jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class)>=java.sql.Timestamp.valueOf("2026-12-18 11:00:00").getTime());
     }
     @Test void duplicatesAndOrphansAreQuarantinedInsteadOfChoosingArbitraryRecord() {
         order(1,1,"a",10000,TIME);order(2,1,"a",10000,TIME);
@@ -122,7 +169,7 @@ class DataCenterServiceTest {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
         try {
             assertDoesNotThrow(controller::catalog);
-            assertThrows(org.springframework.security.access.AccessDeniedException.class,controller::sync);
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->controller.sync(null));
             assertThrows(org.springframework.security.access.AccessDeniedException.class,()->controller.mapping(new DataCenterService.Mapping("shop","a","b","c")));
         } finally {org.springframework.security.core.context.SecurityContextHolder.clearContext();}
     }

@@ -46,6 +46,27 @@ class AiTraceServiceTest {
         assertEquals(id, traces.list(7, "session").get(0).get("id"));
     }
 
+    @Test void latencySplitIsStoredAndSummarized() {
+        String a = traces.start(7, "s", "问1", "m");
+        traces.finish(a, "答", "COMPLETED", null, new AiTraceService.Latency(1000, 300, 200, 800, 2, 1));
+        String b = traces.start(7, "s", "问2", "m");
+        traces.finish(b, "答", "COMPLETED", null, new AiTraceService.Latency(2000, 500, 400, 1600, 3, 0));
+        String other = traces.start(8, "s", "问", "m");
+        traces.finish(other, "答", "COMPLETED", null, new AiTraceService.Latency(9999, 999, 0, 9999, 1, 0));
+        var row = jdbc.queryForMap("SELECT total_ms,first_token_ms,tool_ms,model_ms,tool_calls,cache_hits FROM ai_trace_run WHERE id=?", a);
+        assertEquals(1000L, ((Number) row.get("total_ms")).longValue());
+        assertEquals(300L, ((Number) row.get("first_token_ms")).longValue());
+        assertEquals(2, ((Number) row.get("tool_calls")).intValue());
+        var summary = traces.latencySummary(7, "s", 7);
+        assertEquals(2, summary.get("runs"));
+        assertEquals(1L, ((Number) summary.get("cacheHits")).longValue());
+        var total = (java.util.Map<?, ?>) summary.get("total");
+        assertEquals(1500.0, ((Number) total.get("avg")).doubleValue(), 0.001);
+        assertEquals(2000L, ((Number) total.get("max")).longValue());
+        var first = (java.util.Map<?, ?>) summary.get("firstToken");
+        assertEquals(500L, ((Number) first.get("p95")).longValue());
+    }
+
     @Test void inventoryListsDoNotBecomeBusinessLinks() {
         String json = "[{\"inventory_id\":1},{\"inventory_id\":2},{\"inventory_id\":3},{\"inventory_id\":4}]";
         assertTrue(AiTraceService.businessLinks(json).isEmpty());

@@ -26,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-if (-not $MysqlPassword) { throw "请先设置环境变量 MYSQL_PASSWORD" }
+if (-not $MysqlPassword -and -not $PSBoundParameters.ContainsKey('MysqlPassword')) { throw "请先设置环境变量 MYSQL_PASSWORD，或显式传入 -MysqlPassword（空密码测试库传 -MysqlPassword `"`"）" }
 if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -ErrorAction SilentlyContinue)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
 
 $script:results = [System.Collections.Generic.List[object]]::new()
@@ -274,8 +274,8 @@ $oa = 900000000 + (Get-Random -Minimum 1000 -Maximum 90000000)
 $ob = $oa + 1
 $rf1 = $oa + 2
 $rf2 = $oa + 3
-Sql-Exec "INSERT INTO oms_shop_order (id, merchant_id, shop_id, shop_type, order_id, pay_time, order_status, goods_amount, order_amount, payment_amount, order_mode) VALUES ($oa, 0, $shopId, 999, 'E2E-$run-A', $epoch, 3, 10000, 10000, 10000, 0), ($ob, 0, $shopId, 999, 'E2E-$run-B', $epoch, 3, 20000, 20000, 20000, 0)"
-Sql-Exec "INSERT INTO oms_shop_refund (id, merchant_id, shop_id, shop_type, after_id, order_id, refund_status, refund_amount, sku_id, product_id, count, dispute_refund_status, order_amount, order_status, refund_phase, sell_count, user_ship_status) VALUES ($rf1, 0, $shopId, 999, 'E2E-$run-REF1', 'E2E-$run-A', 3, 4000, 0, 0, 0, 0, 10000, 3, 0, 0, 0)"
+Sql-Exec "INSERT INTO oms_shop_order (id, merchant_id, shop_id, shop_type, order_id, pay_time, order_status, goods_amount, order_amount, payment_amount, order_mode, update_on) VALUES ($oa, 0, $shopId, 999, 'E2E-$run-A', $epoch, 3, 10000, 10000, 10000, 0, NOW()), ($ob, 0, $shopId, 999, 'E2E-$run-B', $epoch, 3, 20000, 20000, 20000, 0, NOW())"
+Sql-Exec "INSERT INTO oms_shop_refund (id, merchant_id, shop_id, shop_type, after_id, order_id, refund_status, refund_amount, sku_id, product_id, count, dispute_refund_status, order_amount, order_status, refund_phase, sell_count, user_ship_status, update_on) VALUES ($rf1, 0, $shopId, 999, 'E2E-$run-REF1', 'E2E-$run-A', 3, 4000, 0, 0, 0, 0, 10000, 3, 0, 0, 0, NOW())"
 $sync1 = Invoke-Api Post "/api/erp-api/data-center/sync" $null $admin
 $m1 = Invoke-Api Get "/api/erp-api/data-center/metrics?from=$today&to=$today&shop=$scope" $null $admin
 $dPaid = [decimal]$m1.data.paidAmount - $basePaid
@@ -290,8 +290,11 @@ $sqlRefund = [decimal](Sql-Scalar "SELECT ROUND(COALESCE(SUM(refund_amount),0)/1
 $snapNet = [decimal]$m1.data.netSales
 Check $step "ERP 业务表 SUM 与数据中台快照一致（全量口径复核）" ([Math]::Abs(($sqlPaid - $sqlRefund) - $snapNet) -lt 0.01) "等于快照 $snapNet" ("paid=$sqlPaid refund=$sqlRefund net=$($sqlPaid - $sqlRefund)")
 
-Sql-Exec "INSERT INTO oms_shop_refund (id, merchant_id, shop_id, shop_type, after_id, order_id, refund_status, refund_amount, sku_id, product_id, count, dispute_refund_status, order_amount, order_status, refund_phase, sell_count, user_ship_status) VALUES ($rf2, 0, $shopId, 999, 'E2E-$run-REF2', 'E2E-$run-B', 3, 1000, 0, 0, 0, 0, 20000, 3, 0, 0, 0)"
+Sql-Exec "INSERT INTO oms_shop_refund (id, merchant_id, shop_id, shop_type, after_id, order_id, refund_status, refund_amount, sku_id, product_id, count, dispute_refund_status, order_amount, order_status, refund_phase, sell_count, user_ship_status, update_on) VALUES ($rf2, 0, $shopId, 999, 'E2E-$run-REF2', 'E2E-$run-B', 3, 1000, 0, 0, 0, 0, 20000, 3, 0, 0, 0, NOW())"
 $sync2 = Invoke-Api Post "/api/erp-api/data-center/sync" $null $admin
+$sync2Job = Invoke-Api Get "/api/erp-api/data-center/jobs" $null $admin
+$latestJob = @($sync2Job.data) | Select-Object -First 1
+Check $step "退款追加走增量同步且只重算受影响支付日" ((Ok $sync2) -and ("$($latestJob.mode)" -eq "INCREMENTAL") -and ("$($latestJob.changed_partitions)" -match [regex]::Escape($today))) "mode=INCREMENTAL 分区含 $today" "mode=$($latestJob.mode) changed=$($latestJob.changed_rows) reused=$($latestJob.reused_rows) partitions=$($latestJob.changed_partitions)"
 $m2 = Invoke-Api Get "/api/erp-api/data-center/metrics?from=$today&to=$today&shop=$scope" $null $admin
 $dNet2 = [decimal]$m2.data.netSales - [decimal]$m1.data.netSales
 Check $step "追加退款 10.00 后净销售额 -10.00（250.00）" (($dNet2 -eq -10) -and (([decimal]$m2.data.netSales - $baseNet) -eq 250)) "-10 / 累计+250" "$dNet2 / 累计+$([decimal]$m2.data.netSales - $baseNet)"
@@ -299,7 +302,8 @@ Check $step "追加退款 10.00 后净销售额 -10.00（250.00）" (($dNet2 -eq
 # 清理本场景写入的数据中台测试订单（保留操作单据审计记录，不清理库存账本）
 Sql-Exec "DELETE FROM oms_shop_refund WHERE after_id LIKE 'E2E-$run-%'"
 Sql-Exec "DELETE FROM oms_shop_order WHERE order_id LIKE 'E2E-$run-%'"
-[void](Invoke-Api Post "/api/erp-api/data-center/sync" $null $admin)
+# 源记录硬删除无法被增量水位发现，用全量对账清理本场景测试事实
+[void](Invoke-Api Post "/api/erp-api/data-center/sync?mode=full" $null $admin)
 
 # ---------- 7. 全局库存不变量 ----------
 $step = "7-全局不变量"
@@ -309,6 +313,36 @@ $mismatch = Sql-Scalar "SELECT COUNT(*) FROM ef_stock_balance b JOIN o_goods_inv
 Check $step "库存余额表与库存表数量一致" ($mismatch -eq "0") "0" $mismatch
 $ledgerMismatch = Sql-Scalar "SELECT COUNT(*) FROM (SELECT l.inventory_id, SUM(l.quantity_delta) sd FROM ef_stock_ledger l GROUP BY l.inventory_id) t JOIN o_goods_inventory i ON i.id=t.inventory_id WHERE t.sd<>i.quantity"
 Check $step "流水累计数量=当前库存（已纳管库存）" ($ledgerMismatch -eq "0") "0" $ledgerMismatch
+
+# ---------- 8. 订单游标分页：无重复、无遗漏、总数只首页统计、非法游标拒绝 ----------
+$step = "8-订单游标分页"
+$listHead = Invoke-Api Get "/api/erp-api/order/list?pageNum=1&pageSize=20" $null $admin
+$listTotal = [int]$listHead.total
+$cp = Invoke-Api Get "/api/erp-api/order/cursor?pageSize=20&includeTotal=true" $null $admin
+Check $step "游标首页返回成功且总数与 OFFSET 列表一致" ((Ok $cp) -and ([int]$cp.total -eq $listTotal)) "code=200 total=$listTotal" "code=$($cp.code) total=$($cp.total) msg=$($cp.msg)"
+$seenIds = [System.Collections.Generic.HashSet[string]]::new()
+$dupCount = 0; $pageCount = 0; $cursorVal = ""; $hasMore = $true; $traverseOk = $true; $laterTotalNull = $true
+while ($hasMore -and $pageCount -lt 3000) {
+    if ($pageCount -eq 0) {
+        $pageResp = $cp
+    } else {
+        $q = "/api/erp-api/order/cursor?pageSize=20&includeTotal=false&cursor=$([uri]::EscapeDataString($cursorVal))"
+        $pageResp = Invoke-Api Get $q $null $admin
+    }
+    if (-not ($pageResp -and $pageResp.code -eq 200)) { $traverseOk = $false; break }
+    if ($pageCount -gt 0 -and $null -ne $pageResp.total) { $laterTotalNull = $false }
+    foreach ($row in @($pageResp.rows)) {
+        if (-not $seenIds.Add([string]$row.id)) { $dupCount++ }
+    }
+    $cursorVal = [string]$pageResp.nextCursor
+    $hasMore = [bool]$pageResp.hasMore
+    $pageCount++
+    if ($hasMore -and -not $cursorVal) { $traverseOk = $false; break }
+}
+Check $step "游标逐页遍历无重复且覆盖全部订单" ($traverseOk -and ($dupCount -eq 0) -and ($seenIds.Count -eq $listTotal) -and (-not $hasMore)) "code=200 dup=0 count=$listTotal" "ok=$traverseOk dup=$dupCount count=$($seenIds.Count) pages=$pageCount hasMore=$hasMore"
+Check $step "后续页 includeTotal=false 不再返回 total" $laterTotalNull "total=null" "laterTotalNull=$laterTotalNull"
+$badCursor = Invoke-Api Get "/api/erp-api/order/cursor?pageSize=20&cursor=not-a-valid-cursor" $null $admin
+Check $step "非法游标被拒绝并提示从第一页重新查询" ((-not (Ok $badCursor)) -and ("$($badCursor.msg)" -match '游标')) "code!=200 且提示游标无效" "code=$($badCursor.code) msg=$($badCursor.msg)"
 
 # ---------- 汇总与落盘 ----------
 $pass = @($script:results | Where-Object { $_.pass }).Count

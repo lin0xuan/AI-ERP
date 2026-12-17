@@ -70,11 +70,68 @@
           goods_amount,amount,platform_discount,seller_discount,payment,post_fee,
         receiver_name,receiver_mobile,address,
         province,city,town,merchant_amount,change_amount,
-        order_time,cancel_reason,open_address_id,order_finish_time,order_modified_time,
-        ,create_time,waybill_company,waybill_code,
+        order_finish_time,order_modified_time,
+        create_time,waybill_company,waybill_code,
         create_by,update_time,update_by,has_gift
 
     </sql>
+    <sql id="Cursor_Filter">
+        <if test="bo.shopId != null">AND shop_id = #{bo.shopId}</if>
+        <if test="bo.merchantId != null">AND merchant_id = #{bo.merchantId}</if>
+        <if test="bo.orderNum != null and bo.orderNum != ''">AND order_num = #{bo.orderNum}</if>
+        <if test="bo.orderStatus != null">AND order_status = #{bo.orderStatus}</if>
+        <if test="bo.shopType != null">AND shop_type = #{bo.shopType}</if>
+        <if test="bo.startTime != null and bo.startTime != ''">AND order_time &gt;= CONCAT(#{bo.startTime}, ' 00:00:00')</if>
+        <if test="bo.endTime != null and bo.endTime != ''">AND order_time &lt;= CONCAT(#{bo.endTime}, ' 23:59:59')</if>
+        <if test="bo.shipStatus != null">AND ship_status = #{bo.shipStatus}</if>
+        <if test="bo.distStatus != null">AND dist_status = #{bo.distStatus}</if>
+    </sql>
+    <select id="selectCursorCount" resultType="long">
+        SELECT COUNT(*) FROM o_order
+        <where><include refid="Cursor_Filter"/></where>
+    </select>
+    <select id="selectCursorPage" resultMap="BaseResultMap">
+        SELECT id,order_num,order_mode,shop_type,shop_id,merchant_id,remark,buyer_memo,
+        seller_memo,tag,dist_status,ship_status,order_status,platform_status_desc,platform_status_code,
+        goods_amount,amount,platform_discount,seller_discount,payment,post_fee,
+        receiver_name,receiver_mobile,address,province,city,town,merchant_amount,change_amount,
+        order_time,cancel_reason,open_address_id,order_finish_time,order_modified_time,
+        create_time,waybill_company,waybill_code,waybill_status,create_by,update_time,update_by,has_gift
+        FROM o_order
+        <where>
+            <include refid="Cursor_Filter"/>
+            <if test="cursorId != null">
+                <choose>
+                    <when test="prev">
+                        <choose>
+                            <when test="cursorTime != null">
+                                AND (create_time &gt; #{cursorTime} OR (create_time = #{cursorTime} AND id &gt; #{cursorId}))
+                            </when>
+                            <otherwise>
+                                AND (create_time IS NULL AND id &gt; #{cursorId})
+                            </otherwise>
+                        </choose>
+                    </when>
+                    <otherwise>
+                        <choose>
+                            <when test="cursorTime != null">
+                                AND (create_time &lt; #{cursorTime} OR (create_time = #{cursorTime} AND id &lt; #{cursorId}) OR create_time IS NULL)
+                            </when>
+                            <otherwise>
+                                AND create_time IS NULL AND id &lt; #{cursorId}
+                            </otherwise>
+                        </choose>
+                    </otherwise>
+                </choose>
+            </if>
+        </where>
+        <choose>
+            <when test="prev">ORDER BY create_time ASC, id ASC</when>
+            <otherwise>ORDER BY create_time DESC, id DESC</otherwise>
+        </choose>
+        LIMIT #{limit}
+    </select>
+
     <select id="getTaoOrderDiscount" parameterType="String" resultMap="DiscountResultMap">
         select promotion_name as name,discount_fee as discount_amount,promotion_desc as description from oms_tao_order_promotion
         where id = #{tid}

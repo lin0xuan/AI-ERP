@@ -54,6 +54,11 @@ public final class ToolDataScope {
     }
 
     public boolean unrestricted() { return merchantShopSql == null; }
+    /** 缓存隔离签名：包含全部维度过滤条件，admin 为 ALL；相同授权可共享结果，不同授权绝不串用。 */
+    public String signature() {
+        if (unrestricted()) return "ALL";
+        return String.join("|", merchantSql, merchantShopSql, warehouseSql, shopSql, warehouseMasterSql);
+    }
     public String merchantSql() { return merchantSql; }
     public String merchantShopSql() { return merchantShopSql; }
     public String warehouseSql() { return warehouseSql; }

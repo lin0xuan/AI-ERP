@@ -19,6 +19,9 @@ services:
       - ./docs/migrations/20261121_operations_menu.sql:/docker-entrypoint-initdb.d/06-operations-menu.sql:ro
       - ./docs/migrations/20261122_ai_trace.sql:/docker-entrypoint-initdb.d/07-ai-trace.sql:ro
       - ./docs/migrations/20261215_system_config_menu.sql:/docker-entrypoint-initdb.d/08-system-config-menu.sql:ro
+      - ./docs/migrations/20261218_order_cursor_index.sql:/docker-entrypoint-initdb.d/09-order-cursor-index.sql:ro
+      - ./docs/migrations/20261218_data_center_incremental.sql:/docker-entrypoint-initdb.d/10-data-center-incremental.sql:ro
+      - ./docs/migrations/20261218_ai_trace_latency.sql:/docker-entrypoint-initdb.d/11-ai-trace-latency.sql:ro
       # 20261217_ewaybill_lock_fields.sql 已并入 docs/qihang-erp.sql，不再重复挂载，避免 fresh init 时列重复报错
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD"]

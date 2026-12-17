@@ -17,10 +17,14 @@ public class DataCenterController {
         DataCenterAccess.require("read");
         return AjaxResult.success(java.util.Map.of("sources",DataSources.ALL,"metrics",DataCenterService.definitions(),
                 "derivedMetrics",DataCenterService.derivedDefinitions(),"dimensions",DataCenterService.dimensions(),
-                "metricVersion",DataCenterService.VERSION,"syncMode","全量对账快照","currency","CNY"));
+                "metricVersion",DataCenterService.VERSION,"syncMode","按支付日分区的增量快照，可随时全量对账","currency","CNY"));
     }
     @GetMapping("/jobs") public AjaxResult jobs() {DataCenterAccess.require("read");return AjaxResult.success(service.jobs());}
-    @PostMapping("/sync") public AjaxResult sync() {DataCenterAccess.require("manage");return AjaxResult.success(service.synchronize(SecurityUtils.getUserId()));}
+    @PostMapping("/sync") public AjaxResult sync(@RequestParam(required=false) String mode) {
+        DataCenterAccess.require("manage");
+        boolean full="full".equalsIgnoreCase(mode);
+        return AjaxResult.success(service.synchronize(SecurityUtils.getUserId(),full));
+    }
     @GetMapping("/mappings") public AjaxResult mappings() {DataCenterAccess.require("read");return AjaxResult.success(service.mappings());}
     @PutMapping("/mappings") public AjaxResult mapping(@RequestBody DataCenterService.Mapping body) {
         DataCenterAccess.require("manage");service.saveMapping(body,SecurityUtils.getUserId());return AjaxResult.success();

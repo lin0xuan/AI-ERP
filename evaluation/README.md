@@ -74,7 +74,7 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 .\evaluation\e2e-closure.ps1
 ```
 
-脚本通过真实 HTTP 接口走完：新建商品与初始库存 → 采购草稿提交/审批/过账/收货（库存 0→10）→ 重复收货被拒 → 出库扣减 → 取消并生成反向流水恢复余额 → 超量出库触发二级审批、过账被拒且事务回滚 → 数据中台同步（含退款后净销售额变化并逐笔 SQL 对账）→ 全局不变量（无负库存、`available = quantity - locked`、库存余额表与库存表一致、流水累计等于当前库存）。每次运行生成 `results/e2e-closure-<时间戳>.json`，共 43 项断言。最近一次结果：`results/e2e-closure-20261217-125306.json`，43 / 43 通过。
+脚本通过真实 HTTP 接口走完：新建商品与初始库存 → 采购草稿提交/审批/过账/收货（库存 0→10）→ 重复收货被拒 → 出库扣减 → 取消并生成反向流水恢复余额 → 超量出库触发二级审批、过账被拒且事务回滚 → 数据中台同步（含退款后净销售额变化并逐笔 SQL 对账）→ 迟到退款增量同步与受影响支付日重算断言 → 订单游标分页（2500 单全量遍历无重复无遗漏、首页 total、后续页省略 total、非法游标拒绝）→ 全局不变量（无负库存、`available = quantity - locked`、库存余额表与库存表一致、流水累计等于当前库存）。源数据清理后使用 `?mode=full` 全量对账，脚本写入的测试订单/退款带 `update_on=NOW()` 以支持增量识别。每次运行生成 `results/e2e-closure-<时间戳>.json`，共 48 项断言。最近一次结果：`results/e2e-closure-20261218-023510.json`，48 / 48 通过。
 
 ## 并发压测 `concurrency-stress.ps1`
 
@@ -97,16 +97,16 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 
 ## 百万级分页基准 `pagination-benchmark.ps1`
 
-用 MySQL 8 递归 CTE 向 `o_order` 写入大量 `BENCH-` 前缀合成订单（默认 100 万条，约 20 秒），然后对 `/api/erp-api/order/list` 随机抽样并统计延迟；默认跑完即删除这些合成订单（`-KeepData` 可保留）。**请只在测试库执行，不要对生产库或需要保留的开发库运行。**
+用 MySQL 8 递归 CTE 向 `o_order` 写入大量 `BENCH-` 前缀合成订单（默认 100 万条，约 17 秒），合成数据的 `order_time = create_time` 且秒级唯一，使 `/order/list`（`ORDER BY order_time DESC`）与 `/order/cursor`（`ORDER BY create_time DESC, id DESC`）返回相同排序顺序；默认跑完即删除这些合成订单（`-KeepData` 可保留）。**请只在测试库执行，不要对生产库或需要保留的开发库运行。**
 
 ```powershell
 $env:MYSQL_PASSWORD = "your-mysql-password"
 .\evaluation\pagination-benchmark.ps1 -BenchRows 1000000 -Samples 200
-# 测试实例示例
-.\evaluation\pagination-benchmark.ps1 -MysqlPort 23316 -MysqlUser ci -MysqlPassword *** -Database ci_qihang -BaseUrl http://127.0.0.1:8089 -BenchRows 1000000
+# 测试实例示例（空密码测试库需显式传 -MysqlPassword ""）
+.\evaluation\pagination-benchmark.ps1 -MysqlPort 23316 -MysqlUser root -MysqlPassword "" -Database ci_qihang -BaseUrl http://127.0.0.1:8089 -BenchRows 1000000
 ```
 
-2026-12-17 在独立测试库（127.0.0.1:23316 / `ci_qihang`，pageSize=10，未调优）的结果：总订单 1,002,500 条，200 次随机页全部成功，平均 1278.2 ms、P50 1265.1 ms、P95 2212.1 ms、P99 2760.4 ms、最大 3612.1 ms；深分页（页号 ≥ 90225，20 次）平均 2151.4 ms、P95 2228.1 ms。结果见 `results/pagination-benchmark-20261217-125231.md`。订单列表是 `LIMIT/OFFSET` 分页，深页慢是这种分页方式的固有成本，本基准如实记录、不做美化。
+脚本分别统计：① `/api/erp-api/order/list` 随机页 200 次（OFFSET 基准，含全表 COUNT 与 OFFSET 扫描）；② 深分页（页号 ≥ 90000）20 次，对比 OFFSET 与 `/api/erp-api/order/cursor` 同一页耗时并校验前 5 次同页订单 ID 顺序一致；③ 游标首页带 `includeTotal=true` 的耗时与总数校验。2026-12-18 在独立测试库（127.0.0.1:23316 / `ci_qihang`，pageSize=10，总订单 1,000,000，写入 17.3s）的结果：OFFSET 随机页 200/200 成功，平均 960.7 ms、P50 935.0 ms、P95 1697.8 ms、P99 1878.0 ms、最大 2098.0 ms；深分页 OFFSET 平均 2000.9 ms / P95 2238.7 ms，游标平均 7.7 ms / P95 8.4 ms（约 259.9 倍），同页 ID 一致 5/5，游标首页含总数 162.3 ms。结果见 `results/pagination-benchmark-20261218-030454.md`。说明：此前 2026-12-17 版本只测 OFFSET 单基准（1,002,500 单、随机页平均 1278.2 ms、深分页平均 2151.4 ms），本轮改为 OFFSET vs 游标同页对照。
 
 ## AI 评测 `ai-eval-set.json` + `ai-eval.ps1`
 
@@ -121,9 +121,9 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 ```
 
 - 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，47 项断言（1~3 段检查：题量/ID/字段/分类/拒答与范围题、源码 `@Tool` 路由覆盖 23/23、admin 可读中台指标/趋势/拆解/洞察与工作台、scoped 账号访问中台 HTTP 被拦截、无授权账号读中台与工作台被拒绝；3b 段 7 项口径一致性校验：趋势 summary 与指标接口/衍生公式一致、店铺拆解合计与指标接口一致、净销售额/退款率/客单价公式、净销售额排名降序且 rank 连续、退款率排名降序、洞察 summary 对齐、洞察规则引擎输出；3c 段 16 项反例自测：指标名-数值绑定正反例（含数值互换、仅堆砌数字、表格本期/上期列错位，表格首列允许“该批订单成功退款”这类不超过 10 个非数字前缀修饰）、退款率百分比、TOP1 店铺与指标值、规则洞察异常类型/日期/建议一致性、无异常持续观察建议、缺货建议 SKU 引用）。
-- 在线层（`-Online`）逐题调用真实模型并断言工具命中/禁止工具/关键词/拒答词/图表/确定性核验/多轮/耗时。检查数为 `4-*` 段独立汇总，不混入离线层。真实执行需要 `.env` 中有效模型 key；脚本对同一用户已有对话/记忆整理返回的 HTTP 409 会等待重试（`-BusyWaitSeconds`，等待不计入耗时），对上游网络超时（`AI服务暂时不可用` 或 HTTP 5xx）做有限重试（`-MaxNetRetries`，默认 2 次）。
+- 在线层（`-Online`）逐题调用真实模型并断言工具命中/禁止工具/关键词/拒答词/图表/确定性核验/多轮/耗时，并解析每轮 `timing` SSE 事件（首 token、总耗时、工具耗时、模型耗时、工具调用数、缓存命中），汇总平均/P50/P95/最大。检查数为 `4-*` 段独立汇总，不混入离线层。真实执行需要 `.env` 中有效模型 key；脚本对同一用户已有对话/记忆整理返回的 HTTP 409 会等待重试（`-BusyWaitSeconds`，等待不计入耗时），对上游网络超时（`AI服务暂时不可用` 或 HTTP 5xx）做有限重试（`-MaxNetRetries`，默认 2 次）。脚本启动时统一控制台与管道为 UTF-8，避免在 GBK 等非 UTF-8 代码页下 mysql 返回的中文 JSON 转义引号被破坏、导致“缺少工具结果”的校验误判。
 - 确定性核验与图表一致性：`verify` / `followUp.verify` 通过 SSE `trace` 事件关联 `ai_memory_work` 中对应工具的原始入参与返回；金额/退款率/排名/最高退款率等数值按指标名分段绑定（Markdown 对比表优先读取“本期”列，禁止跨指标或跨列张冠李戴），规则洞察进一步校验异常类型/日期，以及建议主题、SKU 与回答内容一致；支付为 0 时退款率空值必须说明无值；每个 `chart` SSE 事件都与同轮工具返回逐项比对 `xAxis`/`series`/单位/标题；`followUp` 在同一 `sessionId` 发起第二轮并单独断言工具命中、关键词、日期范围与快照批次继承（T10 第二轮不再重复日期，要求继承首轮范围并返回退款率最高日期）。
-- 2026-12-17 真实模型（`deepseek-ai/DeepSeek-V4.1-Flash`）最终在线结果：`results/ai-eval-20261217-235610.json`（本地 4 家店铺演示快照，由 `seed-demo-analysis.ps1` 生成），离线 47/47 + 在线 53/53（合计 100/100）。在线指标：工具命中率 100%（53/53）、自动化评测通过率 100%、确定性校验 9/9、图表数据一致 14/14（21 个图表）、拒答/边界 9/9（100%）、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1、平均 6020 ms / P50 3862 ms / P95 16091 ms / 最大 36176 ms；0 次上游网络重试、0 次 409 等待。
+- 2026-12-18 真实模型（`deepseek-ai/DeepSeek-V4.1-Flash`）最新在线结果：`results/ai-eval-20261218-024642.json`（本地 4 家店铺演示快照，由 `seed-demo-analysis.ps1` 生成），离线 47/47 + 在线 53/53（合计 100/100）。在线指标：工具命中率 100%（53/53）、自动化评测通过率 100%、确定性校验 9/9、图表数据一致 14/14（16 个图表）、拒答/边界 9/9（100%）、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1、平均 5531 ms / P50 4064 ms / P95 17461 ms / 最大 32925 ms；延迟拆分（54 轮 timing）：首 token 平均 3412 ms / P95 12275 ms、工具累计平均 10 ms / P95 36 ms、模型平均 5387 ms / P95 17403 ms、工具调用 97 次（轮均 1.8）、缓存命中 1 次（1 轮）。
 - 本轮（质量打磨）在线结果暴露并修正的问题：复审反向验证发现原数值校验是全文数字匹配，构造“支付金额 50、成功退款 300、净销售额 250”的错误回答仍能通过；已改为指标名与对应数值绑定（表格按表头“本期”列取值）并增加 16 项离线正反例自测。此外修复店铺排行榜图表对 6 种 `sortBy` 的指标字段与单位映射（`paidAmount/paidOrders/refundRate/avgOrderValue` 此前错误回退为净销售额且单位固定为元），并补充 6 种指标图表单测。首轮 52/53 中 T03 在支付金额为 0、`refundRate` 为空时被脚本判为“汇总字段为空”；确认回答已明确写“无值/无法计算”后，将空值核验改为要求回答说明无值，重跑后全量通过。
 - 此前在线评测推动的产品侧修复继续保留：`MemoryTools.normalizeArguments` 按 schema 丢弃空字符串数值参数；`ChatService` 注入 Asia/Shanghai 当前日期并细化工具路由；`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间，避免后台记忆整理抢锁导致 409（极端静默后竞态已记入技术体检剩余风险）。
 - 评测会创建（已存在则复用）一个无角色、无菜单、无 `ef_scope` 的临时账号 `ai_eval_outsider` 用于验证越权拦截，脚本会清空它的角色绑定和 `ef_scope` 授权（走数据库），但不会删除该账号本身。

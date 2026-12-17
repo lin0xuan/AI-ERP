@@ -229,7 +229,7 @@ if ($NoSync) { Write-Host "已跳过数据中台同步（-NoSync）"; exit 0 }
 $login = Invoke-Api Post "/api/sys-api/login" @{ username = $Username; password = $Password; code = ""; uuid = "" }
 if (-not $login.token) { throw "管理员登录失败：$($login.msg)" }
 $token = [string]$login.token
-$sync = Invoke-Api Post "/api/erp-api/data-center/sync" $null $token
+$sync = Invoke-Api Post "/api/erp-api/data-center/sync?mode=full" $null $token
 if (-not (Ok $sync) -or "$($sync.data.status)" -ne "SUCCESS") { throw "数据中台同步失败：$($sync.msg) status=$($sync.data.status)" }
 Write-Host ("数据中台快照已发布：batch={0} rows={1} issues={2}" -f $sync.data.id, $sync.data.row_count, $sync.data.issue_count)
 

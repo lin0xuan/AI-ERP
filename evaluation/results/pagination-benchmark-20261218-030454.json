@@ -1,0 +1,71 @@
+{
+  "at": "2026-12-18T03:04:54",
+  "baseUrl": "http://127.0.0.1:8089",
+  "database": "ci_qihang",
+  "rows": 1000000,
+  "benchRows": 1000000,
+  "samples": 200,
+  "deepSamples": 20,
+  "pageSize": 10,
+  "maxPage": 100000,
+  "seedSeconds": 17.3,
+  "cursorIndexPresent": true,
+  "success": 200,
+  "failed": 0,
+  "firstFail": "",
+  "latencyMs": {
+    "avg": 960.7,
+    "p50": 935.0,
+    "p95": 1697.8,
+    "p99": 1878.0,
+    "max": 2098.0,
+    "throughputReqPerSec": 1.0
+  },
+  "deepPaging": {
+    "samples": 20,
+    "avg": 2000.9,
+    "p50": 2066.1,
+    "p95": 2238.7,
+    "p99": 2255.2,
+    "max": 2255.2
+  },
+  "offsetRandomPaging": {
+    "success": 200,
+    "failed": 0,
+    "latencyMs": {
+      "avg": 960.7,
+      "p50": 935.0,
+      "p95": 1697.8,
+      "p99": 1878.0,
+      "max": 2098.0,
+      "throughputReqPerSec": 1.0
+    }
+  },
+  "deepComparison": {
+    "pageFrom": 90000,
+    "pageSize": 10,
+    "offset": {
+      "samples": 20,
+      "avg": 2000.9,
+      "p50": 2066.1,
+      "p95": 2238.7,
+      "p99": 2255.2,
+      "max": 2255.2
+    },
+    "cursor": {
+      "samples": 20,
+      "avg": 7.7,
+      "p50": 7.8,
+      "p95": 8.4,
+      "p99": 8.5,
+      "max": 8.5
+    },
+    "cursorSuccess": 20,
+    "cursorFailed": 0,
+    "cursorFirstFail": "",
+    "samePageIdsChecked": 5,
+    "samePageIdsMatched": 5,
+    "cursorFirstPageWithTotalMs": 162.3,
+    "cursorRequestNote": "后续页 includeTotal=false，仅索引键集范围扫描；首页按需统计一次总数"
+  }
+}

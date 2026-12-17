@@ -78,6 +78,8 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
                 || "/api/sys-api/captchaImage".equals(url)
                 || "/favicon.ico".equals(url)
                 || "/home".equals(url)
+                || "/api/ops/health".equals(url)
+                || "/api/ops/health/live".equals(url)
                 || "/error".equals(url)
                 || url.endsWith("/oauth_callback")
                 || url.endsWith("/code_callback")

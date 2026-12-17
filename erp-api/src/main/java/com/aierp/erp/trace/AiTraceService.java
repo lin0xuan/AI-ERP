@@ -6,13 +6,17 @@ import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.stereotype.Service;
 
+import java.sql.DatabaseMetaData;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -34,8 +38,38 @@ public class AiTraceService {
         if (init) {
             new ResourceDatabasePopulator(new ClassPathResource("db/ai-trace.sql"))
                     .execute(Objects.requireNonNull(jdbc.getDataSource()));
+            ensureLatencyColumns();
         }
     }
+
+    /** 已有库升级：幂等补齐延迟观测列，失败不阻塞服务启动（主流程仍可记录 trace）。 */
+    private void ensureLatencyColumns() {
+        addColumnIfMissing("total_ms", "BIGINT");
+        addColumnIfMissing("first_token_ms", "BIGINT");
+        addColumnIfMissing("tool_ms", "BIGINT");
+        addColumnIfMissing("model_ms", "BIGINT");
+        addColumnIfMissing("tool_calls", "INT");
+        addColumnIfMissing("cache_hits", "INT");
+    }
+
+    private void addColumnIfMissing(String column, String ddl) {
+        try {
+            Boolean exists = jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+                DatabaseMetaData meta = connection.getMetaData();
+                for (String table : new String[]{"ai_trace_run", "AI_TRACE_RUN"}) {
+                    for (String col : new String[]{column, column.toUpperCase(Locale.ROOT)}) {
+                        try (var rs = meta.getColumns(null, null, table, col)) {
+                            if (rs.next()) return true;
+                        }
+                    }
+                }
+                return false;
+            });
+            if (!Boolean.TRUE.equals(exists)) jdbc.execute("ALTER TABLE ai_trace_run ADD COLUMN " + column + " " + ddl);
+        } catch (RuntimeException ignored) { }
+    }
+
+    public record Latency(long totalMs, long firstTokenMs, long toolMs, long modelMs, int toolCalls, int cacheHits) {}
 
     public String start(long user, String session, String input, String model) {
         String id = UUID.randomUUID().toString();
@@ -69,9 +103,80 @@ public class AiTraceService {
     }
 
     public void finish(String run, String output, String status, String error) {
+        finish(run, output, status, error, null);
+    }
+
+    /** 收尾时一次性写入延迟拆分；旧调用方传 null 时保持兼容。 */
+    public void finish(String run, String output, String status, String error, Latency latency) {
         String message = error == null ? null : clip(error, 500);
-        jdbc.update("UPDATE ai_trace_run SET output_text=?,status=?,finished_at=?,error_message=? WHERE id=? AND status='RUNNING'",
-                clip(MemoryPolicy.redact(output), 20000), status, System.currentTimeMillis(), message, run);
+        if (latency == null) {
+            jdbc.update("UPDATE ai_trace_run SET output_text=?,status=?,finished_at=?,error_message=? WHERE id=? AND status='RUNNING'",
+                    clip(MemoryPolicy.redact(output), 20000), status, System.currentTimeMillis(), message, run);
+            return;
+        }
+        jdbc.update("UPDATE ai_trace_run SET output_text=?,status=?,finished_at=?,error_message=?,total_ms=?,first_token_ms=?,tool_ms=?,model_ms=?,tool_calls=?,cache_hits=? WHERE id=? AND status='RUNNING'",
+                clip(MemoryPolicy.redact(output), 20000), status, System.currentTimeMillis(), message,
+                latency.totalMs(), latency.firstTokenMs(), latency.toolMs(), latency.modelMs(), latency.toolCalls(), latency.cacheHits(), run);
+    }
+
+    /** 当前用户最近 runs 的延迟汇总：首 token、总耗时、工具耗时、模型耗时、工具调用次数与缓存命中。 */
+    public Map<String, Object> latencySummary(long user, String session, int days) {
+        int boundedDays = Math.max(1, Math.min(90, days));
+        long since = System.currentTimeMillis() - boundedDays * 86400_000L;
+        String normalizedSession = session == null || session.isBlank() ? null : session;
+        var rows = jdbc.queryForList("SELECT total_ms,first_token_ms,tool_ms,model_ms,tool_calls,cache_hits,status FROM ai_trace_run "
+                        + "WHERE user_id=? AND started_at>=? AND total_ms IS NOT NULL AND (? IS NULL OR session_id=?) ORDER BY started_at DESC LIMIT 1000",
+                user, since, normalizedSession, normalizedSession);
+        List<Long> totals = new ArrayList<>(), firstTokens = new ArrayList<>(), toolTimes = new ArrayList<>(), modelTimes = new ArrayList<>();
+        long toolCalls = 0, cacheHits = 0, failed = 0;
+        for (var row : rows) {
+            totals.add(longValue(row.get("total_ms")));
+            firstTokens.add(longValue(row.get("first_token_ms")));
+            toolTimes.add(longValue(row.get("tool_ms")));
+            modelTimes.add(longValue(row.get("model_ms")));
+            toolCalls += longValue(row.get("tool_calls"));
+            cacheHits += longValue(row.get("cache_hits"));
+            if (!"COMPLETED".equals(String.valueOf(row.get("status")))) failed++;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("days", boundedDays);
+        result.put("sessionId", normalizedSession);
+        result.put("runs", rows.size());
+        result.put("failed", failed);
+        result.put("avgToolCalls", round(rows.isEmpty() ? 0 : toolCalls / (double) rows.size()));
+        result.put("cacheHits", cacheHits);
+        result.put("total", stats(totals));
+        result.put("firstToken", stats(firstTokens));
+        result.put("tool", stats(toolTimes));
+        result.put("model", stats(modelTimes));
+        return result;
+    }
+
+    private static long longValue(Object value) {
+        if (value == null) return 0;
+        return ((Number) value).longValue();
+    }
+
+    private static Map<String, Object> stats(List<Long> values) {
+        if (values.isEmpty()) return Map.of("avg", 0, "p50", 0, "p95", 0, "max", 0);
+        List<Long> sorted = new ArrayList<>(values);
+        sorted.sort(Comparator.naturalOrder());
+        double avg = values.stream().mapToLong(Long::longValue).average().orElse(0);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("avg", round(avg));
+        out.put("p50", percentile(sorted, 0.50));
+        out.put("p95", percentile(sorted, 0.95));
+        out.put("max", sorted.get(sorted.size() - 1));
+        return out;
+    }
+
+    private static long percentile(List<Long> sorted, double p) {
+        int index = Math.min(sorted.size() - 1, Math.max(0, (int) Math.ceil(p * sorted.size()) - 1));
+        return sorted.get(index);
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 
     public Map<String, Object> run(long user, String id) {

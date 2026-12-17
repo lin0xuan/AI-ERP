@@ -4,5 +4,6 @@ import com.aierp.common.AjaxResult;import com.aierp.erp.trace.AiTraceService;imp
  private final AiTraceService service;
  @GetMapping public AjaxResult list(@RequestParam(required=false) String sessionId){return AjaxResult.success(service.list(getUserId(),sessionId));}
  @GetMapping("/{id}") public AjaxResult detail(@PathVariable String id){return AjaxResult.success(service.run(getUserId(),id));}
+ @GetMapping("/metrics") public AjaxResult metrics(@RequestParam(required=false) String sessionId,@RequestParam(defaultValue="7") int days){return AjaxResult.success(service.latencySummary(getUserId(),sessionId,days));}
  @ExceptionHandler(IllegalArgumentException.class) public AjaxResult invalid(IllegalArgumentException ex){return AjaxResult.error(ex.getMessage());}
 }
