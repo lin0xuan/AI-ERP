@@ -1,0 +1,29 @@
+{
+  "at": "2026-12-17T12:52:31",
+  "baseUrl": "http://127.0.0.1:8089",
+  "database": "ci_qihang",
+  "rows": 1002500,
+  "benchRows": 1000000,
+  "samples": 200,
+  "pageSize": 10,
+  "maxPage": 100250,
+  "seedSeconds": 19.5,
+  "success": 200,
+  "failed": 0,
+  "firstFail": "",
+  "latencyMs": {
+    "avg": 1278.2,
+    "p50": 1265.1,
+    "p95": 2212.1,
+    "p99": 2760.4,
+    "max": 3612.1,
+    "throughputReqPerSec": 0.8
+  },
+  "deepPaging": {
+    "pageFrom": 90225,
+    "samples": 20,
+    "avg": 2151.4,
+    "p95": 2228.1,
+    "max": 2271.3
+  }
+}

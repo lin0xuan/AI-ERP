@@ -27,7 +27,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 if (-not $MysqlPassword) { throw "请先设置环境变量 MYSQL_PASSWORD" }
-if (-not (Test-Path -LiteralPath $MysqlPath)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
+if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -ErrorAction SilentlyContinue)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
 
 $script:results = [System.Collections.Generic.List[object]]::new()
 

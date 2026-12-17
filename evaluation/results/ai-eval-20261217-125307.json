@@ -1,6 +1,6 @@
 {
-  "run": "20261217-122104",
-  "time": "2026-12-17T12:21:05",
+  "run": "20261217-125307",
+  "time": "2026-12-17T12:53:07",
   "baseUrl": "http://127.0.0.1:8088",
   "evalFile": "ai-eval-set.json",
   "offline": {
@@ -111,7 +111,7 @@
         "check": "无授权账号读中台指标被拒绝",
         "pass": true,
         "expected": "code!=200",
-        "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-17T04:21:05.540Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/data-center/metrics\"\r\n}"
+        "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-17T04:53:07.796Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/data-center/metrics\"\r\n}"
       },
       {
         "step": "3-权限边界",
@@ -155,6 +155,7 @@
     "reason": "未传 -Online",
     "pass": 0,
     "total": 0,
+    "metrics": null,
     "rows": []
   }
 }

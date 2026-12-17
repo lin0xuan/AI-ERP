@@ -2,11 +2,17 @@
 # 商品来自 DummyJSON 与 Fake Store API。订单、库存和会员是按这些商品在本地生成的，不是别人的真实订单。
 param(
     [string]$MysqlPassword = $env:MYSQL_PASSWORD,
-    [int]$OrderCount = 2500
+    [int]$OrderCount = 2500,
+    [string]$MysqlPath = "C:\00x_app\environment\mysql-8.4.11\mysql-8.4.11-winx64\bin\mysql.exe",
+    [string]$MysqlHost = "127.0.0.1",
+    [int]$MysqlPort = 3306,
+    [string]$MysqlUser = "root",
+    [string]$Database = "qihang-erp"
 )
 
 $ErrorActionPreference = "Stop"
 if (-not $MysqlPassword) { throw "请设置环境变量 MYSQL_PASSWORD" }
+if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -ErrorAction SilentlyContinue)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dataDir = Join-Path $root "data"
@@ -87,7 +93,8 @@ foreach ($p in $fake) {
     $n++
 }
 
-$mysql = "C:\00x_app\environment\mysql-8.4.11\mysql-8.4.11-winx64\bin\mysql.exe"
+$mysql = $MysqlPath
+$mysqlArgs = @("--host=$MysqlHost", "--port=$MysqlPort", "--user=$MysqlUser", "--password=$MysqlPassword", "--protocol=TCP", "--default-character-set=utf8mb4", $Database)
 $sqlFile = Join-Path $dataDir "import.sql"
 $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine("SET NAMES utf8mb4;")
@@ -190,6 +197,6 @@ if ($orderRows.Count -gt 0) {
 [System.IO.File]::WriteAllText($sqlFile, $sb.ToString(), (New-Object System.Text.UTF8Encoding $false))
 Write-Host "SQL 写入 $sqlFile 大小 $((Get-Item $sqlFile).Length)"
 
-cmd /c "`"$mysql`" --user=root --password=$MysqlPassword --host=127.0.0.1 --port=3306 --protocol=TCP --default-character-set=utf8mb4 qihang-erp < `"$sqlFile`""
+Get-Content -LiteralPath $sqlFile -Raw -Encoding UTF8 | & $mysql @mysqlArgs
 if ($LASTEXITCODE -ne 0) { throw "导入失败，退出码 $LASTEXITCODE" }
-& $mysql --user=root --password=$MysqlPassword --host=127.0.0.1 --port=3306 --protocol=TCP --default-character-set=utf8mb4 qihang-erp -e "SELECT 'goods' t, COUNT(*) c FROM o_goods WHERE goods_num LIKE 'DJ%' OR goods_num LIKE 'FS%' UNION ALL SELECT 'sku', COUNT(*) FROM o_goods_sku WHERE sku_code LIKE 'DJ%' OR sku_code LIKE 'FS%' UNION ALL SELECT 'inventory', COUNT(*) FROM o_goods_inventory WHERE sku_code LIKE 'DJ%' OR sku_code LIKE 'FS%' UNION ALL SELECT 'orders', COUNT(*) FROM o_order WHERE order_num LIKE 'EVAL-%' UNION ALL SELECT 'items', COUNT(*) FROM o_order_item WHERE order_num LIKE 'EVAL-%' UNION ALL SELECT 'members', COUNT(*) FROM oms_shop_member WHERE phone LIKE '1380000%';"
+& $mysql @mysqlArgs "-e" "SELECT 'goods' t, COUNT(*) c FROM o_goods WHERE goods_num LIKE 'DJ%' OR goods_num LIKE 'FS%' UNION ALL SELECT 'sku', COUNT(*) FROM o_goods_sku WHERE sku_code LIKE 'DJ%' OR sku_code LIKE 'FS%' UNION ALL SELECT 'inventory', COUNT(*) FROM o_goods_inventory WHERE sku_code LIKE 'DJ%' OR sku_code LIKE 'FS%' UNION ALL SELECT 'orders', COUNT(*) FROM o_order WHERE order_num LIKE 'EVAL-%' UNION ALL SELECT 'items', COUNT(*) FROM o_order_item WHERE order_num LIKE 'EVAL-%' UNION ALL SELECT 'members', COUNT(*) FROM oms_shop_member WHERE phone LIKE '1380000%';"

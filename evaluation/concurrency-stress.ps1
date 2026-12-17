@@ -120,17 +120,36 @@ function Run-ConcurrentPost {
 function Summarize-Run {
     param([string]$Id, [string]$Title, [object[]]$Responses, [double]$WallMs)
     $okCount = @($Responses | Where-Object { $_.code -eq 200 }).Count
-    $failCount = $Responses.Count - $okCount
+    $bizResponses = @($Responses | Where-Object { $_.code -eq 2001 })
+    $bizCount = $bizResponses.Count
+    $badResponses = @($Responses | Where-Object { $_.code -ne 200 -and $_.code -ne 2001 })
+    $badCount = $badResponses.Count
     $ms = [double[]]@($Responses | ForEach-Object { [double]$_.ms })
+    $topBizMsg = ""
+    if ($bizCount -gt 0) { $topBizMsg = [string](@($bizResponses | Group-Object msg | Sort-Object Count -Descending | Select-Object -First 1)[0]).Name }
+    $badDetail = ""
+    if ($badCount -gt 0) { $badDetail = (@($badResponses | Group-Object { "$($_.code):$($_.msg)" } | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join "; ") }
     $m = [pscustomobject]@{
-        id = $Id; title = $Title; concurrency = $Responses.Count; success = $okCount; rejected = $failCount
+        id = $Id; title = $Title; concurrency = $Responses.Count; success = $okCount; rejected = $Responses.Count - $okCount
+        bizRejected = $bizCount; unexpected = $badCount; unexpectedDetail = $badDetail
         wallMs = [Math]::Round($WallMs, 1); throughput = [Math]::Round($Responses.Count / ($WallMs / 1000.0), 1)
         p50 = (Percentile $ms 0.50); p95 = (Percentile $ms 0.95); p99 = (Percentile $ms 0.99); max = [Math]::Round(($ms | Measure-Object -Maximum).Maximum, 1)
-        topMsg = (@($Responses | Where-Object { $_.code -ne 200 } | Group-Object msg | Sort-Object Count -Descending | Select-Object -First 1)[0]).Name
+        topMsg = $topBizMsg
     }
     $script:metrics.Add($m)
-    Write-Host ("--- {0} {1}: 并发={2} 成功={3} 拒绝={4} 总耗时={5}ms 吞吐={6}req/s P50={7} P95={8} P99={9}ms 主要拒绝原因={10}" -f $Id, $Title, $m.concurrency, $m.success, $m.rejected, $m.wallMs, $m.throughput, $m.p50, $m.p95, $m.p99, $m.topMsg)
+    Write-Host ("--- {0} {1}: 并发={2} 成功={3} 业务拒绝(2001)={4} 其他异常={5} 总耗时={6}ms 吞吐={7}req/s P50={8} P95={9} P99={10}ms 主要业务拒绝原因={11}" -f $Id, $Title, $m.concurrency, $m.success, $m.bizRejected, $m.unexpected, $m.wallMs, $m.throughput, $m.p50, $m.p95, $m.p99, $m.topMsg)
+    if ($badCount -gt 0) { Write-Host ("    !! 非预期响应（HTTP 500/超时/其他）：{0}" -f $badDetail) }
     return $m
+}
+
+# 按实际响应分类：成功(code=200)、业务拒绝(code=2001)、其他异常（含 -1 的 HTTP 错误/超时及其它业务码）
+function Code-Breakdown {
+    param([object[]]$Responses)
+    $ok = @($Responses | Where-Object { $_.code -eq 200 }).Count
+    $biz = @($Responses | Where-Object { $_.code -eq 2001 }).Count
+    $bad = @($Responses | Where-Object { $_.code -ne 200 -and $_.code -ne 2001 })
+    $detail = (@($bad | Group-Object { "$($_.code):$($_.msg)" } | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join "; ")
+    return [pscustomobject]@{ ok = $ok; biz = $biz; bad = $bad.Count; badDetail = $detail }
 }
 
 # ---------- 0. 准备 ----------
@@ -204,6 +223,8 @@ $bodies = 1..$Concurrency | ForEach-Object { $body }
 $sw = [System.Diagnostics.Stopwatch]::StartNew(); $res = Run-ConcurrentPost "/api/erp-api/operations/documents/$doc1/actions" $bodies $admin $Concurrency; $sw.Stop()
 $m = Summarize-Run "S1" "同一出库单并发记账" $res $sw.Elapsed.TotalMilliseconds
 Check "S1" "恰好 1 次成功，其余被乐观锁/状态机拒绝" ((@($res | Where-Object { $_.code -eq 200 }).Count -eq 1)) "1" (@($res | Where-Object { $_.code -eq 200 }).Count)
+$b1 = Code-Breakdown $res
+Check "S1" "其余 $($Concurrency - 1) 次均为业务拒绝 code=2001，无 HTTP 500/超时/其他异常" (($b1.biz -eq $Concurrency - 1) -and ($b1.bad -eq 0)) "$($Concurrency - 1)|0" "$($b1.biz)|$($b1.bad)"
 Check "S1" "库存只扣一次：10→7" ((Sql-Scalar "SELECT quantity FROM o_goods_inventory WHERE id=$inv1") -eq "7") "7" (Sql-Scalar "SELECT quantity FROM o_goods_inventory WHERE id=$inv1")
 Check "S1" "该单库存流水唯一（1 条 -3）" ((Sql-Scalar "SELECT CONCAT(COUNT(*),'|',COALESCE(SUM(quantity_delta),0)) FROM ef_stock_ledger WHERE source='$doc1'") -eq "1|-3") "1|-3" (Sql-Scalar "SELECT CONCAT(COUNT(*),'|',COALESCE(SUM(quantity_delta),0)) FROM ef_stock_ledger WHERE source='$doc1'")
 Check "S1" "库存余额=7.00" ((Sql-Scalar "SELECT ROUND(stock_value,2) FROM ef_stock_balance WHERE inventory_id=$inv1") -eq "7.00") "7.00" (Sql-Scalar "SELECT ROUND(stock_value,2) FROM ef_stock_balance WHERE inventory_id=$inv1")
@@ -228,6 +249,8 @@ $bodies = 1..$Concurrency | ForEach-Object { $body }
 $sw = [System.Diagnostics.Stopwatch]::StartNew(); $res = Run-ConcurrentPost "/api/erp-api/operations/documents/$doc2/actions" $bodies $admin $Concurrency; $sw.Stop()
 $m = Summarize-Run "S2" "同一采购单并发收货" $res $sw.Elapsed.TotalMilliseconds
 Check "S2" "恰好 1 次成功，其余被拒" ((@($res | Where-Object { $_.code -eq 200 }).Count -eq 1)) "1" (@($res | Where-Object { $_.code -eq 200 }).Count)
+$b2 = Code-Breakdown $res
+Check "S2" "其余 $($Concurrency - 1) 次均为业务拒绝 code=2001，无 HTTP 500/超时/其他异常" (($b2.biz -eq $Concurrency - 1) -and ($b2.bad -eq 0)) "$($Concurrency - 1)|0" "$($b2.biz)|$($b2.bad)"
 Check "S2" "库存只加一次：0→10" ((Sql-Scalar "SELECT quantity FROM o_goods_inventory WHERE id=$inv2") -eq "10") "10" (Sql-Scalar "SELECT quantity FROM o_goods_inventory WHERE id=$inv2")
 Check "S2" "入库流水唯一（1 条 +10）" ((Sql-Scalar "SELECT CONCAT(COUNT(*),'|',COALESCE(SUM(quantity_delta),0)) FROM ef_stock_ledger WHERE source='$doc2'") -eq "1|10") "1|10" (Sql-Scalar "SELECT CONCAT(COUNT(*),'|',COALESCE(SUM(quantity_delta),0)) FROM ef_stock_ledger WHERE source='$doc2'")
 Check "S2" "采购单状态=3（已完成）" ((Sql-Scalar "SELECT status FROM erp_purchase_order WHERE id=(SELECT purchase_id FROM ef_document WHERE id='$doc2')") -eq "3") "3" (Sql-Scalar "SELECT status FROM erp_purchase_order WHERE id=(SELECT purchase_id FROM ef_document WHERE id='$doc2')")
@@ -271,6 +294,8 @@ $sw.Stop()
 $m = Summarize-Run "S3" "并发抢购 10 件库存" $res $sw.Elapsed.TotalMilliseconds
 $ok3 = @($res | Where-Object { $_.code -eq 200 }).Count
 Check "S3" "恰好 10 次成功，其余被库存不足拒绝" ($ok3 -eq 10) "10" $ok3
+$b3 = Code-Breakdown $res
+Check "S3" "其余 $($Concurrency - 10) 次均为业务拒绝 code=2001（库存不足），无 HTTP 500/超时/其他异常" (($b3.biz -eq $Concurrency - 10) -and ($b3.bad -eq 0)) "$($Concurrency - 10)|0" "$($b3.biz)|$($b3.bad)"
 Check "S3" "库存归零、无负数、available=quantity-locked" ((Sql-Scalar "SELECT CONCAT(quantity,'|',locked_quantity,'|',available_quantity) FROM o_goods_inventory WHERE id=$inv3") -eq "0|0|0") "0|0|0" (Sql-Scalar "SELECT CONCAT(quantity,'|',locked_quantity,'|',available_quantity) FROM o_goods_inventory WHERE id=$inv3")
 $issued = Sql-Scalar "SELECT CONCAT(COUNT(*),'|',COALESCE(SUM(quantity_delta),0)) FROM ef_stock_ledger WHERE inventory_id=$inv3 AND quantity_delta<0"
 Check "S3" "出库流水 10 条、合计 -10" ($issued -eq "10|-10") "10|-10" $issued
@@ -291,6 +316,8 @@ $distinctIds = @($res | Where-Object { $_.code -eq 200 } | ForEach-Object { [str
 Check "S4" "数据库只生成 1 张单据" ($rows -eq "1") "1" $rows
 Check "S4" "所有成功响应指向同一张单据" ($distinctIds -le 1) "<=1" $distinctIds
 Check "S4" "无 HTTP 500 / 未处理异常" ((@($res | Where-Object { $_.code -eq -1 }).Count) -eq 0) "0" (@($res | Where-Object { $_.code -eq -1 }).Count)
+$b4 = Code-Breakdown $res
+Check "S4" "全部响应均为成功或业务拒绝（200/2001），无其他异常" (($b4.ok + $b4.biz -eq $Concurrency) -and ($b4.bad -eq 0)) "$($Concurrency)|0" "$($b4.ok + $b4.biz)|$($b4.bad)"
 
 # =====================================================================
 # S5 订单列表分页查询基准（evaluation 数据集 2500 单）
@@ -340,9 +367,14 @@ $md.Add("- 结果：**$pass / $($script:results.Count) 通过，$fail 失败**")
 $md.Add("")
 $md.Add("## 一、压测指标")
 $md.Add("")
-$md.Add("| 场景 | 并发 | 成功 | 拒绝 | 总耗时(ms) | 吞吐(req/s) | P50(ms) | P95(ms) | P99(ms) | 最大(ms) |")
-$md.Add("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-foreach ($x in $script:metrics) { $md.Add("| $($x.id) $($x.title) | $($x.concurrency) | $($x.success) | $($x.rejected) | $($x.wallMs) | $($x.throughput) | $($x.p50) | $($x.p95) | $($x.p99) | $($x.max) |") }
+$md.Add("| 场景 | 并发 | 成功(200) | 业务拒绝(2001) | 其他异常 | 总耗时(ms) | 吞吐(req/s) | P50(ms) | P95(ms) | P99(ms) | 最大(ms) |")
+$md.Add("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+foreach ($x in $script:metrics) {
+    $bizCell = "-"; $badCell = "-"
+    if ($null -ne $x.PSObject.Properties["bizRejected"] -and $null -ne $x.bizRejected) { $bizCell = $x.bizRejected }
+    if ($null -ne $x.PSObject.Properties["unexpected"] -and $null -ne $x.unexpected) { $badCell = $x.unexpected }
+    $md.Add("| $($x.id) $($x.title) | $($x.concurrency) | $($x.success) | $bizCell | $badCell | $($x.wallMs) | $($x.throughput) | $($x.p50) | $($x.p95) | $($x.p99) | $($x.max) |")
+}
 $md.Add("")
 $md.Add("## 二、断言明细")
 $md.Add("")
@@ -352,10 +384,22 @@ foreach ($c in $script:results) { $st = "FAIL"; if ($c.pass) { $st = "PASS" }; $
 $md.Add("")
 $md.Add("## 三、结论与说明")
 $md.Add("")
-$md.Add("- 写路径并发安全性由三层保障：ef_document.version 乐观锁（WHERE version=? 条件更新）、o_goods_inventory 行锁（FOR UPDATE）、ef_stock_ledger 以业务键为主键的幂等流水。三个并发场景均验证成功。")
-$md.Add("- S1/S2/S3 的拒绝响应都是业务错误（code=2001），没有 HTTP 500；S4 验证了同一 requestKey 的并发重试只落地一张单据。")
+$m1 = @($script:metrics | Where-Object { $_.id -eq "S1" })[0]
+$m2 = @($script:metrics | Where-Object { $_.id -eq "S2" })[0]
+$m3 = @($script:metrics | Where-Object { $_.id -eq "S3" })[0]
+$m4 = @($script:metrics | Where-Object { $_.id -eq "S4" })[0]
+$md.Add("- 写路径并发安全性由三层保障：ef_document.version 乐观锁（WHERE version=? 条件更新）、o_goods_inventory 行锁（FOR UPDATE）、ef_stock_ledger 以业务键为主键的幂等流水。")
+$md.Add("- 响应分类（脚本按实际响应统计）：S1 成功 $($m1.success) / 业务拒绝(2001) $($m1.bizRejected) / 其他异常 $($m1.unexpected)；S2 成功 $($m2.success) / 业务拒绝(2001) $($m2.bizRejected) / 其他异常 $($m2.unexpected)；S3 成功 $($m3.success) / 业务拒绝(2001) $($m3.bizRejected) / 其他异常 $($m3.unexpected)；S4 成功 $($m4.success) / 业务拒绝(2001) $($m4.bizRejected) / 其他异常 $($m4.unexpected)。")
+$bizTotal = $m1.bizRejected + $m2.bizRejected + $m3.bizRejected
+$badTotal = $m1.unexpected + $m2.unexpected + $m3.unexpected + $m4.unexpected
+if ($badTotal -eq 0 -and $bizTotal -gt 0) { $md.Add("- S1～S3 未成功的请求全部为业务拒绝（code=2001），四个并发场景均无 HTTP 500、超时或其他异常。") }
+elseif ($badTotal -gt 0) { $md.Add("- **注意**：存在 $badTotal 条非预期响应（HTTP 500/超时/其他），明细见 JSON 的 unexpectedDetail 字段。") }
+else { $md.Add("- 本次运行没有产生业务拒绝响应。") }
+$topDetails = @($m1, $m2, $m3 | Where-Object { $_.topMsg } | ForEach-Object { "$($_.id): $($_.topMsg)" }) -join "；"
+if ($topDetails) { $md.Add("- 主要业务拒绝原因：$topDetails") }
+$md.Add("- S4 验证了同一 requestKey 的并发重试只落地一张单据；本次 $($m4.success) 个成功响应、$($m4.bizRejected) 个业务拒绝。")
 $md.Add("- 同单并发电子面单取号（100 并发仅一次有效平台取号）依赖外部平台凭证，HTTP 压测无法直接覆盖；该路径已由 PlatformEwaybillControllerTest.getCodeRejectsWhenAtomicClaimLosesRace 与 PlatformEwaybillTransactionIntegrationTest 自动化用例验证（mvn test 中执行）。")
-$md.Add("- 分页基准为 2500 单的测评数据集，不代表百万级；百万级需先造数后再测，报告中不虚报。")
+$md.Add("- 分页基准为 $orderTotal 单的测评数据集，不代表百万级；百万级需先造数后再测，报告中不虚报。")
 $md.Add("")
 $md.Add("原始数据：" + (Split-Path -Leaf $jsonOut))
 $mdPath = Join-Path $outDir "concurrency-report-$stamp.md"

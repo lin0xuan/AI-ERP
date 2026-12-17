@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-17T12:21:04",
-  "run": "1217122027",
+  "at": "2026-12-17T12:42:49",
+  "run": "1217124268",
   "baseUrl": "http://127.0.0.1:8088",
   "concurrency": 100,
   "orderTotal": 2500,
-  "total": 19,
-  "passed": 19,
+  "total": 23,
+  "passed": 23,
   "failed": 0,
   "metrics": [
     {
@@ -14,12 +14,15 @@
       "concurrency": 100,
       "success": 1,
       "rejected": 99,
-      "wallMs": 613.6,
-      "throughput": 163.0,
-      "p50": 8.8,
-      "p95": 19.0,
-      "p99": 42.1,
-      "max": 42.7,
+      "bizRejected": 99,
+      "unexpected": 0,
+      "unexpectedDetail": "",
+      "wallMs": 883.4,
+      "throughput": 113.2,
+      "p50": 12.8,
+      "p95": 39.6,
+      "p99": 48.6,
+      "max": 56.3,
       "topMsg": "单据已变化，请刷新后重试"
     },
     {
@@ -28,12 +31,15 @@
       "concurrency": 100,
       "success": 1,
       "rejected": 99,
-      "wallMs": 534.9,
-      "throughput": 186.9,
-      "p50": 7.7,
-      "p95": 15.7,
-      "p99": 28.7,
-      "max": 29.4,
+      "bizRejected": 99,
+      "unexpected": 0,
+      "unexpectedDetail": "",
+      "wallMs": 756.9,
+      "throughput": 132.1,
+      "p50": 10.0,
+      "p95": 26.4,
+      "p99": 40.7,
+      "max": 44.6,
       "topMsg": "单据已变化，请刷新后重试"
     },
     {
@@ -42,12 +48,15 @@
       "concurrency": 100,
       "success": 10,
       "rejected": 90,
-      "wallMs": 632.3,
-      "throughput": 158.2,
-      "p50": 7.6,
-      "p95": 13.5,
-      "p99": 16.5,
-      "max": 18.8,
+      "bizRejected": 90,
+      "unexpected": 0,
+      "unexpectedDetail": "",
+      "wallMs": 724.6,
+      "throughput": 138.0,
+      "p50": 8.7,
+      "p95": 18.9,
+      "p99": 44.7,
+      "max": 45.7,
       "topMsg": "可用库存不足、解锁超量或数量超限"
     },
     {
@@ -56,13 +65,16 @@
       "concurrency": 100,
       "success": 100,
       "rejected": 0,
-      "wallMs": 624.1,
-      "throughput": 160.2,
-      "p50": 6.5,
-      "p95": 15.4,
-      "p99": 28.0,
-      "max": 29.2,
-      "topMsg": null
+      "bizRejected": 0,
+      "unexpected": 0,
+      "unexpectedDetail": "",
+      "wallMs": 736.5,
+      "throughput": 135.8,
+      "p50": 7.5,
+      "p95": 22.2,
+      "p99": 30.2,
+      "max": 31.1,
+      "topMsg": ""
     },
     {
       "id": "S5",
@@ -70,12 +82,12 @@
       "concurrency": 1,
       "success": 200,
       "rejected": 0,
-      "wallMs": 2789.6,
-      "throughput": 71.7,
-      "p50": 13.5,
-      "p95": 17.4,
-      "p99": 23.0,
-      "max": 42.2,
+      "wallMs": 2880.0,
+      "throughput": 69.4,
+      "p50": 13.9,
+      "p95": 17.2,
+      "p99": 26.4,
+      "max": 96.5,
       "topMsg": ""
     }
   ],
@@ -93,6 +105,13 @@
       "pass": true,
       "expected": "1",
       "actual": "1"
+    },
+    {
+      "step": "S1",
+      "check": "其余 99 次均为业务拒绝 code=2001，无 HTTP 500/超时/其他异常",
+      "pass": true,
+      "expected": "99|0",
+      "actual": "99|0"
     },
     {
       "step": "S1",
@@ -131,6 +150,13 @@
     },
     {
       "step": "S2",
+      "check": "其余 99 次均为业务拒绝 code=2001，无 HTTP 500/超时/其他异常",
+      "pass": true,
+      "expected": "99|0",
+      "actual": "99|0"
+    },
+    {
+      "step": "S2",
       "check": "库存只加一次：0→10",
       "pass": true,
       "expected": "10",
@@ -163,6 +189,13 @@
       "pass": true,
       "expected": "10",
       "actual": "10"
+    },
+    {
+      "step": "S3",
+      "check": "其余 90 次均为业务拒绝 code=2001（库存不足），无 HTTP 500/超时/其他异常",
+      "pass": true,
+      "expected": "90|0",
+      "actual": "90|0"
     },
     {
       "step": "S3",
@@ -205,6 +238,13 @@
       "pass": true,
       "expected": "0",
       "actual": "0"
+    },
+    {
+      "step": "S4",
+      "check": "全部响应均为成功或业务拒绝（200/2001），无其他异常",
+      "pass": true,
+      "expected": "100|0",
+      "actual": "100|0"
     },
     {
       "step": "S5",

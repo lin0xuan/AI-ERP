@@ -1,6 +1,6 @@
 {
-  "at": "2026-12-17T12:20:48",
-  "run": "1217122095",
+  "at": "2026-12-17T12:53:06",
+  "run": "1217125386",
   "baseUrl": "http://127.0.0.1:8088",
   "total": 43,
   "passed": 43,
@@ -39,14 +39,14 @@
       "check": "商品/SKU 已落库",
       "pass": true,
       "expected": "goods>0,sku>0",
-      "actual": "goodsId=239 skuId=266"
+      "actual": "goodsId=248 skuId=275"
     },
     {
       "step": "1-商品创建",
       "check": "准备供应商与库存行",
       "pass": true,
       "expected": "supplier>0,inventory>0",
-      "actual": "supplierId=12 inventoryId=224"
+      "actual": "supplierId=13 inventoryId=233"
     },
     {
       "step": "1-商品创建",

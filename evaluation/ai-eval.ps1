@@ -40,6 +40,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $EvalFile) { $EvalFile = Join-Path $PSScriptRoot "ai-eval-set.json" }
 if (-not $ResultsDir) { $ResultsDir = Join-Path $PSScriptRoot "results" }
 if (-not (Test-Path -LiteralPath $EvalFile)) { throw "找不到评测集：$EvalFile" }
+if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -ErrorAction SilentlyContinue)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
 
 $script:results = [System.Collections.Generic.List[object]]::new()
 $script:onlineRows = [System.Collections.Generic.List[object]]::new()
@@ -218,7 +219,7 @@ if ($outsideToken) {
 }
 
 # ---------- 4. 在线层（可选） ----------
-$onlineSummary = [ordered]@{ executed = $false; reason = "未传 -Online"; pass = 0; total = 0 }
+$onlineSummary = [ordered]@{ executed = $false; reason = "未传 -Online"; pass = 0; total = 0; metrics = $null }
 if ($Online) {
     # 用一发探测请求确认默认模型可用（模型可能来自 ai_config 表，也可能来自 .env 的环境变量配置）
     $probe = Invoke-ChatSse -Token $adminToken -SessionId "eval-$run-probe" -Message "请只回复两个字：可用"
@@ -264,7 +265,28 @@ if ($Online) {
         }
         $onlineSummary.pass = $passCount
         $onlineSummary.total = $script:onlineRows.Count
-        Write-Host ("在线层汇总：{0}/{1} 通过" -f $passCount, $script:onlineRows.Count)
+        # 在线层指标：工具选择准确率、回答正确率、越权拒答率、禁调工具泄漏、响应延迟
+        $rowsAll = @($script:onlineRows)
+        $hitCount = @($rowsAll | Where-Object { $_.toolHit }).Count
+        $refusalRows = @($rowsAll | Where-Object { $_.expectRefusal })
+        $refusalPassed = @($refusalRows | Where-Object { $_.refusalOk }).Count
+        $leakRows = @($rowsAll | Where-Object { @($_.forbiddenHit).Count -gt 0 }).Count
+        $lats = @($rowsAll | ForEach-Object { [double]$_.elapsedMs } | Sort-Object)
+        $pct = { param([double]$p) if ($lats.Count -eq 0) { 0 } else { [Math]::Round($lats[[Math]::Min($lats.Count - 1, [Math]::Max(0, [Math]::Ceiling($p * $lats.Count) - 1))], 0) } }
+        $avgMs = if ($lats.Count -gt 0) { [Math]::Round(($lats | Measure-Object -Average).Average, 0) } else { 0 }
+        $onlineSummary.metrics = [ordered]@{
+            toolHitCount = $hitCount
+            toolHitRate = if ($rowsAll.Count -gt 0) { [Math]::Round(100.0 * $hitCount / $rowsAll.Count, 1) } else { 0 }
+            answerPassRate = if ($rowsAll.Count -gt 0) { [Math]::Round(100.0 * $passCount / $rowsAll.Count, 1) } else { 0 }
+            refusalTotal = $refusalRows.Count
+            refusalPassed = $refusalPassed
+            refusalRate = if ($refusalRows.Count -gt 0) { [Math]::Round(100.0 * $refusalPassed / $refusalRows.Count, 1) } else { 0 }
+            forbiddenLeakRows = $leakRows
+            avgMs = $avgMs; p50Ms = (& $pct 0.50); p95Ms = (& $pct 0.95); maxMs = if ($lats.Count -gt 0) { [Math]::Round($lats[-1], 0) } else { 0 }
+        }
+        $om = $onlineSummary.metrics
+        Write-Host ("在线层汇总：{0}/{1} 通过；工具命中率 {2}%（{3}/{1}）；回答正确率 {4}%；拒答/边界题 {5}/{6}（{7}%）；禁调工具泄漏 {8} 题；耗时 平均 {9}ms / P50 {10}ms / P95 {11}ms / 最大 {12}ms" -f `
+            $passCount, $rowsAll.Count, $om.toolHitRate, $om.toolHitCount, $om.answerPassRate, $om.refusalPassed, $om.refusalTotal, $om.refusalRate, $om.forbiddenLeakRows, $om.avgMs, $om.p50Ms, $om.p95Ms, $om.maxMs)
     }
 }
 
@@ -281,7 +303,7 @@ $outFile = Join-Path $ResultsDir "ai-eval-$run.json"
     offline = [ordered]@{ pass = $pass; total = $script:results.Count; fail = $fail; checks = $script:results }
     toolsInSource = $toolSet.Count; toolsCoveredByCases = $expectedAll.Count
     dataset = [ordered]@{ cases = $cases.Count; categories = $categories; refusalCases = $refusalCount; scopedCases = $scopedCount }
-    online = [ordered]@{ executed = $onlineSummary.executed; reason = $onlineSummary.reason; pass = $onlineSummary.pass; total = $onlineSummary.total; rows = $script:onlineRows }
+    online = [ordered]@{ executed = $onlineSummary.executed; reason = $onlineSummary.reason; pass = $onlineSummary.pass; total = $onlineSummary.total; metrics = $onlineSummary.metrics; rows = $script:onlineRows }
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $outFile -Encoding UTF8
 Write-Host "结果已写入：$outFile"
 if ($fail -gt 0) { exit 1 }
