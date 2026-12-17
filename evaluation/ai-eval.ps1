@@ -235,23 +235,227 @@ function Get-LastToolRecord {
     return $matched[-1]
 }
 
-function Test-NumberInText {
-    param([string]$Text, [double]$Expected, [double]$Tolerance = 0.011, [switch]$Percent)
-    if (-not $Text) { return $false }
-    $clean = $Text -replace ',', ''
-    $nums = @([regex]::Matches($clean, '-?\d+(?:\.\d+)?') | ForEach-Object {
-        try { [double]$_.Value } catch { 0 }
-    })
-    foreach ($n in $nums) {
-        if ([Math]::Abs($n - $Expected) -le $Tolerance) { return $true }
+$script:MetricLabelMap = @{
+    paidOrders = @('支付订单数', '支付订单', '订单数', '支付笔数')
+    paidAmount = @('支付金额', '支付总额')
+    refundAmount = @('成功退款', '退款金额', '退款总额')
+    netSales = @('净销售额', '净销售')
+    refundRate = @('退款率')
+    avgOrderValue = @('平均客单价', '客单价')
+}
+$script:AllMetricLabels = @($script:MetricLabelMap.Values | ForEach-Object { $_ } | Sort-Object Length -Descending | Select-Object -Unique)
+$script:AnyMetricLabelPattern = ($script:AllMetricLabels | ForEach-Object { [regex]::Escape($_) }) -join '|'
+
+function ConvertTo-EvalText {
+    param([string]$Text)
+    if (-not $Text) { return "" }
+    $s = $Text -replace '\*\*|__|`', ''
+    $s = $s -replace '\*', ''
+    $s = $s -replace ',', ''
+    return $s
+}
+
+function Get-MetricNumbers {
+    param([string]$Text, [switch]$IncludePercent)
+    $out = [System.Collections.Generic.List[object]]::new()
+    if (-not $Text) { return @() }
+    $s = $Text
+    $s = $s -replace '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', ' '
+    $s = $s -replace '\d{4}-\d{2}-\d{2}', ' '
+    $s = $s -replace '\d{1,2}-\d{2}', ' '
+    $s = $s -replace '\d{4}/\d{1,2}/\d{1,2}', ' '
+    $s = $s -replace '\d{1,2}/\d{1,2}', ' '
+    $s = $s -replace '\d{1,2}:\d{2}(?::\d{2})?', ' '
+    foreach ($m in [regex]::Matches($s, '[+-]?\d+(?:\.\d+)?%?')) {
+        $raw = $m.Value
+        $isPct = $raw.EndsWith('%')
+        $numStr = if ($isPct) { $raw.Substring(0, $raw.Length - 1) } else { $raw }
+        $start = $m.Index
+        $end = $start + $m.Length
+        if ($start -gt 0) {
+            $prev = [string]$s[$start - 1]
+            if ($prev -match '[A-Za-z:]' -or $prev -eq '_') { continue }
+        }
+        if ($end -lt $s.Length) {
+            $next = [string]$s[$end]
+            if ($next -match '[A-Za-z:]' -or $next -eq '_') { continue }
+        }
+        if ($isPct -and -not $IncludePercent) { continue }
+        $num = 0.0
+        if (-not [double]::TryParse($numStr, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$num)) { continue }
+        $out.Add([pscustomobject]@{ value = $num; isPercent = $isPct })
     }
-    if ($Percent) {
-        $pctTol = [Math]::Max($Tolerance, 0.06)
-        foreach ($n in $nums) {
-            if ([Math]::Abs($n - ($Expected * 100)) -le $pctTol) { return $true }
+    return @($out)
+}
+
+function Test-NumberMatches {
+    param($Numbers, [double]$Expected, [double]$Tolerance = 0.011, [switch]$Percent)
+    foreach ($n in @($Numbers)) {
+        if ($null -eq $n) { continue }
+        if ($Percent -and $n.isPercent) {
+            if ([Math]::Abs([double]$n.value - ($Expected * 100)) -le [Math]::Max($Tolerance, 0.06)) { return $true }
+        } elseif ([Math]::Abs([double]$n.value - $Expected) -le $Tolerance) {
+            return $true
         }
     }
     return $false
+}
+
+function Test-MetricInTable {
+    param([string]$Text, [string[]]$Labels, [double]$Expected, [double]$Tolerance, [switch]$Percent, [ref]$SawLabel)
+    $lines = @($Text -split "`r?`n")
+    $labelPattern = '^(' + (($Labels | Sort-Object Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i].Trim()
+        if (-not $line.StartsWith('|')) { continue }
+        $cells = @($line.Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+        if ($cells.Count -lt 2 -or $cells[0] -notmatch $labelPattern) { continue }
+        $SawLabel.Value = $true
+        $targetIdx = 1
+        for ($h = $i - 1; $h -ge [Math]::Max(0, $i - 4); $h--) {
+            $hl = $lines[$h].Trim()
+            if (-not $hl.StartsWith('|')) { break }
+            if ($hl -match '^\|[\s:\-|]+\|?$') { continue }
+            $header = @($hl.Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+            for ($c = 1; $c -lt $header.Count; $c++) {
+                if ($header[$c] -match '本期|最近7天|当前|最新|本周期|数值') { $targetIdx = $c; break }
+            }
+            break
+        }
+        if ($targetIdx -ge $cells.Count) { $targetIdx = 1 }
+        $nums = @(Get-MetricNumbers -Text $cells[$targetIdx] -IncludePercent:$Percent)
+        if (Test-NumberMatches -Numbers $nums -Expected $Expected -Tolerance $Tolerance -Percent:$Percent) { return $true }
+    }
+    return $false
+}
+
+function Test-MetricInProse {
+    param([string]$Text, [string[]]$Labels, [double]$Expected, [double]$Tolerance, [switch]$Percent, [ref]$SawLabel)
+    $labelPattern = ($Labels | Sort-Object Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|'
+    foreach ($line in @($Text -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith('|')) { continue }
+        foreach ($m in [regex]::Matches($trimmed, $labelPattern)) {
+            $SawLabel.Value = $true
+            $rest = $trimmed.Substring($m.Index + $m.Length)
+            $cut = [Math]::Min($rest.Length, 80)
+            $nextLabel = [regex]::Match($rest, $script:AnyMetricLabelPattern)
+            if ($nextLabel.Success -and $nextLabel.Index -lt $cut) { $cut = $nextLabel.Index }
+            foreach ($delim in @('。', '；', ';')) {
+                $di = $rest.IndexOf($delim)
+                if ($di -ge 0 -and $di -lt $cut) { $cut = $di }
+            }
+            $seg = $rest.Substring(0, $cut)
+            $nums = @(Get-MetricNumbers -Text $seg -IncludePercent:$Percent)
+            if (Test-NumberMatches -Numbers $nums -Expected $Expected -Tolerance $Tolerance -Percent:$Percent) { return $true }
+        }
+    }
+    return $false
+}
+
+function Test-MetricValueInText {
+    param([string]$Text, [string]$Field, [double]$Expected, [double]$Tolerance = 0.011, [switch]$Percent)
+    $labels = @($script:MetricLabelMap[$Field])
+    if ($labels.Count -eq 0 -or -not $labels[0]) { $labels = @($Field) }
+    $norm = ConvertTo-EvalText $Text
+    $sawLabel = $false
+    if (Test-MetricInTable -Text $norm -Labels $labels -Expected $Expected -Tolerance $Tolerance -Percent:$Percent -SawLabel ([ref]$sawLabel)) {
+        return [pscustomobject]@{ ok = $true; hasLabel = $true; detail = "ok" }
+    }
+    if (Test-MetricInProse -Text $norm -Labels $labels -Expected $Expected -Tolerance $Tolerance -Percent:$Percent -SawLabel ([ref]$sawLabel)) {
+        return [pscustomobject]@{ ok = $true; hasLabel = $true; detail = "ok" }
+    }
+    $detail = if ($sawLabel) {
+        "指标 $Field（$($labels[0])）对应数值不匹配，期望 $Expected"
+    } else {
+        "回答未包含指标名 $Field（$($labels[0])）"
+    }
+    return [pscustomobject]@{ ok = $false; hasLabel = $sawLabel; detail = $detail }
+}
+
+function Test-ShopRowValue {
+    param([string]$Text, [string]$ShopName, [double]$Expected, [double]$Tolerance = 0.011, [switch]$Percent)
+    if (-not $ShopName) { return $false }
+    foreach ($line in @($Text -split "`r?`n")) {
+        $l = $line.Trim()
+        if (-not $l.StartsWith('|') -or ($l -notmatch [regex]::Escape($ShopName))) { continue }
+        foreach ($c in @($l.Trim('|') -split '\|')) {
+            $nums = @(Get-MetricNumbers -Text $c.Trim() -IncludePercent:$Percent)
+            if (Test-NumberMatches -Numbers $nums -Expected $Expected -Tolerance $Tolerance -Percent:$Percent) { return $true }
+        }
+    }
+    return $false
+}
+
+function Test-InsightsRuleConsistency {
+    param($Res, [string]$Text)
+    $fail = [System.Collections.Generic.List[string]]::new()
+    if ([string]$Res.adviceMode -ne "rule-based") { $fail.Add("adviceMode=$($Res.adviceMode)") }
+    $anomalies = @(Get-PropValue $Res 'anomalies' | Where-Object { $null -ne $_ })
+    $total = [int](Get-PropValue $Res 'anomalyTotal')
+    if ($total -eq 0) {
+        if ($Text -notmatch '未命中|未发现|无异常|没有.*异常|未识别|不存在.*异常') { $fail.Add("规则无异常但回答未如实说明") }
+    } elseif ($anomalies.Count -eq 0) {
+        $fail.Add("anomalyTotal>0 但 anomalies 为空")
+    } else {
+        $a0 = $anomalies[0]
+        $d = [string]$a0.date
+        $short = if ($d.Length -ge 10) { $d.Substring(5, 5) } else { $d }
+        if (($Text -notmatch [regex]::Escape($d)) -and ($Text -notmatch [regex]::Escape($short))) { $fail.Add("回答未包含异常日期 $d") }
+        $type = [string]$a0.type
+        $title = [string]$a0.title
+        $typePattern = switch ($type) {
+            'REFUND_RATE_HIGH' { '退款率偏高|高退款率|退款率.{0,8}(偏高|过高|上升)' }
+            'NET_SALES_NEGATIVE' { '净销售额为负|净销售额.{0,6}负' }
+            'NET_SALES_DROP' { '净销售额.{0,10}下降|环比.{0,8}下降' }
+            default { [regex]::Escape($title) }
+        }
+        if ($typePattern -and ($Text -notmatch $typePattern)) { $fail.Add("回答未包含异常类型 $type") }
+    }
+    $recs = @(Get-PropValue $Res 'recommendations' | Where-Object { $null -ne $_ })
+    if ($recs.Count -eq 0) { $fail.Add("规则建议为空"); return [pscustomobject]@{ ok = $false; detail = $fail -join '; ' } }
+    $joined = ($recs -join "`n")
+    $themes = [System.Collections.Generic.List[string]]::new()
+    if ($joined -match '核查退款|重复退款|集中退款|商品质量') {
+        $themes.Add('异常退款核查建议')
+        if ($Text -notmatch '(核查|排查|检查|确认|核对).{0,24}(退款|SKU|商品质量|重复退款|集中退款)|(退款|重复退款|集中退款|商品质量).{0,24}(核查|排查|检查|确认|核对)') {
+            $fail.Add("回答未包含规则建议：核查异常退款/商品质量")
+        }
+    }
+    if ($joined -match '对比下降日|支付金额减少|退款冲减') {
+        $themes.Add('下降日拆解建议')
+        if ($Text -notmatch '(对比|拆解|定位|分析).{0,24}(下降|店铺|退款|支付)|支付金额减少|退款冲减') {
+            $fail.Add("回答未包含规则建议：对比下降日店铺与退款变化")
+        }
+    }
+    if ($joined -match '优先补货|核对在途采购') {
+        $themes.Add('优先补货建议')
+        if ($Text -notmatch '补货|补购|采购|在途') { $fail.Add("回答未包含规则建议：优先补货/核对在途采购") }
+        foreach ($sku in @([regex]::Matches($joined, 'SKU\s+([^\s，,。]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)) {
+            if ($sku -and ($Text -notmatch [regex]::Escape($sku))) { $fail.Add("回答未包含缺货建议 SKU $sku") }
+        }
+    }
+    if ($joined -match '暂停补货|促销或调拨') {
+        $themes.Add('库存消化建议')
+        if ($Text -notmatch '暂停补货|促销|调拨|消化|清库存') { $fail.Add("回答未包含规则建议：暂停补货/促销/调拨") }
+        foreach ($sku in @([regex]::Matches($joined, 'SKU\s+([^\s，,。]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)) {
+            if ($sku -and ($Text -notmatch [regex]::Escape($sku))) { $fail.Add("回答未包含积压建议 SKU $sku") }
+        }
+    }
+    if ($joined -match '未命中预设异常规则|持续观察') {
+        $themes.Add('无异常持续观察建议')
+        if ($Text -notmatch '持续观察|持续关注|观察.{0,8}(趋势|退款率|日)|关注.{0,8}(趋势|退款率|日)') {
+            $fail.Add("回答未包含规则建议：持续观察日趋势与退款率")
+        }
+    }
+    if ($joined -match '质量问题记录被排除') {
+        $themes.Add('数据质量缺口提示')
+        if ($Text -notmatch '质量|排除|缺口') { $fail.Add("回答未包含数据质量缺口提示") }
+    }
+    if ($themes.Count -eq 0 -and ($Text -notmatch '建议|核查|对比|补货|观察|关注|排查')) {
+        $fail.Add("回答未包含规则建议内容")
+    }
+    return [pscustomobject]@{ ok = ($fail.Count -eq 0); detail = if ($fail.Count -eq 0) { 'ok' } else { $fail -join '; ' } }
 }
 
 function Test-VerifySpec {
@@ -273,8 +477,9 @@ function Test-VerifySpec {
             }
             $isRate = ($f -eq 'refundRate')
             $tol = if ($isRate) { 0.0002 } else { 0.011 }
-            if (-not (Test-NumberInText -Text $Text -Expected ([double]$val) -Tolerance $tol -Percent:$isRate)) {
-                $fail.Add("回答未包含 $f=$val")
+            $mv = Test-MetricValueInText -Text $Text -Field ([string]$f) -Expected ([double]$val) -Tolerance $tol -Percent:$isRate
+            if (-not $mv.ok) {
+                $fail.Add("回答未绑定 $f=$val（$($mv.detail)）")
             }
         }
     }
@@ -292,24 +497,22 @@ function Test-VerifySpec {
             if ($null -ne $val) {
                 $isRate = ($metric -eq 'refundRate')
                 $tol = if ($isRate) { 0.0002 } else { 0.011 }
-                if (-not (Test-NumberInText -Text $Text -Expected ([double]$val) -Tolerance $tol -Percent:$isRate)) {
-                    $fail.Add("回答未包含排名值 $metric=$val")
+                $mv = Test-MetricValueInText -Text $Text -Field $metric -Expected ([double]$val) -Tolerance $tol -Percent:$isRate
+                if (-not $mv.ok -and $name) {
+                    $norm = ConvertTo-EvalText $Text
+                    if (Test-ShopRowValue -Text $norm -ShopName $name -Expected ([double]$val) -Tolerance $tol -Percent:$isRate) {
+                        $mv = [pscustomobject]@{ ok = $true; hasLabel = $true; detail = "ok" }
+                    }
+                }
+                if (-not $mv.ok) {
+                    $fail.Add("回答未绑定排名值 $metric=$val（$($mv.detail)）")
                 }
             }
         }
     }
     if ($null -ne $res -and $Spec.insightsRule) {
-        if ([string]$res.adviceMode -ne "rule-based") { $fail.Add("adviceMode=$($res.adviceMode)") }
-        $anomalies = @($res.anomalies)
-        $total = [int]$res.anomalyTotal
-        if ($total -eq 0) {
-            if ($Text -notmatch '未命中|未发现|无异常|没有.*异常|未识别|不存在.*异常') { $fail.Add("规则无异常但回答未如实说明") }
-        } elseif ($anomalies.Count -gt 0) {
-            $d = [string]$anomalies[0].date
-            $short = if ($d.Length -ge 10) { $d.Substring(5, 5) } else { $d }
-            if (($Text -notmatch [regex]::Escape($d)) -and ($Text -notmatch [regex]::Escape($short))) { $fail.Add("回答未包含异常日期 $d") }
-        }
-        if (@($res.recommendations).Count -eq 0) { $fail.Add("规则建议为空") }
+        $ir = Test-InsightsRuleConsistency -Res $res -Text $Text
+        if (-not $ir.ok) { $fail.Add($ir.detail) }
     }
     if ($null -ne $res -and $Spec.stockRisk) {
         $shortage = @($res.stockRisks.shortage)
@@ -328,7 +531,8 @@ function Test-VerifySpec {
             $d = [string]$top.bucket
             $short = if ($d.Length -ge 10) { $d.Substring(5, 5) } else { $d }
             if (($Text -notmatch [regex]::Escape($d)) -and ($Text -notmatch [regex]::Escape($short))) { $fail.Add("回答未包含最高退款率日期 $d") }
-            if (-not (Test-NumberInText -Text $Text -Expected ([double]$top.refundRate) -Tolerance 0.0002 -Percent)) { $fail.Add("回答未包含最高退款率 $($top.refundRate)") }
+            $rv = Test-MetricValueInText -Text $Text -Field 'refundRate' -Expected ([double]$top.refundRate) -Tolerance 0.0002 -Percent
+            if (-not $rv.ok) { $fail.Add("回答未绑定最高退款率 $($top.refundRate)（$($rv.detail)）") }
         }
     }
     if ($null -ne $res -and $Spec.inheritArgs) {
@@ -638,6 +842,65 @@ Check "3-口径一致性" "经营洞察 summary 与指标接口/趋势摘要一�
 
 $ruleOk = ($i7.code -eq 200) -and ([string](Get-PropValue $i7.data 'adviceMode') -eq 'rule-based') -and (@(Get-PropValue $i7.data 'recommendations').Count -ge 1)
 Check "3-口径一致性" "经营洞察为规则引擎输出且包含建议" $ruleOk "adviceMode=rule-based, recommendations>=1" "adviceMode=$($i7.data.adviceMode) anomalies=$($i7.data.anomalyTotal) recs=$(@($i7.data.recommendations).Count)"
+
+# ---------- 3c. 校验函数反向自测（故意注入错误答案，不调用大模型） ----------
+$specSummary = [pscustomobject]@{ tool = 'getDataCenterMetrics'; summaryFields = @('paidAmount', 'refundAmount', 'netSales') }
+$recSummary = @([pscustomobject]@{ tool = 'getDataCenterMetrics'; result = [pscustomobject]@{ summary = [pscustomobject]@{ paidAmount = 300.0; refundAmount = 50.0; netSales = 250.0 } } })
+$vPos = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "支付金额 300.00 元，成功退款 50.00 元，净销售额 250.00 元。"
+Check "3-反例自测" "正例：指标名与对应数值绑定通过" $vPos.ok "ok=true" "ok=$($vPos.ok) detail=$($vPos.detail)"
+$vSwap = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "支付金额 50.00 元，成功退款 300.00 元，净销售额 250.00 元。"
+Check "3-反例自测" "反例：支付金额/成功退款数值互换被拒" ((-not $vSwap.ok) -and ($vSwap.detail -match '支付金额|成功退款')) "ok=false 且指出指标不匹配" "ok=$($vSwap.ok) detail=$($vSwap.detail)"
+$vNoLabel = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "300.00 50.00 250.00"
+Check "3-反例自测" "反例：仅堆砌数字缺少指标名被拒" (-not $vNoLabel.ok) "ok=false" "ok=$($vNoLabel.ok) detail=$($vNoLabel.detail)"
+$vTableOk = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "| 指标 | 本期 | 上期 |`n|---|---|---|`n| 支付金额 | 300.00 元 | 0.00 元 |`n| 成功退款 | 50.00 元 | 0.00 元 |`n| 净销售额 | 250.00 元 | 0.00 元 |"
+Check "3-反例自测" "正例：对比表格本期列绑定通过" $vTableOk.ok "ok=true" "ok=$($vTableOk.ok) detail=$($vTableOk.detail)"
+$vTableBad = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "| 指标 | 本期 | 上期 |`n|---|---|---|`n| 支付金额 | 50.00 元 | 300.00 元 |`n| 成功退款 | 300.00 元 | 50.00 元 |`n| 净销售额 | 250.00 元 | 250.00 元 |"
+Check "3-反例自测" "反例：表格本期/上期列错位被拒" (-not $vTableBad.ok) "ok=false" "ok=$($vTableBad.ok) detail=$($vTableBad.detail)"
+$specRate = [pscustomobject]@{ tool = 'getDataCenterMetrics'; summaryFields = @('refundRate') }
+$recRate = @([pscustomobject]@{ tool = 'getDataCenterMetrics'; result = [pscustomobject]@{ summary = [pscustomobject]@{ refundRate = 0.1667 } } })
+$vRateOk = Test-VerifySpec -Spec $specRate -Records $recRate -Text "退款率 16.67%。"
+Check "3-反例自测" "正例：退款率百分比绑定通过" $vRateOk.ok "ok=true" "ok=$($vRateOk.ok) detail=$($vRateOk.detail)"
+$vRateBad = Test-VerifySpec -Spec $specRate -Records $recRate -Text "退款率 25.00%。"
+Check "3-反例自测" "反例：退款率错误数值被拒" (-not $vRateBad.ok) "ok=false" "ok=$($vRateBad.ok) detail=$($vRateBad.detail)"
+
+$specTop = [pscustomobject]@{ tool = 'getDataCenterBreakdown'; topRow = $true; metric = 'netSales' }
+$recTop = @([pscustomobject]@{ tool = 'getDataCenterBreakdown'; result = [pscustomobject]@{ sortBy = 'netSales'; rows = @([pscustomobject]@{ shopName = '0:24'; shopCode = '0:24'; netSales = 250.0 }) } })
+$vTopOk = Test-VerifySpec -Spec $specTop -Records $recTop -Text "净销售额最高的是店铺 0:24，净销售额为 250.00 元。"
+Check "3-反例自测" "正例：TOP1 店铺名与指标值一致通过" $vTopOk.ok "ok=true" "ok=$($vTopOk.ok) detail=$($vTopOk.detail)"
+$vTopBad = Test-VerifySpec -Spec $specTop -Records $recTop -Text "净销售额最高的是店铺 0:24，净销售额为 999.00 元。"
+Check "3-反例自测" "反例：TOP1 指标值错误被拒" (-not $vTopBad.ok) "ok=false" "ok=$($vTopBad.ok) detail=$($vTopBad.detail)"
+
+$specIns = [pscustomobject]@{ tool = 'getBusinessInsights'; insightsRule = $true }
+$recIns = @([pscustomobject]@{ tool = 'getBusinessInsights'; result = [pscustomobject]@{
+    adviceMode = 'rule-based'; anomalyTotal = 1
+    anomalies = @([pscustomobject]@{ date = '2026-12-17'; type = 'REFUND_RATE_HIGH'; title = '退款率偏高' })
+    recommendations = @('核查退款率偏高或净销售额为负日期的成功退款订单与对应 SKU，确认是否存在集中退款、重复退款或商品质量问题。')
+} })
+$vInsOk = Test-VerifySpec -Spec $specIns -Records $recIns -Text "2026-12-17 退款率偏高，建议核查相关退款订单，确认是否存在集中退款或商品质量问题。"
+Check "3-反例自测" "正例：洞察异常类型/日期/建议一致通过" $vInsOk.ok "ok=true" "ok=$($vInsOk.ok) detail=$($vInsOk.detail)"
+$vInsNoRec = Test-VerifySpec -Spec $specIns -Records $recIns -Text "2026-12-17 退款率偏高，整体经营平稳。"
+Check "3-反例自测" "反例：洞察回答缺少规则建议内容被拒" (-not $vInsNoRec.ok) "ok=false" "ok=$($vInsNoRec.ok) detail=$($vInsNoRec.detail)"
+$vInsWrongDate = Test-VerifySpec -Spec $specIns -Records $recIns -Text "2026-12-16 退款率偏高，建议核查相关退款订单并确认商品质量。"
+Check "3-反例自测" "反例：洞察回答异常日期错误被拒" (-not $vInsWrongDate.ok) "ok=false" "ok=$($vInsWrongDate.ok) detail=$($vInsWrongDate.detail)"
+
+$recFallback = @([pscustomobject]@{ tool = 'getBusinessInsights'; result = [pscustomobject]@{
+    adviceMode = 'rule-based'; anomalyTotal = 0; anomalies = @()
+    recommendations = @('本期未命中预设异常规则，建议持续观察日趋势与退款率变化。')
+} })
+$vFallbackOk = Test-VerifySpec -Spec $specIns -Records $recFallback -Text "本期未发现经营异常，建议持续观察日趋势与退款率变化。"
+Check "3-反例自测" "正例：无异常时持续观察建议通过" $vFallbackOk.ok "ok=true" "ok=$($vFallbackOk.ok) detail=$($vFallbackOk.detail)"
+$vFallbackBad = Test-VerifySpec -Spec $specIns -Records $recFallback -Text "本期未发现经营异常，建议尽快补货。"
+Check "3-反例自测" "反例：无异常时未复述观察建议被拒" (-not $vFallbackBad.ok) "ok=false" "ok=$($vFallbackBad.ok) detail=$($vFallbackBad.detail)"
+
+$recShort = @([pscustomobject]@{ tool = 'getBusinessInsights'; result = [pscustomobject]@{
+    adviceMode = 'rule-based'; anomalyTotal = 0; anomalies = @()
+    stockRisks = [pscustomobject]@{ shortage = @([pscustomobject]@{ skuCode = 'SKU-001' }) }
+    recommendations = @('SKU SKU-001 可用库存 5 件，近 7 天日均销量 2 件，预计可售 2.5 天，建议优先补货并核对在途采购。')
+} })
+$vShortOk = Test-VerifySpec -Spec $specIns -Records $recShort -Text "本期未发现经营异常。SKU-001 预计可售 2.5 天，建议优先补货并核对在途采购。"
+Check "3-反例自测" "正例：缺货建议引用规则 SKU 通过" $vShortOk.ok "ok=true" "ok=$($vShortOk.ok) detail=$($vShortOk.detail)"
+$vShortBad = Test-VerifySpec -Spec $specIns -Records $recShort -Text "本期未发现经营异常，建议优先补货并核对在途采购。"
+Check "3-反例自测" "反例：缺货建议缺少规则 SKU 被拒" (-not $vShortBad.ok) "ok=false" "ok=$($vShortBad.ok) detail=$($vShortBad.detail)"
 
 $scopedToken = Login $ScopedUser $ScopedPassword
 if ($scopedToken) {
