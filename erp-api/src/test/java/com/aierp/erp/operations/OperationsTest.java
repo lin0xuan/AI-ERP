@@ -23,7 +23,7 @@ class OperationsTest {
         if(url!=null && !url.matches("jdbc:mysql://127\\.0\\.0\\.1:23316/operations_test.*")) throw new IllegalStateException("仅允许独立 operations_test 数据库");
         var ds=new DriverManagerDataSource(url==null?"jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=5000":url,url==null?"sa":"root","");
         jdbc=new JdbcTemplate(ds);var manager=new DataSourceTransactionManager(ds);
-        if(url!=null) for(String table:List.of("ef_stock_balance","ef_stock_ledger","ef_scope","ef_policy","ef_document","ef_audit","ef_reorder","ef_field","ef_custom_value","o_goods_inventory","erp_supplier","o_goods_sku","o_goods","erp_purchase_order","erp_purchase_order_item")) jdbc.execute("DROP TABLE IF EXISTS "+table);
+        if(url!=null) for(String table:List.of("ef_stock_balance","ef_stock_ledger","ef_scope","ef_policy","ef_document","ef_audit","ef_reorder","ef_field","ef_custom_value","o_goods_inventory","erp_supplier","o_goods_sku","o_goods","erp_purchase_order","erp_purchase_order_item","o_shop","erp_warehouse")) jdbc.execute("DROP TABLE IF EXISTS "+table);
         stock=new StockLedgerService(jdbc,manager);stock.afterPropertiesSet();stock.afterPropertiesSet();
         purchases=mock(ErpPurchaseOrderService.class);service=new OperationsService(jdbc,stock,purchases,manager);
         jdbc.execute("CREATE TABLE o_goods_inventory(id BIGINT PRIMARY KEY,merchant_id BIGINT,shop_id BIGINT,warehouse_id BIGINT,sku_id BIGINT,sku_code VARCHAR(30),goods_id BIGINT,goods_num VARCHAR(30),goods_name VARCHAR(100),quantity BIGINT,locked_quantity BIGINT,available_quantity BIGINT,stock_status INT,is_delete INT)");
@@ -32,6 +32,12 @@ class OperationsTest {
         jdbc.execute("CREATE TABLE o_goods_sku(id BIGINT PRIMARY KEY,merchant_id BIGINT)");
         jdbc.execute("CREATE TABLE erp_purchase_order(id BIGINT PRIMARY KEY,order_num VARCHAR(30),warehouse_id BIGINT,ship_amount DECIMAL(6,2),status INT,received_time TIMESTAMP NULL,stock_in_time TIMESTAMP NULL)");
         jdbc.execute("CREATE TABLE erp_purchase_order_item(id BIGINT PRIMARY KEY,order_id BIGINT,order_num VARCHAR(30),inQty BIGINT,status INT,locationId INT)");
+        jdbc.execute("CREATE TABLE o_shop(id BIGINT PRIMARY KEY,merchant_id BIGINT,name VARCHAR(50),type INT)");
+        jdbc.execute("CREATE TABLE erp_warehouse(id BIGINT PRIMARY KEY,merchant_id BIGINT,shop_id BIGINT,warehouse_name VARCHAR(50),status VARCHAR(15))");
+        jdbc.update("INSERT INTO o_shop VALUES(1,10,'店铺A',1)");jdbc.update("INSERT INTO o_shop VALUES(2,10,'店铺B',1)");jdbc.update("INSERT INTO o_shop VALUES(3,20,'店铺C',2)");
+        jdbc.update("INSERT INTO erp_warehouse VALUES(101,10,1,'一号仓','1')");jdbc.update("INSERT INTO erp_warehouse VALUES(102,10,1,'二号仓','1')");
+        jdbc.update("INSERT INTO erp_warehouse VALUES(103,10,2,'三号仓','1')");jdbc.update("INSERT INTO erp_warehouse VALUES(7,20,0,'七号仓','1')");
+        jdbc.update("INSERT INTO erp_warehouse VALUES(104,20,0,'四号仓','1')");
         jdbc.update("INSERT INTO erp_supplier VALUES(1,10,0,0)");
         jdbc.update("INSERT INTO o_goods VALUES(1,10,1)");jdbc.update("INSERT INTO o_goods_sku VALUES(1,10)");
         inv(1,10,1,10);inv(2,20,2,10);inv(3,10,2,0);
@@ -92,17 +98,24 @@ class OperationsTest {
         var noGrant=service.toolDataScope(new OperationsService.Actor(9,false,Set.of("erp:operations:read")));
         assertFalse(noGrant.unrestricted());
         assertEquals("1=0",noGrant.merchantSql());assertEquals("1=0",noGrant.merchantShopSql());assertEquals("1=0",noGrant.warehouseSql());
+        assertEquals("1=0",noGrant.shopSql());assertEquals("1=0",noGrant.warehouseMasterSql());
         var makerScope=service.toolDataScope(maker);
         assertEquals("(merchant_id=10)",makerScope.merchantSql());
         assertEquals("(merchant_id=10 AND shop_id=1)",makerScope.merchantShopSql());
         assertEquals("(merchant_id=10 AND shop_id=1)",makerScope.warehouseSql());
+        assertEquals("(merchant_id=10 AND id=1)",makerScope.shopSql());
+        assertEquals("(merchant_id=10 AND shop_id=1)",makerScope.warehouseMasterSql());
         var approverScope=service.toolDataScope(approver);
         assertEquals("(merchant_id=10)",approverScope.merchantShopSql());
         assertEquals("(merchant_id=10)",approverScope.warehouseSql());
+        assertEquals("(merchant_id=10)",approverScope.shopSql());
+        assertEquals("(merchant_id=10)",approverScope.warehouseMasterSql());
         var restricted=ToolDataScope.fromGrants(List.of(new long[]{10,3,-1},new long[]{20,-1,7}));
         assertEquals("(merchant_id=10) OR (merchant_id=20)",restricted.merchantSql());
         assertEquals("(merchant_id=10 AND shop_id=3) OR (merchant_id=20)",restricted.merchantShopSql());
         assertEquals("(merchant_id=10 AND shop_id=3) OR (merchant_id=20 AND warehouse_id=7)",restricted.warehouseSql());
+        assertEquals("(merchant_id=10 AND id=3) OR (merchant_id=20)",restricted.shopSql());
+        assertEquals("(merchant_id=10 AND shop_id=3) OR (merchant_id=20 AND id=7)",restricted.warehouseMasterSql());
         // 谓词真正作用到查询：无授权看不到任何库存；maker 只看授权店铺；approver 看整个商户
         assertEquals(0L,countInventory(noGrant));assertEquals(1L,countInventory(makerScope));assertEquals(2L,countInventory(approverScope));
         assertEquals(3L,countInventory(service.toolDataScope(admin)));
@@ -110,11 +123,53 @@ class OperationsTest {
         assertEquals("1=0",service.toolDataScope(maker).warehouseSql());
         assertEquals(0L,countInventory(service.toolDataScope(maker)));
     }
+    @Test void aiShopAndWarehouseToolsRespectShopAndWarehouseIds() {
+        var outsider=new OperationsService.Actor(9,false,Set.of("erp:operations:read"));
+        // 店铺主表：单店铺授权只看到该店铺，同商户的其他店铺不可见
+        assertEquals(0L,countShops(service.toolDataScope(outsider)));
+        assertEquals(1L,countShops(service.toolDataScope(maker)));
+        assertEquals(2L,countShops(service.toolDataScope(approver)));
+        assertEquals(3L,countShops(service.toolDataScope(admin)));
+        // 仓库主表：maker 授权 (10,1,-1) 只看到 101/102，看不到同商户店铺2的 103，也看不到商户20的仓库
+        assertEquals(0L,countWarehouses(service.toolDataScope(outsider)));
+        assertEquals(2L,countWarehouses(service.toolDataScope(maker)));
+        assertEquals(3L,countWarehouses(service.toolDataScope(approver)));
+        assertEquals(5L,countWarehouses(service.toolDataScope(admin)));
+        // 单仓库授权：只返回该仓库，不返回同商户同店铺的其他仓库
+        service.grant(admin,new OperationsService.Grant(4,10,1,102,false));
+        var whScope=service.toolDataScope(new OperationsService.Actor(4,false,Set.of()));
+        assertEquals("(merchant_id=10 AND id=1)",whScope.shopSql());
+        assertEquals("(merchant_id=10 AND shop_id=1 AND id=102)",whScope.warehouseMasterSql());
+        assertEquals(1L,countShops(whScope));assertEquals(1L,countWarehouses(whScope));
+        assertEquals("二号仓",jdbc.queryForObject("SELECT warehouse_name FROM erp_warehouse"+whereOf(warehouseMasterWrapper(whScope)),String.class));
+        // 多授权 OR 组合：店铺维度与仓库维度各自按 id 匹配（m10 无 id=3 的店铺，m20 的 id=3 店铺命中）
+        var restricted=ToolDataScope.fromGrants(List.of(new long[]{10,3,-1},new long[]{20,-1,7}));
+        assertEquals(1L,countShops(restricted));assertEquals(1L,countWarehouses(restricted));
+        // 撤销授权后立即不可见
+        service.grant(admin,new OperationsService.Grant(2,10,1,-1,true));
+        assertEquals(0L,countShops(service.toolDataScope(maker)));assertEquals(0L,countWarehouses(service.toolDataScope(maker)));
+    }
+    com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.aierp.model.entity.ErpWarehouse> warehouseMasterWrapper(ToolDataScope scope) {
+        var wrapper=new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.aierp.model.entity.ErpWarehouse>();
+        scope.applyWarehouseMaster(wrapper);
+        return wrapper;
+    }
+    String whereOf(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<?> wrapper) {
+        String where=wrapper.getSqlSegment();
+        return where==null||where.isBlank()?"":" WHERE "+where;
+    }
+    long countShops(ToolDataScope scope) {
+        var wrapper=new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.aierp.model.entity.OShop>();
+        scope.applyShop(wrapper);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM o_shop"+whereOf(wrapper),Long.class);
+    }
+    long countWarehouses(ToolDataScope scope) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM erp_warehouse"+whereOf(warehouseMasterWrapper(scope)),Long.class);
+    }
     long countInventory(ToolDataScope scope) {
         var wrapper=new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.aierp.model.entity.OGoodsInventory>();
         scope.applyWarehouse(wrapper);
-        String where=wrapper.getSqlSegment();
-        return jdbc.queryForObject("SELECT COUNT(*) FROM o_goods_inventory"+(where==null||where.isBlank()?"":" WHERE "+where),Long.class);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM o_goods_inventory"+whereOf(wrapper),Long.class);
     }
     @Test void approvalLifecycleRejectsSelfApprovalStaleVersionAndDuplicatePosting() {
         move(0,new BigDecimal("100"),"seed");

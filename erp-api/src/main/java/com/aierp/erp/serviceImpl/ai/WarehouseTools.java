@@ -21,7 +21,7 @@ public class WarehouseTools {
     @Tool(description = "查询仓库列表，返回每条记录的仓库名称、类型、状态、地址信息")
     public String getWarehouseList() {
         LambdaQueryWrapper<ErpWarehouse> wrapper = new LambdaQueryWrapper<>();
-        scope.applyMerchantShop(wrapper);
+        scope.applyWarehouseMaster(wrapper);
         wrapper.eq(ErpWarehouse::getStatus, "ENABLE");
         List<ErpWarehouse> list = warehouseService.list(wrapper);
 

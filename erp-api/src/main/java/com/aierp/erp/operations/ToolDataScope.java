@@ -11,20 +11,24 @@ import java.util.stream.Collectors;
  * SQL 片段只由数据库读出的 long 值拼接，不包含外部字符串。
  */
 public final class ToolDataScope {
-    public static final ToolDataScope ALL = new ToolDataScope(null, null, null);
+    public static final ToolDataScope ALL = new ToolDataScope(null, null, null, null, null);
     private final String merchantSql;
     private final String merchantShopSql;
     private final String warehouseSql;
+    private final String shopSql;
+    private final String warehouseMasterSql;
 
-    ToolDataScope(String merchantSql, String merchantShopSql, String warehouseSql) {
+    ToolDataScope(String merchantSql, String merchantShopSql, String warehouseSql, String shopSql, String warehouseMasterSql) {
         this.merchantSql = merchantSql;
         this.merchantShopSql = merchantShopSql;
         this.warehouseSql = warehouseSql;
+        this.shopSql = shopSql;
+        this.warehouseMasterSql = warehouseMasterSql;
     }
 
     /** grants 每项为 {merchantId, shopId, warehouseId}，其中 -1 表示该维度不限。 */
     public static ToolDataScope fromGrants(List<long[]> grants) {
-        if (grants == null || grants.isEmpty()) return new ToolDataScope("1=0", "1=0", "1=0");
+        if (grants == null || grants.isEmpty()) return new ToolDataScope("1=0", "1=0", "1=0", "1=0", "1=0");
         String merchant = grants.stream()
                 .map(g -> "(merchant_id=" + g[0] + ")")
                 .distinct().collect(Collectors.joining(" OR "));
@@ -36,15 +40,27 @@ public final class ToolDataScope {
                         + (g[1] < 0 ? "" : " AND shop_id=" + g[1])
                         + (g[2] < 0 ? "" : " AND warehouse_id=" + g[2]) + ")")
                 .distinct().collect(Collectors.joining(" OR "));
-        return new ToolDataScope(merchant, merchantShop, warehouse);
+        // 店铺主表 o_shop 的店铺标识是主键 id，不是 shop_id 列
+        String shop = grants.stream()
+                .map(g -> "(merchant_id=" + g[0] + (g[1] < 0 ? "" : " AND id=" + g[1]) + ")")
+                .distinct().collect(Collectors.joining(" OR "));
+        // 仓库主表 erp_warehouse 的仓库标识是主键 id，不是 warehouse_id 列
+        String warehouseMaster = grants.stream()
+                .map(g -> "(merchant_id=" + g[0]
+                        + (g[1] < 0 ? "" : " AND shop_id=" + g[1])
+                        + (g[2] < 0 ? "" : " AND id=" + g[2]) + ")")
+                .distinct().collect(Collectors.joining(" OR "));
+        return new ToolDataScope(merchant, merchantShop, warehouse, shop, warehouseMaster);
     }
 
     public boolean unrestricted() { return merchantShopSql == null; }
     public String merchantSql() { return merchantSql; }
     public String merchantShopSql() { return merchantShopSql; }
     public String warehouseSql() { return warehouseSql; }
+    public String shopSql() { return shopSql; }
+    public String warehouseMasterSql() { return warehouseMasterSql; }
 
-    /** 只有 merchant_id 维度的表（如店铺列表 o_shop） */
+    /** 只有 merchant_id 维度的表 */
     public <T> LambdaQueryWrapper<T> applyMerchant(LambdaQueryWrapper<T> wrapper) {
         if (merchantSql != null) wrapper.apply("(" + merchantSql + ")");
         return wrapper;
@@ -56,9 +72,21 @@ public final class ToolDataScope {
         return wrapper;
     }
 
-    /** 有 merchant_id + shop_id + warehouse_id 的表（库存、采购、出入库、仓库） */
+    /** 有 merchant_id + shop_id + warehouse_id 的表（库存、采购、出入库） */
     public <T> LambdaQueryWrapper<T> applyWarehouse(LambdaQueryWrapper<T> wrapper) {
         if (warehouseSql != null) wrapper.apply("(" + warehouseSql + ")");
+        return wrapper;
+    }
+
+    /** 店铺主表 o_shop：店铺标识为主键 id，单店铺授权只返回该店铺 */
+    public <T> LambdaQueryWrapper<T> applyShop(LambdaQueryWrapper<T> wrapper) {
+        if (shopSql != null) wrapper.apply("(" + shopSql + ")");
+        return wrapper;
+    }
+
+    /** 仓库主表 erp_warehouse：仓库标识为主键 id，仓库级授权只返回该仓库 */
+    public <T> LambdaQueryWrapper<T> applyWarehouseMaster(LambdaQueryWrapper<T> wrapper) {
+        if (warehouseMasterSql != null) wrapper.apply("(" + warehouseMasterSql + ")");
         return wrapper;
     }
 }

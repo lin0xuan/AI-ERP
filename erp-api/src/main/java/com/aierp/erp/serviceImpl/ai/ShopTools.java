@@ -18,7 +18,7 @@ public class ShopTools {
     @Tool(description = "获取所有店铺列表，返回每条记录的店铺名称、平台类型")
     public String getShopList() {
         LambdaQueryWrapper<OShop> wrapper = new LambdaQueryWrapper<>();
-        scope.applyMerchant(wrapper);
+        scope.applyShop(wrapper);
         var shops = shopService.list(wrapper);
         if (shops == null || shops.isEmpty()) {
             return "暂无店铺数据";
