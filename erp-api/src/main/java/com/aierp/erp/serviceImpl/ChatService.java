@@ -173,18 +173,19 @@ public class ChatService {
             if(rows==null || rows.isEmpty()) return null;
             List<Object> labels=new ArrayList<>(), values=new ArrayList<>();
             String sortBy=data.getString("sortBy");
-            String metric="refundAmount".equals(sortBy)?"refundAmount":"netSales";
+            String metric=breakdownMetric(sortBy);
+            String label=metricLabel(metric);
             for(int i=0;i<rows.size() && i<10;i++) {
                 JSONObject row=rows.getJSONObject(i);
                 labels.add(row.getString("shopName")!=null && !row.getString("shopName").isBlank()
                         ? row.getString("shopName") : row.getString("shopCode"));
-                values.add(row.get(metric)==null?0:row.get(metric));
+                values.add(chartMetricValue(metric,row.get(metric)));
             }
             Map<String,Object> chart=new LinkedHashMap<>();
-            chart.put("type","bar"); chart.put("title","店铺排行 · "+metricLabel(sortBy));
+            chart.put("type","bar"); chart.put("title","店铺排行 · "+label);
             chart.put("subtitle",data.getString("from")+" ~ "+data.getString("to")+" · 快照 "+data.getString("batchId"));
-            chart.put("unit","元"); chart.put("xAxis",labels);
-            chart.put("series",List.of(Map.of("name",metricLabel(sortBy),"data",values)));
+            chart.put("unit",metricUnit(metric)); chart.put("xAxis",labels);
+            chart.put("series",List.of(Map.of("name",label,"data",values)));
             chart.put("source","数据中台 "+data.getString("batchId"));
             return chart;
         }
@@ -211,6 +212,31 @@ public class ChatService {
                 Map.of("name","成功退款","data",refundAmount)));
         chart.put("source","数据中台 "+data.getString("batchId"));
         return chart;
+    }
+    private static String breakdownMetric(String sortBy) {
+        if(sortBy!=null && Set.of("netSales","paidAmount","refundAmount","paidOrders","refundRate","avgOrderValue").contains(sortBy)) {
+            return sortBy;
+        }
+        return "netSales";
+    }
+    private static String metricUnit(String metric) {
+        return switch(metric) {
+            case "paidOrders" -> "单";
+            case "refundRate" -> "%";
+            case "avgOrderValue" -> "元/单";
+            default -> "元";
+        };
+    }
+    private static Object chartMetricValue(String metric,Object raw) {
+        if(raw==null) return null;
+        if("refundRate".equals(metric)) {
+            try {
+                java.math.BigDecimal rate=raw instanceof java.math.BigDecimal value ? value
+                        : new java.math.BigDecimal(String.valueOf(raw));
+                return rate.multiply(java.math.BigDecimal.valueOf(100)).setScale(2,java.math.RoundingMode.HALF_UP);
+            } catch(NumberFormatException ex) { return null; }
+        }
+        return raw;
     }
     private static String metricLabel(String metric) {
         if(metric==null) return "净销售额";

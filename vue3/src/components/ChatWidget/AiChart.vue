@@ -57,7 +57,7 @@ function buildOption(): EChartsOption {
       type: 'value',
       axisLabel: {
         fontSize: 10,
-        formatter: (value: number) => `${value}${unit === '元' ? '元' : ''}`
+        formatter: (value: number) => `${value}${unit}`
       },
       splitLine: { lineStyle: { color: '#eef0f3' } }
     },

@@ -16,7 +16,7 @@ export interface ChatChartSpec {
   subtitle?: string
   unit?: string
   xAxis: string[]
-  series: Array<{ name: string; data: number[] }>
+  series: Array<{ name: string; data: Array<number | null> }>
   source?: string
 }
 
