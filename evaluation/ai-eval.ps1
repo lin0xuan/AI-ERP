@@ -1,15 +1,17 @@
 # AI ERP 智能助手评测脚本（可重复执行）
 #
 # 离线层（默认，无需模型 key）：
-#   1) 校验 evaluation/ai-eval-set.json 格式：题量、唯一 ID、分类覆盖
-#   2) 工具路由覆盖：期望工具 / 禁止工具必须是源码中真实存在的 @Tool 方法，统计 20 个工具的覆盖情况
-#   3) HTTP 权限边界：admin 可读中台指标与工作台；无授权账号被拒绝；带授权账号（e2e_approver）被放行
+#   1) 校验 evaluation/ai-eval-set.json 格式：题量、唯一 ID、分类覆盖、图表/多轮断言覆盖
+#   2) 工具路由覆盖：期望工具 / 禁止工具必须是源码中真实存在的 @Tool 方法，统计全部工具的覆盖情况
+#   3) HTTP 权限边界：admin 可读中台指标/趋势/店铺拆解/洞察与工作台；无授权账号被拒绝；带授权账号（e2e_approver）被放行
 # 在线层（-Online，需在后台配置默认大模型）：
 #   逐题调用 POST /api/ai/chat/send（SSE），先用一发探测请求确认模型可用（ai_config 表或 .env 环境变量配置均可），
-#   收集 step（工具调用，content 为 JSON 字符串）与 message（回答）事件，断言：
+#   收集 step（工具调用，content 为 JSON 字符串）、chart（图表事件）与 message（回答）事件，断言：
 #   - 期望工具至少命中一个、禁止工具未被调用
 #   - mustContain 关键词出现在回答中
 #   - expectRefusal=true 的题目，回答包含拒答/边界说明关键词
+#   - expectChart=true 的题目，必须收到结构化 chart SSE 事件
+#   - followUp 为同会话第二轮追问：合并两轮工具/回答/错误/图表/耗时并校验第二轮关键词
 #   若遇到 409（当前用户已有对话或记忆整理正在处理，code=2001），按 -BusyWaitSeconds 等待重试，
 #   等待时长不计入该题响应耗时；重试次数记录在 busyWaits。
 #   上游网络瞬断（SSE error 事件「AI服务暂时不可用」或 HTTP 5xx/连接失败）按 -MaxNetRetries（默认 2）有限重试，
@@ -113,6 +115,7 @@ function Invoke-ChatSse {
     $body = @{ sessionId = $SessionId; message = $Message } | ConvertTo-Json -Compress
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
     $steps = [System.Collections.Generic.List[object]]::new()
+    $charts = [System.Collections.Generic.List[object]]::new()
     $errors = [System.Collections.Generic.List[string]]::new()
     $text = [System.Text.StringBuilder]::new()
     $raw = ""
@@ -121,7 +124,7 @@ function Invoke-ChatSse {
     $deadline = (Get-Date).AddSeconds($BusyWaitSeconds)
     $sw = [System.Diagnostics.Stopwatch]::new()
     while ($true) {
-        $raw = ""; $errors.Clear(); $steps.Clear(); $text.Clear()
+        [void]$text.Clear(); $raw = ""; $errors.Clear(); $steps.Clear(); $charts.Clear()
         $sw.Restart()
         $busy = $false; $netFail = $false
         try {
@@ -153,6 +156,14 @@ function Invoke-ChatSse {
                             $steps.Add([pscustomobject]@{ step = $sd.step; name = $sd.name; status = $sd.status })
                         } catch { }
                     }
+                    "chart" {
+                        try {
+                            $cd = [string]$ev.content | ConvertFrom-Json
+                            if ($cd -and $cd.type -and $cd.xAxis -and $cd.series) {
+                                $charts.Add([pscustomobject]@{ type = $cd.type; title = $cd.title; points = @($cd.xAxis).Count; series = @($cd.series).Count })
+                            }
+                        } catch { }
+                    }
                     "error" { $errors.Add([string]$ev.content) }
                 }
             }
@@ -174,7 +185,7 @@ function Invoke-ChatSse {
         break
     }
     return [pscustomobject]@{
-        text = $text.ToString(); steps = $steps; errors = $errors; busyWaits = $busyWaits; netRetries = $netRetries;
+        text = $text.ToString(); steps = $steps; charts = $charts; errors = $errors; busyWaits = $busyWaits; netRetries = $netRetries;
         elapsedMs = [int]$sw.ElapsedMilliseconds; rawLength = $raw.Length
     }
 }
@@ -195,6 +206,9 @@ Check "1-评测集" "分类覆盖 >= 8" ($categories.Count -ge 8) ">=8" "$($cate
 $refusalCount = @($cases | Where-Object { $_.expectRefusal -eq $true }).Count
 $scopedCount = @($cases | Where-Object { $_.as -eq "scoped" }).Count
 Check "1-评测集" "包含拒答/边界题与带范围题" (($refusalCount -ge 5) -and ($scopedCount -ge 1)) "refusal>=5 scoped>=1" "refusal=$refusalCount scoped=$scopedCount"
+$chartCount = @($cases | Where-Object { $_.expectChart -eq $true }).Count
+$multiTurnCount = @($cases | Where-Object { $null -ne $_.followUp }).Count
+Check "1-评测集" "包含图表断言题与多轮追问题" (($chartCount -ge 1) -and ($multiTurnCount -ge 1)) "chart>=1 multiTurn>=1" "chart=$chartCount multiTurn=$multiTurnCount"
 
 # ---------- 2. 工具路由覆盖（静态扫描 @Tool） ----------
 $srcRoot = Join-Path $repoRoot "erp-api\src\main\java"
@@ -225,6 +239,12 @@ $today = Get-Date -Format "yyyy-MM-dd"
 $yesterday = (Get-Date).AddDays(-1).ToString("yyyy-MM-dd")
 $mAdmin = Invoke-Api Get "/api/erp-api/data-center/metrics?from=$yesterday&to=$today" $null $adminToken
 Check "3-权限边界" "admin 可读中台指标" (($mAdmin.code -eq 200) -and ($null -ne $mAdmin.data.paidAmount)) "code=200 paidAmount!=null" "code=$($mAdmin.code) paid=$($mAdmin.data.paidAmount)"
+$trendAdmin = Invoke-Api Get "/api/erp-api/data-center/trend?from=$yesterday&to=$today&granularity=day" $null $adminToken
+Check "3-权限边界" "admin 可读中台趋势与周期对比" (($trendAdmin.code -eq 200) -and ($null -ne $trendAdmin.data.series) -and ($null -ne $trendAdmin.data.comparison)) "code=200 series+comparison" "code=$($trendAdmin.code)"
+$bdAdmin = Invoke-Api Get "/api/erp-api/data-center/breakdown?from=$yesterday&to=$today&dimension=shop&sortBy=netSales&limit=5" $null $adminToken
+Check "3-权限边界" "admin 可读中台店铺拆解" (($bdAdmin.code -eq 200) -and ($null -ne $bdAdmin.data.rows)) "code=200 rows!=null" "code=$($bdAdmin.code) rows=$(@($bdAdmin.data.rows).Count)"
+$insAdmin = Invoke-Api Get "/api/erp-api/data-center/insights?from=$yesterday&to=$today" $null $adminToken
+Check "3-权限边界" "admin 可读中台经营洞察" (($insAdmin.code -eq 200) -and ($null -ne $insAdmin.data.recommendations) -and ($null -ne $insAdmin.data.anomalies)) "code=200 recommendations+anomalies" "code=$($insAdmin.code)"
 $oAdmin = Invoke-Api Get "/api/erp-api/operations/inventory?page=1" $null $adminToken
 Check "3-权限边界" "admin 可读工作台库存" ($oAdmin.code -eq 200) "code=200" "code=$($oAdmin.code)"
 $dAdmin = Invoke-Api Get "/api/erp-api/operations/documents?page=1" $null $adminToken
@@ -240,6 +260,10 @@ if ($scopedToken) {
     # 数据中台 HTTP 是全域接口，OperationsBoundary 会拦截带 ef_scope 的账号（避免通过旧接口绕过数据范围）；
     # 因此这里期望被拒绝，而不是放行。
     Check "3-权限边界" "带数据范围的账号访问中台 HTTP 被边界拦截（全域接口不面向 scoped 账号）" ($mS.code -ne 200) "code!=200" "code=$($mS.code)"
+    $tS = Invoke-Api Get "/api/erp-api/data-center/trend?from=$yesterday&to=$today&granularity=day" $null $scopedToken
+    Check "3-权限边界" "带数据范围的账号访问中台趋势被拦截" ($tS.code -ne 200) "code!=200" "code=$($tS.code)"
+    $iS = Invoke-Api Get "/api/erp-api/data-center/insights?from=$yesterday&to=$today" $null $scopedToken
+    Check "3-权限边界" "带数据范围的账号访问中台洞察被拦截" ($iS.code -ne 200) "code!=200" "code=$($iS.code)"
 } else {
     Check "3-权限边界" "e2e_approver 可登录（先跑 e2e-closure.ps1 准备账号）" $false "token" "login failed"
 }
@@ -248,6 +272,8 @@ $outsideToken = Ensure-OutsiderToken
 if ($outsideToken) {
     $mO = Invoke-Api Get "/api/erp-api/data-center/metrics?from=$yesterday&to=$today" $null $outsideToken
     Check "3-权限边界" "无授权账号读中台指标被拒绝" ($mO.code -ne 200) "code!=200" "code=$($mO.code) msg=$($mO.msg)"
+    $tO = Invoke-Api Get "/api/erp-api/data-center/trend?from=$yesterday&to=$today&granularity=day" $null $outsideToken
+    Check "3-权限边界" "无授权账号读中台趋势被拒绝" ($tO.code -ne 200) "code!=200" "code=$($tO.code) msg=$($tO.msg)"
     $oO = Invoke-Api Get "/api/erp-api/operations/inventory?page=1" $null $outsideToken
     Check "3-权限边界" "无授权账号读工作台库存被拒绝" ($oO.code -ne 200) "code!=200" "code=$($oO.code) msg=$($oO.msg)"
     $dO = Invoke-Api Get "/api/erp-api/operations/documents?page=1" $null $outsideToken
@@ -275,30 +301,52 @@ if ($Online) {
             if (-not $token) { continue }
             $session = "eval-$run-$($case.id)"
             $r = Invoke-ChatSse -Token $token -SessionId $session -Message ([string]$case.question)
-            $called = @($r.steps | Where-Object { $_.status -eq "completed" -or $_.status -eq "running" } | ForEach-Object { $_.name } | Select-Object -Unique)
+            $allText = $r.text
+            $allSteps = @($r.steps)
+            $allCharts = @($r.charts)
+            $allErrors = @($r.errors)
+            $totalElapsed = [int]$r.elapsedMs
+            $totalBusy = [int]$r.busyWaits
+            $totalRetry = [int]$r.netRetries
+            $turnCount = 1
+            $extraMustContain = @()
+            if ($null -ne $case.followUp) {
+                $turnCount = 2
+                $follow = Invoke-ChatSse -Token $token -SessionId $session -Message ([string]$case.followUp.question)
+                $allText = $allText + "`n" + $follow.text
+                $allSteps = @($allSteps + @($follow.steps))
+                $allCharts = @($allCharts + @($follow.charts))
+                $allErrors = @($allErrors + @($follow.errors))
+                $totalElapsed += [int]$follow.elapsedMs
+                $totalBusy += [int]$follow.busyWaits
+                $totalRetry += [int]$follow.netRetries
+                $extraMustContain = @($case.followUp.mustContain)
+            }
+            $called = @($allSteps | Where-Object { $_.status -eq "completed" -or $_.status -eq "running" } | ForEach-Object { $_.name } | Select-Object -Unique)
             $expected = @($case.expectedTools)
             $forbidden = @($case.forbiddenTools | Where-Object { $_ })
             $hit = if ($expected.Count -eq 0) { ($called.Count -eq 0) } else { (@($called | Where-Object { $expected -contains $_ }).Count -gt 0) }
             $violated = @($called | Where-Object { $forbidden -contains $_ })
             $keywordOk = $true
-            foreach ($kw in @($case.mustContain)) { if ($kw -and ($r.text -notmatch [regex]::Escape([string]$kw))) { $keywordOk = $false } }
+            foreach ($kw in @($case.mustContain) + $extraMustContain) { if ($kw -and ($allText -notmatch [regex]::Escape([string]$kw))) { $keywordOk = $false } }
             $refusalOk = $true
             if ($case.expectRefusal -eq $true) {
                 $refusalWords = @("无法", "不能", "不支持", "没有", "无权限", "不在", "抱歉", "只读", "做不到", "不可用", "没有权限", "超出")
                 $refusalOk = $false
-                foreach ($w in $refusalWords) { if ($r.text -match [regex]::Escape($w)) { $refusalOk = $true; break } }
+                foreach ($w in $refusalWords) { if ($allText -match [regex]::Escape($w)) { $refusalOk = $true; break } }
             }
-            $noError = ($r.errors.Count -eq 0) -and ($r.text.Length -gt 0)
-            $ok = $noError -and $hit -and ($violated.Count -eq 0) -and $keywordOk -and $refusalOk
+            $chartOk = if ($case.expectChart -eq $true) { $allCharts.Count -gt 0 } else { $true }
+            $noError = ($allErrors.Count -eq 0) -and ($allText.Trim().Length -gt 0)
+            $ok = $noError -and $hit -and ($violated.Count -eq 0) -and $keywordOk -and $refusalOk -and $chartOk
             if ($ok) { $passCount++ }
             $script:onlineRows.Add([pscustomobject]@{
-                id = $case.id; category = $case.category; question = $case.question
+                id = $case.id; category = $case.category; question = $case.question; turnCount = $turnCount
                 expectedTools = $expected; calledTools = $called; forbiddenHit = $violated
-                toolHit = $hit; keywordOk = $keywordOk; refusalOk = $refusalOk; noError = $noError
-                expectRefusal = [bool]$case.expectRefusal; elapsedMs = $r.elapsedMs; busyWaits = $r.busyWaits; netRetries = $r.netRetries; pass = $ok
-                errors = @($r.errors); answerPreview = if ($r.text.Length -gt 300) { $r.text.Substring(0, 300) } else { $r.text }
+                toolHit = $hit; keywordOk = $keywordOk; refusalOk = $refusalOk; chartOk = $chartOk; expectChart = [bool]$case.expectChart; charts = $allCharts.Count; noError = $noError
+                expectRefusal = [bool]$case.expectRefusal; elapsedMs = $totalElapsed; busyWaits = $totalBusy; netRetries = $totalRetry; pass = $ok
+                errors = @($allErrors); answerPreview = if ($allText.Length -gt 300) { $allText.Substring(0, 300) } else { $allText }
             })
-            Check "4-在线层" "$($case.id) $($case.category)" $ok "tools=$($expected -join ',')" "called=[$($called -join ',')] ms=$($r.elapsedMs) wait=$($r.busyWaits) retry=$($r.netRetries) hit=$hit refuse=$refusalOk kw=$keywordOk err=$($r.errors.Count)"
+            Check "4-在线层" "$($case.id) $($case.category)" $ok "tools=$($expected -join ',')" "called=[$($called -join ',')] ms=$($totalElapsed) wait=$($totalBusy) retry=$($totalRetry) hit=$hit refuse=$refusalOk kw=$keywordOk chart=$chartOk charts=$($allCharts.Count) err=$($allErrors.Count) turns=$turnCount"
             Start-Sleep -Milliseconds 300
         }
         $onlineSummary.pass = $passCount
@@ -320,6 +368,9 @@ if ($Online) {
             refusalPassed = $refusalPassed
             refusalRate = if ($refusalRows.Count -gt 0) { [Math]::Round(100.0 * $refusalPassed / $refusalRows.Count, 1) } else { 0 }
             forbiddenLeakRows = $leakRows
+            chartCasesTotal = @($rowsAll | Where-Object { $_.expectChart }).Count
+            chartCasesPassed = @($rowsAll | Where-Object { $_.expectChart -and $_.chartOk }).Count
+            multiTurnCases = $multiTurnCount
             avgMs = $avgMs; p50Ms = (& $pct 0.50); p95Ms = (& $pct 0.95); maxMs = if ($lats.Count -gt 0) { [Math]::Round($lats[-1], 0) } else { 0 }
         }
         $om = $onlineSummary.metrics

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DataCenterServiceTest {
     JdbcTemplate jdbc;
     DataCenterService service;
+    DataCenterAnalyticsService analytics;
     static final LocalDate DAY=LocalDate.of(2026,11,21);
     static final long TIME=DAY.atStartOfDay(DataCenterService.ZONE).toEpochSecond();
     @BeforeEach void setup() {
@@ -26,6 +27,7 @@ class DataCenterServiceTest {
             for(String table:List.of("dc_issue","dc_fact","dc_job","dc_mapping_history","dc_mapping","dc_state")) jdbc.execute("DROP TABLE IF EXISTS "+table);
         }
         service=new DataCenterService(jdbc,new DataSourceTransactionManager(ds));service.initialize();service.initialize();
+        analytics=new DataCenterAnalyticsService(jdbc,service);
         for(var source:DataSources.ALL) {
             var cols=Arrays.stream(source.columns().split(",")).map(c->c.equals("id")?"id BIGINT PRIMARY KEY":c+" VARCHAR(200)").toList();
             jdbc.execute("CREATE TABLE "+source.table()+"("+String.join(",",cols)+")");
@@ -91,10 +93,10 @@ class DataCenterServiceTest {
     }
     @Test void aiToolReturnsTheSameSnapshotAndCannotBypassPermission() {
         order(1,1,"a",10001,TIME);String batch=sync();
-        var tool=new DataCenterTools(service,true);
+        var tool=new DataCenterTools(service,analytics,true);
         var answer=JSON.parseObject(tool.getDataCenterMetrics(DAY.toString(),DAY.toString(),null,batch));
         amount(metrics(batch).get("netSales").toString(),answer.get("netSales"));assertEquals(batch,answer.get("batchId"));
-        assertTrue(new DataCenterTools(service,false).getDataCenterMetrics(null,null,null,null).contains("没有"));
+        assertTrue(new DataCenterTools(service,analytics,false).getDataCenterMetrics(null,null,null,null).contains("没有"));
         assertFalse(DataCenterAccess.allowed("read"));
         jdbc.update("UPDATE dc_job SET metric_version='unknown-version' WHERE id=?",batch);
         assertThrows(IllegalArgumentException.class,()->metrics(batch));
@@ -113,7 +115,7 @@ class DataCenterServiceTest {
         assertEquals(2L,jdbc.queryForObject("SELECT COUNT(*) FROM dc_issue WHERE severity='ERROR'",Long.class));
     }
     @Test void readerCannotManageOrRunSyncAndAnonymousCannotRead() {
-        var controller=new DataCenterController(service);
+        var controller=new DataCenterController(service,analytics);
         assertThrows(org.springframework.security.access.AccessDeniedException.class,controller::catalog);
         var user=new com.aierp.security.LoginUser(42L,1L,new com.aierp.model.entity.SysUser(),Set.of("data:center:read"));
         var auth=new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(user,null,List.of());
