@@ -139,10 +139,13 @@ public class MemoryStore {
         return rows.isEmpty()?Map.of():rows.get(0);
     }
     public List<Map<String,Object>> idle() {
-        return jdbc.queryForList("SELECT * FROM ai_memory_session WHERE pending=2 OR (pending=1 AND updated_at<?) ORDER BY updated_at LIMIT 20", now() - properties.getIdleMinutes()*60_000L);
+        // pending=2（已完成一轮或显式结束）也要静默 quietSeconds，避免后台整理在用户下一轮提问时抢走用户租约；
+        // pending=1（未正常结束）沿用 idleMinutes 的空闲窗口。
+        return jdbc.queryForList("SELECT * FROM ai_memory_session WHERE (pending=2 AND updated_at<?) OR (pending=1 AND updated_at<?) ORDER BY updated_at LIMIT 20",
+                now() - Math.max(0, properties.getQuietSeconds()) * 1000L, now() - properties.getIdleMinutes() * 60_000L);
     }
     public void requestEnd(long user,String session) {
-        jdbc.update("UPDATE ai_memory_session SET pending=2 WHERE user_id=? AND session_id=?",user,session);
+        jdbc.update("UPDATE ai_memory_session SET pending=2, updated_at=? WHERE user_id=? AND session_id=?", now(), user, session);
     }
     public List<Map<String,Object>> oldSessions() {
         return jdbc.queryForList("SELECT * FROM ai_memory_session WHERE archived=0 AND updated_at<? ORDER BY updated_at LIMIT 20", now()-30L*86400_000);

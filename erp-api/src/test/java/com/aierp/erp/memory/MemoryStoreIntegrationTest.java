@@ -102,7 +102,18 @@ class MemoryStoreIntegrationTest {
     }
     @Test void endAndIdleSignalsArePersisted() {
         store.touch(user,"s",true);store.requestEnd(user,"s");
+        // 结束信号刷新活动时间，静默窗口内不得被后台整理选中（否则会抢走租约阻塞下一轮对话）。
+        assertTrue(store.idle().stream().noneMatch(row->number(row,"user_id")==user));
+        jdbc.update("UPDATE ai_memory_session SET updated_at=? WHERE user_id=? AND session_id=?",now()-new MemoryProperties().getQuietSeconds()*1000L-1000,user,"s");
         assertTrue(store.idle().stream().anyMatch(row->number(row,"user_id")==user));
         store.extracted(user,"s",10);assertEquals(0,number(store.session(user,"s"),"pending"));
+    }
+    @Test void unfinishedSessionWaitsForIdleWindow() {
+        store.touch(user,"s",true);
+        assertTrue(store.idle().stream().noneMatch(row->number(row,"user_id")==user));
+        jdbc.update("UPDATE ai_memory_session SET updated_at=? WHERE user_id=? AND session_id=?",now()-new MemoryProperties().getQuietSeconds()*1000L-60_000L,user,"s");
+        assertTrue(store.idle().stream().noneMatch(row->number(row,"user_id")==user));
+        jdbc.update("UPDATE ai_memory_session SET updated_at=? WHERE user_id=? AND session_id=?",now()-new MemoryProperties().getIdleMinutes()*60_000L-1000,user,"s");
+        assertTrue(store.idle().stream().anyMatch(row->number(row,"user_id")==user));
     }
 }
