@@ -1,6 +1,6 @@
 # AI ERP — AI 能力现状与未来规划
 
-> **最后更新**：2026-12-17 | **版本**：v7（补齐真实模型在线评测结果与续修项）
+> **最后更新**：2026-12-17 | **版本**：v8（AI 经营分析：问数语义层、趋势对比、图表与多轮评测）
 >
 > 本文档基于实际代码扫描生成，确保每个 ✅/❌/⚠️ 状态与代码一致。
 >
@@ -19,12 +19,12 @@
 | 模块 | 前端 | 后端 | 状态 | 备注 |
 |------|------|------|------|------|
 | AI 配置管理 | `views/ai/config.vue` | `AiConfigController` | ✅ 完整 | 支持多模型配置 |
-| AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 + 真实模型在线评测 | 历史恢复、用户隔离、上下文管理；在线 43 题全部通过 |
+| AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 + 真实模型在线评测 | 历史恢复、用户隔离、上下文管理、图表事件与多轮追问；在线 53 题全部通过 |
 | 分层对话记忆 | ChatWidget 记忆面板 | `memory/` + `MemoryController` | 已实现并通过独立 MySQL 测试 | [配置与限制](AI对话记忆.md)；向量检索需配置 embedding 模型 |
-| AI Tool 系统 | — | 3 个包共 13 个 Tool 类、20 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权） |
-| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 17/17 + 真实模型在线 43/43 | 43 道题覆盖全部 20 个 @Tool 与拒答/权限边界；在线（DeepSeek-V4.1-Flash）工具命中率 100%、回答正确率 100%、拒答/边界 8/8、禁调工具泄漏 0、平均 7241 ms / P95 20357 ms；离线/在线合计 60/60 |
+| AI Tool 系统 | — | 13 个 Tool 类、23 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权）；中台提供指标、趋势对比、店铺拆解与经营洞察 4 个只读工具 |
+| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 24/24 + 真实模型在线 53/53 | 53 道题覆盖全部 23 个 @Tool 与拒答/权限边界、图表和多轮追问；离线/在线合计 77/77 |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
-| 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 20 个 Tool | ✅ 完整 | 替代独立分析页 |
+| 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 23 个 Tool | ✅ 完整 | 替代独立分析页；支持自然语言问数、时间对比、趋势/店铺排名、异常与经营建议、图表展示 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
 | 系统通知中心 | `Navbar.vue` 下拉 | `SysMessageController` | ✅ 完整 | 5 个 REST 端点 |
 | 外部通知 | `views/system/alertChannel/` | `NotifierService` | ✅ 完整 | 飞书/钉钉/企微 |
@@ -39,7 +39,7 @@
 
 ### 1.3 Tool 系统详情
 
-**13 个 Tool 类，共 20 个 @Tool 方法**（全部只读；写操作仍由人工在业务工作台完成）：
+**13 个 Tool 类，共 23 个 @Tool 方法**（全部只读；写操作仍由人工在业务工作台完成）：
 
 | Tool 类 | 文件位置 | @Tool 数 | 主要能力 | 数据范围过滤 |
 |---------|----------|----------|----------|--------------|
@@ -55,14 +55,14 @@
 | `WarehouseTools` | `serviceImpl/ai/WarehouseTools.java` | 1 | `getWarehouseList` 启用仓库列表 | merchant_id + shop_id + 仓库主键 id（`applyWarehouseMaster`，仓库级授权只返回该仓库） |
 | `StockFlowTools` | `serviceImpl/ai/StockFlowTools.java` | 2 | `getStockInList` 入库单、`getStockOutList` 出库单 | merchant_id + shop_id + warehouse_id |
 | `OperationsTools` | `operations/OperationsTools.java` | 4 | `getScopedInventory`、`getReplenishmentSuggestions`、`getStockLedger`、`getOperationDocuments`（含成本、补货建议、库存账本、审批状态） | 每轮按登录用户 `ef_scope` 构造 `Actor`，服务层强制校验 |
-| `DataCenterTools` | `datacenter/DataCenterTools.java` | 1 | `getDataCenterMetrics` 支付金额/成功退款/净销售额/库存/采购指标（与看板同一口径 `payment-cohort-v1`） | `data:center:read` 权限，在请求线程捕获 |
+| `DataCenterTools` | `datacenter/DataCenterTools.java` | 4 | `getDataCenterMetrics` 支付金额/成功退款/净销售额/库存/采购指标；`getDataCenterTrend` 日/周/月趋势与上一等长周期对比；`getDataCenterBreakdown` 店铺维度拆解排名；`getBusinessInsights` 确定性异常识别、库存可售天数风险与经营建议（全部复用 `payment-cohort-v1` 口径与已发布快照） | `data:center:read` 权限，在请求线程捕获 |
 | `MemoryTools` | `memory/MemoryTools.java` | 2 | `readWorkMemory`、`readWorkMemoryDetail` 当前会话工作记录 | user + session 在服务端捕获，不接受模型参数 |
 
 **数据范围实现**：`ChatService.send()` 在请求线程取 `OperationsController.actor()` → `OperationsService.toolDataScope(actor)` 生成 `ToolDataScope`（admin 为 `ALL`；非 admin 将 `ef_scope` 授权拼成 `merchant_id/shop_id/warehouse_id` 的 OR 谓词；无任何授权为恒假 `1=0`）→ `AiToolsetFactory.forScope(scope)` 每轮 `new` 一组旧业务 Tool 并注入该范围。业务流水表用 `applyMerchant` / `applyMerchantShop` / `applyWarehouse`；`o_shop`、`erp_warehouse` 两张主表的店铺/仓库标识是主键 `id`，分别用 `applyShop`、`applyWarehouseMaster` 按 id 精确匹配授权，避免单店铺/单仓库授权看到同商户其它店铺/仓库。旧 Tool 不再是 Spring 单例，避免跨请求共享范围；`MessageScheduler` 的定时 AI 分析没有登录用户，显式使用 `ToolDataScope.ALL`。
 
 **Tool 调用方式**：由 `ChatService` 构造 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling；每次调用由 `MemoryTools.observe` 记录到工作记忆并经 `AiTraceService` 写入轨迹。
 
-**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界；`-Online` 调用真实模型跑全量问答（2026-12-17 结果：离线 17/17 + 在线 43/43，合计 60/60；工具命中率 100%、回答正确率 100%、拒答/边界 8/8、禁调工具泄漏 0、平均 7241 ms / P50 4366 ms / P95 20357 ms / 最大 53206 ms，见 `evaluation/results/ai-eval-20261217-140154.json`）。在线评测同时推动四项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试、`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间，避免后台记忆整理抢锁阻塞下一轮对话。回归测试 `OperationsTest` 同时在真实表上验证库存、店铺、仓库三类谓词的行数（含单店铺/单仓库授权）。
+**评测**：`evaluation/ai-eval-set.json`（53 题、17 个分类、9 道拒答题、1 道带范围题、1 道图表题、1 道多轮追问），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（23/23）、HTTP 权限边界（含趋势/拆解/洞察接口）；`-Online` 调用真实模型跑全量问答并校验图表事件与同会话第二轮追问（2026-12-17 结果：离线 24/24 + 在线 53/53，合计 77/77；工具命中率 100%（53/53）、回答正确率 100%、拒答/边界 9/9、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1，平均 7295 ms / P50 4542 ms / P95 20445 ms / 最大 55514 ms，详见 `evaluation/results/ai-eval-20261217-190638.json`）。在线评测推动四项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试、`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间。2026-12-17 经营分析扩展新增 `DataCenterAnalyticsService`（趋势/周期对比/店铺拆解/洞察规则）、`ChatService.chartForTool` 生成图表 SSE 事件、前端 `AiChart.vue`（ECharts 折线/柱状图），并新增 8 个后端回归用例（全量 120 通过）；在线评测复现 T07 在 stockRisks 为空时补充调用旧库存工具，已在系统提示明确库存风险只以 `getBusinessInsights.stockRisks` 为准并重跑全量通过。
 
 ---
 
@@ -79,6 +79,7 @@
 - 可展开对话面板（520×720，圆角阴影）
 - SSE 流式对话（对接 `/api/ai/chat/send`）
 - Markdown 渲染（代码块、列表、表格）
+- ECharts 图表展示（`AiChart.vue`：AI 工具返回的折线/柱状图通过 SSE `chart` 事件流式渲染，支持窗口缩放与销毁清理）
 - 会话管理（自动生成 sessionId）
 - 中断控制（AbortController）
 - 加载态（思考中动画）
@@ -94,7 +95,8 @@
 📦 库存管理 — 库存查询、低库存预警、库存周转率
 🔄 售后查询 — 退款统计、退款率、售后原因分析
 🚚 物流查询 — 运单查询、发货统计、物流状态
-📊 经营报表 — 综合经营数据、财务概览
+📊 经营分析 — 净销售额趋势与周期对比、店铺排名、异常与经营建议、库存缺货风险
+📈 图表展示 — “画一个最近 7 天净销售额趋势图”等自然语言出图
 ```
 
 ### 2.2 其他 AI 相关前端文件
@@ -103,7 +105,8 @@
 |----------|------|------|
 | `views/ai/config.vue` | AI 模型配置页 | ✅ |
 | `views/dashboard/index.vue` | 首页（含 AI 简报区域） | ✅ |
-| `api/ai/chat.ts` | AI 对话 API | ✅ |
+| `api/ai/chat.ts` | AI 对话 API（含 `ChatChartSpec` 图表类型） | ✅ |
+| `components/ChatWidget/AiChart.vue` | ECharts 图表组件（折线/柱状图，SSE 流式图表渲染） | ✅ |
 | `api/ai/config.ts` | AI 配置 API | ✅ |
 
 ---
@@ -187,6 +190,7 @@
 
 | 任务 | 说明 | 工作量 |
 |------|------|--------|
+| AI 智能经营分析 | 已完成（2026-12-17）：指标口径与衍生指标 → 自然语言问数（趋势/店铺拆解/经营洞察 3 个受控工具）→ 多轮追问与周期对比 → SSE 图表事件 + ECharts 展示 → 53 题离线/在线评测与回归 | 已完成 |
 | Tool 权限改造 | 已完成（2026-12-17）：`ToolDataScope` + `AiToolsetFactory` 每轮按 `ef_scope` 过滤 11 个旧业务 Tool；`OperationsTools`/`DataCenterTools` 原本就在请求线程捕获权限；店铺主表 `o_shop` 与仓库主表 `erp_warehouse` 按主键 id 精确匹配授权（复审修复）；无授权用户返回空结果 | 已完成 |
 | 操作确认流设计 | 定义确认协议 + 前端弹窗组件 | 3 天 |
 | 第一个操作型 Tool | 创建采购单或修改发货地址 | 2-3 天 |
@@ -213,12 +217,12 @@
 
 ## 七、AI 场景覆盖分析
 
-基于当前 20 个 @Tool 方法，各角色的覆盖情况（只列实际可做的，不估百分比）：
+基于当前 23 个 @Tool 方法，各角色的覆盖情况（只列实际可做的，不估百分比）：
 
 | AI 角色 | 可用工具 | 说明 |
 |---------|----------|------|
 | 🚑 救急员 | 商品/订单/退款/库存/物流/采购/供应商/仓库/店铺/会员 列表查询 + 工作台单据/账本/补货建议 | 数据范围按 `ef_scope` 隔离 |
-| 📊 经营分析 | `getDataCenterMetrics`（支付金额、成功退款、净销售额、库存、采购指标，与看板同一口径与快照批次） | 利润/成本/毛利不在中台口径内，回答必须说明不可用 |
+| 📊 经营分析 | `getDataCenterMetrics`、`getDataCenterTrend`、`getDataCenterBreakdown`、`getBusinessInsights`（支付/净销售额/退款率/客单价、周期对比、店铺排名、异常与建议、库存风险，与看板同一口径与快照批次） | 利润/成本/毛利不在中台口径内，回答必须说明不可用；不确定性由规则引擎给出并标注 `adviceMode=rule-based` |
 | 📦 供应链顾问 | `getReplenishmentSuggestions`、`getOperationDocuments`、`getScopedInventory`、`getStockLedger` | 补货建议为只读，采购草稿仍需人工在工作台创建 |
 | 🔍 质量/异常 | `MessageScheduler` 6 类扫描（销售额为零、发货积压、退款过多、库存不足、发货超时、AI 分析）+ 外部通知 | AI 分析依赖默认模型可用 |
 | 🤖 自动化操作 | ❌ 无写入类 Tool | 计划中的「采购草稿→人工确认」尚未实现 |
@@ -273,7 +277,8 @@ erp-api/src/main/java/com/aierp/erp/
 │   └── OperationsBoundary.java      # ✅ 拦截 scoped 账号访问旧模块与全域接口
 ├── datacenter/
 │   ├── DataCenterService.java       # ✅ 快照同步与指标服务
-│   ├── DataCenterTools.java         # ✅ Tool (1) getDataCenterMetrics
+│   ├── DataCenterAnalyticsService.java # ✅ 趋势/周期对比/店铺拆解/洞察规则
+│   ├── DataCenterTools.java         # ✅ Tool (4) 指标/趋势/拆解/洞察
 │   └── DataCenterAccess.java        # ✅ data:center:read/manage 校验
 ├── memory/
 │   ├── MemoryTools.java             # ✅ Tool (2)
@@ -290,7 +295,8 @@ erp-api/src/main/java/com/aierp/erp/
 ```
 vue3/src/
 ├── components/
-│   └── ChatWidget/index.vue         # ✅ AI 对话组件（已全局集成）
+│   ├── ChatWidget/index.vue         # ✅ AI 对话组件（已全局集成）
+│   └── ChatWidget/AiChart.vue       # ✅ ECharts 折线/柱状图组件
 ├── views/ai/
 │   └── config.vue                   # ✅ 模型配置（数据分析由 ChatWidget + Tool 实现）
 ├── layout/
@@ -312,5 +318,5 @@ vue3/src/
 | SSE | Server-Sent Events，HTTP 长连接推送 |
 | 多租户 | merchant_id 数据隔离 |
 | 操作型 Tool | 会修改数据的 Tool（当前缺失） |
-| 查询型 Tool | 只读数据的 Tool（当前已实现 20 个 @Tool 方法，13 个类） |
+| 查询型 Tool | 只读数据的 Tool（当前已实现 23 个 @Tool 方法，13 个类） |
 | 拉取 (Pull) | 从第三方平台 API 同步数据到本地 |

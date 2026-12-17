@@ -91,18 +91,19 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 
 ## AI 评测 `ai-eval-set.json` + `ai-eval.ps1`
 
-`ai-eval-set.json` 是 43 道题、12 个分类的评测集（8 道明确要求拒答，1 道要求按 `ef_scope` 限定范围），覆盖全部 20 个 `@Tool`：数据中台指标、商品、订单、退款、旧库存、业务工作台、采购、出入库、基础资料、记忆、拒答与权限。
+`ai-eval-set.json` 是 53 道题、17 个分类的评测集（9 道明确要求拒答，1 道要求按 `ef_scope` 限定范围，1 道要求产生图表，1 道包含同会话多轮追问），覆盖全部 23 个 `@Tool`：数据中台指标/趋势/店铺拆解/经营洞察、商品、订单、退款、旧库存、业务工作台、采购、出入库、基础资料、记忆、拒答与权限。
 
 ```powershell
 # 离线层（默认）：校验评测集、源码 @Tool 覆盖、真实 HTTP 权限边界
 .\evaluation\ai-eval.ps1
 
-# 在线层：逐题调用 /api/ai/chat/send（SSE），断言工具命中/禁止工具/关键词/拒答词/耗时
+# 在线层：逐题调用 /api/ai/chat/send（SSE），断言工具命中/禁止工具/关键词/拒答词/图表事件/多轮追问/耗时
 .\evaluation\ai-eval.ps1 -Online
 ```
 
-- 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，17 项断言（1~3 段检查）。
-- 在线层（`-Online`）逐题调用真实模型并断言工具命中/禁止工具/关键词/拒答词/耗时。检查数为 `4-*` 段独立汇总，不混入离线层。真实执行需要 `.env` 中有效模型 key；脚本对同一用户已有对话/记忆整理返回的 HTTP 409 会等待重试（`-BusyWaitSeconds`，等待不计入耗时），对上游网络超时（`AI服务暂时不可用` 或 HTTP 5xx）做有限重试（`-MaxNetRetries`，默认 2 次）。
-- 2026-12-17 真实模型（`deepseek-ai/DeepSeek-V4.1-Flash`）在线结果：`results/ai-eval-20261217-140154.json`，离线 17/17 + 在线 43/43（合计 60/60）。在线指标：工具命中率 100%（43/43）、回答正确率 100%、拒答/边界 8/8（100%）、禁调工具泄漏 0、平均 7241 ms / P50 4366 ms / P95 20357 ms / 最大 53206 ms；W01、S03、A01 各触发 1 次上游网络重试后通过。
-- 在线评测暴露出两个产品侧问题并已修复：模型给可选数值参数传空字符串（`MemoryTools.normalizeArguments` 按 schema 丢弃空串数值参数），以及系统提示缺少当前日期、工具路由易误选（`ChatService` 注入 Asia/Shanghai 当前日期并细化路由规则）。另发现后台记忆整理会在下一轮提问前抢走用户租约导致对话 409，已通过 `quietSeconds`（默认 120 秒）静默窗口修复：`pending=2` 会话需静默超过窗口才被后台任务选中，`requestEnd` 同时刷新活动时间；极端静默后返回的竞态已记入技术体检剩余风险。
+- 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，24 项断言（1~3 段检查：题量/ID/字段/分类/拒答与范围题、源码 `@Tool` 路由覆盖 23/23、admin 可读中台指标/趋势/拆解/洞察与工作台、scoped 账号访问中台 HTTP 被拦截、无授权账号读中台与工作台被拒绝）。
+- 在线层（`-Online`）逐题调用真实模型并断言工具命中/禁止工具/关键词/拒答词/图表/多轮/耗时。检查数为 `4-*` 段独立汇总，不混入离线层。真实执行需要 `.env` 中有效模型 key；脚本对同一用户已有对话/记忆整理返回的 HTTP 409 会等待重试（`-BusyWaitSeconds`，等待不计入耗时），对上游网络超时（`AI服务暂时不可用` 或 HTTP 5xx）做有限重试（`-MaxNetRetries`，默认 2 次）。`chart` SSE 事件解析校验 `type/xAxis/series`；`followUp` 在同一 `sessionId` 发起第二轮并合并工具/文本/图表断言。
+- 2026-12-17 真实模型（`deepseek-ai/DeepSeek-V4.1-Flash`）最终在线结果：`results/ai-eval-20261217-190638.json`，离线 24/24 + 在线 53/53（合计 77/77）。在线指标：工具命中率 100%（53/53）、回答正确率 100%、拒答/边界 9/9（100%）、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1、平均 7295 ms / P50 4542 ms / P95 20445 ms / 最大 55514 ms；W01 触发 1 次上游网络重试后通过，0 次 409 等待。
+- 本轮在线评测暴露并修正的问题：`Invoke-ChatSse` 中 `$text.Clear()` 返回的 `StringBuilder` 被当作额外返回值，导致 `$r` 为对象数组、每题 `errors/charts` 计数错位并全部误判；改为 `[void]$text.Clear()`。另 T07 在 `stockRisks` 为空时额外调用了 `getInventoryList`，已在 `ChatService` 系统提示明确库存风险只以 `getBusinessInsights.stockRisks` 为准并且不得调用旧库存/补货工具交叉计算，重跑后 53/53 通过。
+- 此前在线评测推动的产品侧修复继续保留：`MemoryTools.normalizeArguments` 按 schema 丢弃空字符串数值参数；`ChatService` 注入 Asia/Shanghai 当前日期并细化工具路由；`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间，避免后台记忆整理抢锁导致 409（极端静默后竞态已记入技术体检剩余风险）。
 - 评测会创建（已存在则复用）一个无角色、无菜单、无 `ef_scope` 的临时账号 `ai_eval_outsider` 用于验证越权拦截，脚本会清空它的角色绑定和 `ef_scope` 授权（走数据库），但不会删除该账号本身。
