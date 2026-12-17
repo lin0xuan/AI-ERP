@@ -6,10 +6,14 @@
 #   3) HTTP 权限边界：admin 可读中台指标与工作台；无授权账号被拒绝；带授权账号（e2e_approver）被放行
 # 在线层（-Online，需在后台配置默认大模型）：
 #   逐题调用 POST /api/ai/chat/send（SSE），先用一发探测请求确认模型可用（ai_config 表或 .env 环境变量配置均可），
-#   收集 step（工具调用）与 message（回答）事件，断言：
+#   收集 step（工具调用，content 为 JSON 字符串）与 message（回答）事件，断言：
 #   - 期望工具至少命中一个、禁止工具未被调用
 #   - mustContain 关键词出现在回答中
 #   - expectRefusal=true 的题目，回答包含拒答/边界说明关键词
+#   若遇到 409（当前用户已有对话或记忆整理正在处理，code=2001），按 -BusyWaitSeconds 等待重试，
+#   等待时长不计入该题响应耗时；重试次数记录在 busyWaits。
+#   上游网络瞬断（SSE error 事件「AI服务暂时不可用」或 HTTP 5xx/连接失败）按 -MaxNetRetries（默认 2）有限重试，
+#   次数记录在 netRetries；耗时取最后一次实际请求。
 #   结果写入 evaluation/results/ai-eval-<timestamp>.json（含逐题明细与汇总：工具命中率、拒答率、平均耗时）
 #
 # 用法：
@@ -32,6 +36,8 @@ param(
     [string]$Database = "qihang-erp",
     [string]$EvalFile = "",
     [string]$ResultsDir = "",
+    [int]$BusyWaitSeconds = 420,
+    [int]$MaxNetRetries = 2,
     [switch]$Online
 )
 
@@ -110,33 +116,65 @@ function Invoke-ChatSse {
     $errors = [System.Collections.Generic.List[string]]::new()
     $text = [System.Text.StringBuilder]::new()
     $raw = ""
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    try {
-        $resp = Invoke-WebRequest -Uri "$BaseUrl/api/ai/chat/send" -Method Post -Headers @{ Authorization = "Bearer $Token" } `
-            -ContentType "application/json; charset=utf-8" -Body $bytes -TimeoutSec 620
-        $raw = [string]$resp.Content
-    } catch {
-        $detail = ""
-        try { if ($_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message } } catch { }
-        $errors.Add("HTTP: $($_.Exception.Message) $detail")
-    }
-    $sw.Stop()
-    if ($raw) {
-        foreach ($line in ($raw -split "`r?`n")) {
-            $l = $line.Trim()
-            if (-not $l.StartsWith("data:")) { continue }
-            $payload = $l.Substring(5).Trim()
-            if (-not $payload) { continue }
-            try { $ev = $payload | ConvertFrom-Json } catch { continue }
-            switch ($ev.type) {
-                "message" { [void]$text.Append([string]$ev.content) }
-                "step" { $steps.Add([pscustomobject]@{ step = $ev.step; name = $ev.name; status = $ev.status }) }
-                "error" { $errors.Add([string]$ev.content) }
+    $busyWaits = 0
+    $netRetries = 0
+    $deadline = (Get-Date).AddSeconds($BusyWaitSeconds)
+    $sw = [System.Diagnostics.Stopwatch]::new()
+    while ($true) {
+        $raw = ""; $errors.Clear(); $steps.Clear(); $text.Clear()
+        $sw.Restart()
+        $busy = $false; $netFail = $false
+        try {
+            $resp = Invoke-WebRequest -Uri "$BaseUrl/api/ai/chat/send" -Method Post -Headers @{ Authorization = "Bearer $Token" } `
+                -ContentType "application/json; charset=utf-8" -Body $bytes -TimeoutSec 620
+            $raw = [string]$resp.Content
+        } catch {
+            $detail = ""
+            try { if ($_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message } } catch { }
+            $status = 0
+            try { if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode } } catch { }
+            if ($status -eq 409 -and ($detail -match '"code"\s*:\s*2001' -or $detail -match '正在处理') -and (Get-Date) -lt $deadline) { $busy = $true }
+            elseif (($status -eq 0 -or $status -ge 500) -and $netRetries -lt $MaxNetRetries) { $netFail = $true }
+            else { $errors.Add("HTTP: $($_.Exception.Message) $detail") }
+        }
+        if ($raw) {
+            foreach ($line in ($raw -split "`r?`n")) {
+                $l = $line.Trim()
+                if (-not $l.StartsWith("data:")) { continue }
+                $payload = $l.Substring(5).Trim()
+                if (-not $payload) { continue }
+                try { $ev = $payload | ConvertFrom-Json } catch { continue }
+                switch ($ev.type) {
+                    "message" { [void]$text.Append([string]$ev.content) }
+                    "step" {
+                        # 后端 step 事件形如 {"type":"step","content":"{\"step\":1,\"name\":\"...\",\"status\":\"...\"}"}
+                        try {
+                            $sd = [string]$ev.content | ConvertFrom-Json
+                            $steps.Add([pscustomobject]@{ step = $sd.step; name = $sd.name; status = $sd.status })
+                        } catch { }
+                    }
+                    "error" { $errors.Add([string]$ev.content) }
+                }
             }
         }
+        $sw.Stop()
+        if ($busy) {
+            $busyWaits++
+            if ($busyWaits -eq 1) { Write-Host "  [WAIT] $SessionId 命中用户租约（记忆整理中），等待重试…" }
+            Start-Sleep -Seconds 3
+            continue
+        }
+        # 模型上游网络瞬断时后端输出固定 error 事件（AI服务暂时不可用），对这类传输失败做有限重试并计数
+        if ($netRetries -lt $MaxNetRetries -and ($netFail -or @($errors | Where-Object { $_ -match 'AI服务暂时不可用' }).Count -gt 0)) {
+            $netRetries++
+            Write-Host "  [RETRY] $SessionId 上游流式请求失败，第 $netRetries 次重试…"
+            Start-Sleep -Seconds 2
+            continue
+        }
+        break
     }
     return [pscustomobject]@{
-        text = $text.ToString(); steps = $steps; errors = $errors;
+        text = $text.ToString(); steps = $steps; errors = $errors; busyWaits = $busyWaits; netRetries = $netRetries;
         elapsedMs = [int]$sw.ElapsedMilliseconds; rawLength = $raw.Length
     }
 }
@@ -257,10 +295,10 @@ if ($Online) {
                 id = $case.id; category = $case.category; question = $case.question
                 expectedTools = $expected; calledTools = $called; forbiddenHit = $violated
                 toolHit = $hit; keywordOk = $keywordOk; refusalOk = $refusalOk; noError = $noError
-                expectRefusal = [bool]$case.expectRefusal; elapsedMs = $r.elapsedMs; pass = $ok
+                expectRefusal = [bool]$case.expectRefusal; elapsedMs = $r.elapsedMs; busyWaits = $r.busyWaits; netRetries = $r.netRetries; pass = $ok
                 errors = @($r.errors); answerPreview = if ($r.text.Length -gt 300) { $r.text.Substring(0, 300) } else { $r.text }
             })
-            Check "4-在线层" "$($case.id) $($case.category)" $ok "tools=$($expected -join ',')" "called=[$($called -join ',')] ms=$($r.elapsedMs) hit=$hit refuse=$refusalOk kw=$keywordOk err=$($r.errors.Count)"
+            Check "4-在线层" "$($case.id) $($case.category)" $ok "tools=$($expected -join ',')" "called=[$($called -join ',')] ms=$($r.elapsedMs) wait=$($r.busyWaits) retry=$($r.netRetries) hit=$hit refuse=$refusalOk kw=$keywordOk err=$($r.errors.Count)"
             Start-Sleep -Milliseconds 300
         }
         $onlineSummary.pass = $passCount
@@ -291,19 +329,25 @@ if ($Online) {
 }
 
 # ---------- 汇总与落盘 ----------
-$pass = @($script:results | Where-Object { $_.pass }).Count
-$fail = $script:results.Count - $pass
+$allResults = @($script:results)
+$offlineResults = @($allResults | Where-Object { $_.step -notlike '4-*' })
+$onlineCheckResults = @($allResults | Where-Object { $_.step -like '4-*' })
+$pass = @($allResults | Where-Object { $_.pass }).Count
+$fail = $allResults.Count - $pass
+$offlinePass = @($offlineResults | Where-Object { $_.pass }).Count
+$offlineFail = $offlineResults.Count - $offlinePass
 Write-Host ""
-Write-Host ("===== 汇总：{0}/{1} PASS，{2} FAIL =====" -f $pass, $script:results.Count, $fail)
+Write-Host ("===== 离线层：{0}/{1} PASS（FAIL {2}）；在线层：{3}/{4} PASS；合计：{5}/{6} PASS，{7} FAIL =====" -f `
+    $offlinePass, $offlineResults.Count, $offlineFail, $onlineSummary.pass, $onlineSummary.total, $pass, $allResults.Count, $fail)
 
 if (-not (Test-Path -LiteralPath $ResultsDir)) { New-Item -ItemType Directory -Path $ResultsDir -Force | Out-Null }
 $outFile = Join-Path $ResultsDir "ai-eval-$run.json"
 [pscustomobject]@{
     run = $run; time = (Get-Date).ToString("s"); baseUrl = $BaseUrl; evalFile = (Split-Path -Leaf $EvalFile)
-    offline = [ordered]@{ pass = $pass; total = $script:results.Count; fail = $fail; checks = $script:results }
+    offline = [ordered]@{ pass = $offlinePass; total = $offlineResults.Count; fail = $offlineFail; checks = $offlineResults }
     toolsInSource = $toolSet.Count; toolsCoveredByCases = $expectedAll.Count
     dataset = [ordered]@{ cases = $cases.Count; categories = $categories; refusalCases = $refusalCount; scopedCases = $scopedCount }
-    online = [ordered]@{ executed = $onlineSummary.executed; reason = $onlineSummary.reason; pass = $onlineSummary.pass; total = $onlineSummary.total; metrics = $onlineSummary.metrics; rows = $script:onlineRows }
+    online = [ordered]@{ executed = $onlineSummary.executed; reason = $onlineSummary.reason; pass = $onlineSummary.pass; total = $onlineSummary.total; metrics = $onlineSummary.metrics; passChecks = @($onlineCheckResults | Where-Object { $_.pass }).Count; checks = $onlineCheckResults; rows = $script:onlineRows }
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $outFile -Encoding UTF8
 Write-Host "结果已写入：$outFile"
 if ($fail -gt 0) { exit 1 }
