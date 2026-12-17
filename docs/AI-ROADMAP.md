@@ -1,13 +1,14 @@
 # AI ERP — AI 能力现状与未来规划
 
-> **最后更新**：2026-07-17 | **版本**：v5（全面重构，以代码实现为准）
+> **最后更新**：2026-12-17 | **版本**：v6（按当前代码校准 Tool 数量、数据范围与评测集）
 >
 > 本文档基于实际代码扫描生成，确保每个 ✅/❌/⚠️ 状态与代码一致。
 >
 > 相关文档：
-> - [AI 场景全集](AI-SCENARIOS.md) — 82 个用户场景定义
-> - [AI 架构设计](AI-ARCHITECTURE.md) — 技术架构说明
-> - [AI 提示词](AI-PROMPTS.md) — System Prompt 参考
+> - [AI 场景全集](AI-SCENARIOS.md) — 用户场景定义
+> - [数据中台](数据中台.md) — 指标口径 payment-cohort-v1 与 AI 指标工具
+> - [AI 对话记忆](AI对话记忆.md) — 短期摘要、长期记忆、工作记录
+> - [技术体检报告](技术体检-20261217.md) — 2026-12-17 全量体检与修复记录
 
 ---
 
@@ -20,9 +21,10 @@
 | AI 配置管理 | `views/ai/config.vue` | `AiConfigController` | ✅ 完整 | 支持多模型配置 |
 | AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 | 历史恢复、用户隔离、上下文管理；真实模型联调另验 |
 | 分层对话记忆 | ChatWidget 记忆面板 | `memory/` + `MemoryController` | 已实现并通过独立 MySQL 测试 | [配置与限制](AI对话记忆.md)；向量检索需配置 embedding 模型 |
-| AI Tool 系统 | — | 11 个 Tool 类，40 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling |
+| AI Tool 系统 | — | 3 个包共 13 个 Tool 类、20 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果） |
+| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线层 17/17 通过 | 43 道题覆盖全部 20 个 @Tool 与拒答/权限边界；在线层需有效模型 key |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
-| 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 40 个 Tool | ✅ 完整 | 替代独立分析页 |
+| 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 20 个 Tool | ✅ 完整 | 替代独立分析页 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
 | 系统通知中心 | `Navbar.vue` 下拉 | `SysMessageController` | ✅ 完整 | 5 个 REST 端点 |
 | 外部通知 | `views/system/alertChannel/` | `NotifierService` | ✅ 完整 | 飞书/钉钉/企微 |
@@ -37,23 +39,30 @@
 
 ### 1.3 Tool 系统详情
 
-**11 个 Tool 类，共 40 个 @Tool 方法**：
+**13 个 Tool 类，共 20 个 @Tool 方法**（全部只读；写操作仍由人工在业务工作台完成）：
 
-| Tool 类 | 文件位置 | @Tool 数 | 主要能力 |
-|---------|----------|----------|----------|
-| `ShopTools` | `serviceImpl/ai/ShopTools.java` | 1 | 店铺列表查询 |
-| `OrderTools` | `serviceImpl/ai/OrderTools.java` | 4 | 订单列表、详情、统计、异常订单 |
-| `RefundTools` | `serviceImpl/ai/RefundTools.java` | 5 | 退款列表、统计、退款率、金额、原因 |
-| `GoodsTools` | `serviceImpl/ai/GoodsTools.java` | 4 | 商品搜索、SKU 搜索、商品详情、SKU 详情 |
-| `InventoryTools` | `serviceImpl/ai/InventoryTools.java` | 3 | 库存列表、统计、低库存预警 |
-| `PurchaseTools` | `serviceImpl/ai/PurchaseTools.java` | 4 | 采购单列表、统计、详情、待收货 |
-| `MemberTools` | `serviceImpl/ai/MemberTools.java` | 3 | 会员列表、统计、会员详情 |
-| `SupplierTools` | `serviceImpl/ai/SupplierTools.java` | 3 | 供应商列表、统计、供应商详情 |
-| `LogisticsTools` | `serviceImpl/ai/LogisticsTools.java` | 4 | 运单列表、统计、待发货、发货统计 |
-| `WarehouseTools` | `serviceImpl/ai/WarehouseTools.java` | 1 | 仓库列表 |
-| `StockFlowTools` | `serviceImpl/ai/StockFlowTools.java` | 8 | 入库/出库列表、统计、类型汇总等 |
+| Tool 类 | 文件位置 | @Tool 数 | 主要能力 | 数据范围过滤 |
+|---------|----------|----------|----------|--------------|
+| `GoodsTools` | `serviceImpl/ai/GoodsTools.java` | 2 | `searchGoods` 商品搜索、`searchSku` SKU 搜索 | merchant_id + shop_id |
+| `OrderTools` | `serviceImpl/ai/OrderTools.java` | 1 | `getOrderList` 订单列表 | merchant_id + shop_id |
+| `RefundTools` | `serviceImpl/ai/RefundTools.java` | 1 | `getRefundList` 退款列表 | merchant_id + shop_id |
+| `InventoryTools` | `serviceImpl/ai/InventoryTools.java` | 1 | `getInventoryList` 库存列表（可按可用库存上限筛选） | merchant_id + shop_id + warehouse_id |
+| `PurchaseTools` | `serviceImpl/ai/PurchaseTools.java` | 1 | `getPurchaseOrderList` 采购单列表 | merchant_id + shop_id + warehouse_id |
+| `ShopTools` | `serviceImpl/ai/ShopTools.java` | 1 | `getShopList` 店铺列表 | merchant_id |
+| `MemberTools` | `serviceImpl/ai/MemberTools.java` | 1 | `getMemberList` 会员列表 | merchant_id + shop_id |
+| `SupplierTools` | `serviceImpl/ai/SupplierTools.java` | 1 | `getSupplierList` 供应商列表 | merchant_id + shop_id |
+| `LogisticsTools` | `serviceImpl/ai/LogisticsTools.java` | 1 | `getWaybillList` 运单列表 | merchant_id + shop_id |
+| `WarehouseTools` | `serviceImpl/ai/WarehouseTools.java` | 1 | `getWarehouseList` 启用仓库列表 | merchant_id + shop_id |
+| `StockFlowTools` | `serviceImpl/ai/StockFlowTools.java` | 2 | `getStockInList` 入库单、`getStockOutList` 出库单 | merchant_id + shop_id + warehouse_id |
+| `OperationsTools` | `operations/OperationsTools.java` | 4 | `getScopedInventory`、`getReplenishmentSuggestions`、`getStockLedger`、`getOperationDocuments`（含成本、补货建议、库存账本、审批状态） | 每轮按登录用户 `ef_scope` 构造 `Actor`，服务层强制校验 |
+| `DataCenterTools` | `datacenter/DataCenterTools.java` | 1 | `getDataCenterMetrics` 支付金额/成功退款/净销售额/库存/采购指标（与看板同一口径 `payment-cohort-v1`） | `data:center:read` 权限，在请求线程捕获 |
+| `MemoryTools` | `memory/MemoryTools.java` | 2 | `readWorkMemory`、`readWorkMemoryDetail` 当前会话工作记录 | user + session 在服务端捕获，不接受模型参数 |
 
-**Tool 调用方式**：由 `ChatService` 注入 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling。
+**数据范围实现**：`ChatService.send()` 在请求线程取 `OperationsController.actor()` → `OperationsService.toolDataScope(actor)` 生成 `ToolDataScope`（admin 为 `ALL`；非 admin 将 `ef_scope` 授权拼成 `merchant_id/shop_id/warehouse_id` 的 OR 谓词；无任何授权为恒假 `1=0`）→ `AiToolsetFactory.forScope(scope)` 每轮 `new` 一组旧业务 Tool 并注入该范围。旧 Tool 不再是 Spring 单例，避免跨请求共享范围；`MessageScheduler` 的定时 AI 分析没有登录用户，显式使用 `ToolDataScope.ALL`。
+
+**Tool 调用方式**：由 `ChatService` 构造 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling；每次调用由 `MemoryTools.observe` 记录到工作记忆并经 `AiTraceService` 写入轨迹。
+
+**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界，`-Online` 可在配置有效模型后跑全量问答并输出工具命中率/拒答率/耗时。
 
 ---
 
@@ -178,7 +187,7 @@
 
 | 任务 | 说明 | 工作量 |
 |------|------|--------|
-| Tool 权限改造 | 注入 `merchant_id`，支持多租户隔离 | 3-5 天 |
+| Tool 权限改造 | 已完成（2026-12-17）：`ToolDataScope` + `AiToolsetFactory` 每轮按 `ef_scope` 过滤 11 个旧业务 Tool；`OperationsTools`/`DataCenterTools` 原本就在请求线程捕获权限；无授权用户返回空结果 | 已完成 |
 | 操作确认流设计 | 定义确认协议 + 前端弹窗组件 | 3 天 |
 | 第一个操作型 Tool | 创建采购单或修改发货地址 | 2-3 天 |
 | 预警阈值配置化 | 前端配置页 + 后端持久化 | 3 天 |
@@ -204,22 +213,18 @@
 
 ## 七、AI 场景覆盖分析
 
-基于 40 个 Tool 方法，当前已覆盖的场景：
+基于当前 20 个 @Tool 方法，各角色的覆盖情况（只列实际可做的，不估百分比）：
 
-| AI 角色 | 已覆盖场景数 | 覆盖度 | 说明 |
-|---------|--------------|--------|------|
-| 🚑 救急员 | ~15 | ⭐⭐⭐⭐ | 商品/订单/退款/库存/物流/采购均可查 |
-| 🎯 排班经理 | ~5 | ⭐⭐⭐ | 部分预警已有，缺待办排序 |
-| 🤖 自动化操作 | ~0 | ⭐ | 操作型 Tool 缺失 |
-| 🧭 操作教练 | ~3 | ⭐⭐ | 可辅助查询，缺引导流程 |
-| 📊 经营分析 | ~10 | ⭐⭐⭐⭐ | 各类统计 Tool 已就绪，通过通用对话实现 |
-| 🔍 质量员 | ~6 | ⭐⭐⭐ | 4/6 预警扫描已实现 |
-| 📦 供应链顾问 | ~3 | ⭐⭐ | 库存/采购可查，缺预测 |
-| 🗺️ 调度员 | ~2 | ⭐⭐ | 仓库/物流可查 |
-| 🧠 学习助手 | ~0 | ⭐ | 无个性化学习 |
-| 🔗 跨模块分析 | ~4 | ⭐⭐⭐ | 可组合多 Tool 实现 |
+| AI 角色 | 可用工具 | 说明 |
+|---------|----------|------|
+| 🚑 救急员 | 商品/订单/退款/库存/物流/采购/供应商/仓库/店铺/会员 列表查询 + 工作台单据/账本/补货建议 | 数据范围按 `ef_scope` 隔离 |
+| 📊 经营分析 | `getDataCenterMetrics`（支付金额、成功退款、净销售额、库存、采购指标，与看板同一口径与快照批次） | 利润/成本/毛利不在中台口径内，回答必须说明不可用 |
+| 📦 供应链顾问 | `getReplenishmentSuggestions`、`getOperationDocuments`、`getScopedInventory`、`getStockLedger` | 补货建议为只读，采购草稿仍需人工在工作台创建 |
+| 🔍 质量/异常 | `MessageScheduler` 6 类扫描（销售额为零、发货积压、退款过多、库存不足、发货超时、AI 分析）+ 外部通知 | AI 分析依赖默认模型可用 |
+| 🤖 自动化操作 | ❌ 无写入类 Tool | 计划中的「采购草稿→人工确认」尚未实现 |
+| 🧠 会话记忆 | `readWorkMemory`、`readWorkMemoryDetail` | 工作记录按用户+会话隔离，分页读取原文 |
 
-**综合覆盖度**：约 40-50%，集中在"查询/统计"类场景，缺失"操作/预测"类。
+**结论**：查询与经营口径分析已覆盖；写操作、预测类能力尚未落地，受 `evaluation/ai-eval-set.json` 约束（拒答题明确禁止编造利润、越权数据或直接写库）。
 
 ---
 
@@ -240,39 +245,44 @@
 ### 后端 Java
 
 ```
-erp-api/src/main/java/cn/qihangerp/
-├── erp/controller/ai/              # AI Controller
+erp-api/src/main/java/com/aierp/erp/
+├── controller/ai/
 │   ├── ChatController.java          # ✅ 对话（SSE）
 │   ├── AiConfigController.java      # ✅ 模型配置
 │   ├── AiBriefController.java       # ✅ 简报
-│   └── AiHomeController.java        # ✅ 首页入口
-├── erp/serviceImpl/ai/             # AI Service
+│   └── AiTraceController.java       # ✅ 对话轨迹
+├── serviceImpl/ai/                  # 旧业务查询 Tool（11 个类 13 个 @Tool，非 Spring 单例）
+│   ├── AiToolsetFactory.java        # ✅ 每轮按 ToolDataScope 构造一组 Tool
 │   ├── AiOrchestrationService.java  # ChatClient 构建
-│   ├── AiBriefService.java          # 简报逻辑
-│   ├── InventorySalesAnalyzer.java  # 原型（独立 main）
+│   ├── GoodsTools.java              # ✅ Tool (2)
+│   ├── OrderTools.java              # ✅ Tool (1)
+│   ├── RefundTools.java             # ✅ Tool (1)
+│   ├── InventoryTools.java          # ✅ Tool (1)
+│   ├── PurchaseTools.java           # ✅ Tool (1)
 │   ├── ShopTools.java               # ✅ Tool (1)
-│   ├── OrderTools.java              # ✅ Tool (4)
-│   ├── RefundTools.java             # ✅ Tool (5)
-│   ├── GoodsTools.java              # ✅ Tool (4)
-│   ├── InventoryTools.java          # ✅ Tool (3)
-│   ├── PurchaseTools.java           # ✅ Tool (4)
-│   ├── MemberTools.java             # ✅ Tool (3)
-│   ├── SupplierTools.java           # ✅ Tool (3)
-│   ├── LogisticsTools.java          # ✅ Tool (4)
+│   ├── MemberTools.java             # ✅ Tool (1)
+│   ├── SupplierTools.java           # ✅ Tool (1)
+│   ├── LogisticsTools.java          # ✅ Tool (1)
 │   ├── WarehouseTools.java          # ✅ Tool (1)
-│   └── StockFlowTools.java          # ✅ Tool (8)
-├── erp/serviceImpl/
-│   ├── ChatService.java             # ✅ SSE 对话核心
-│   ├── MessageScheduler.java        # ⚠️ 定时扫描（4/6）
-│   └── ShopPullApiServiceImpl.java  # ✅ 平台数据拉取
-├── erp/notify/                      # 外部通知
-│   ├── NotifierService.java         # ✅ 通知统一入口
-│   ├── FeishuNotifier.java          # ✅ 飞书
-│   ├── DingTalkNotifier.java        # ✅ 钉钉
-│   └── WeChatNotifier.java          # ✅ 企微
-├── erp/mq/
-│   └── MqConsumer.java              # ❌ 空实现
-└── ...
+│   └── StockFlowTools.java          # ✅ Tool (2)
+├── operations/
+│   ├── OperationsController.java    # ✅ 业务工作台接口（Actor 从登录态构造）
+│   ├── OperationsService.java       # ✅ 草稿/审批/过账/补货/授权 + toolDataScope()
+│   ├── OperationsTools.java         # ✅ Tool (4)
+│   ├── ToolDataScope.java           # ✅ 读侧数据范围谓词（ALL / ef_scope OR 组合 / 1=0）
+│   └── OperationsBoundary.java      # ✅ 拦截 scoped 账号访问旧模块与全域接口
+├── datacenter/
+│   ├── DataCenterService.java       # ✅ 快照同步与指标服务
+│   ├── DataCenterTools.java         # ✅ Tool (1) getDataCenterMetrics
+│   └── DataCenterAccess.java        # ✅ data:center:read/manage 校验
+├── memory/
+│   ├── MemoryTools.java             # ✅ Tool (2)
+│   └── MemoryStore.java             # ✅ 短期/长期/工作记忆
+├── serviceImpl/
+│   ├── ChatService.java             # ✅ SSE 对话核心（请求线程捕获范围 + 按轮构造 Tool）
+│   └── MessageScheduler.java        # ✅ 6 类定时扫描（AI 分析使用 ToolDataScope.ALL）
+├── trace/AiTraceService.java        # ✅ 对话/工具轨迹
+└── notify/                          # 外部通知（飞书/钉钉/企微）
 ```
 
 ### 前端 Vue
@@ -302,5 +312,5 @@ vue3/src/
 | SSE | Server-Sent Events，HTTP 长连接推送 |
 | 多租户 | merchant_id 数据隔离 |
 | 操作型 Tool | 会修改数据的 Tool（当前缺失） |
-| 查询型 Tool | 只读数据的 Tool（当前已实现 40 个） |
+| 查询型 Tool | 只读数据的 Tool（当前已实现 20 个 @Tool 方法，13 个类） |
 | 拉取 (Pull) | 从第三方平台 API 同步数据到本地 |
