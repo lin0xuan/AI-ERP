@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010" viewBox="0 0 1600 1010" role="img" aria-label="AI ERP 系统架构总览">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef4ff"/>
+    </linearGradient>
+    <linearGradient id="ai" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eff6ff"/>
+      <stop offset="100%" stop-color="#dbeafe"/>
+    </linearGradient>
+    <linearGradient id="dc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ecfdf5"/>
+      <stop offset="100%" stop-color="#d1fae5"/>
+    </linearGradient>
+    <linearGradient id="erp" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff7ed"/>
+      <stop offset="100%" stop-color="#ffedd5"/>
+    </linearGradient>
+    <linearGradient id="eng" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5f3ff"/>
+      <stop offset="100%" stop-color="#ede9fe"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <style>
+      .title { font: 700 32px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 15px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #475569; }
+      .band { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .band-label { font: 700 15px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #334155; }
+      .card-title { font: 700 18px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #0f172a; }
+      .card-text { font: 400 14px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #334155; }
+      .card-strong { font: 700 15px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #0f172a; }
+      .small { font: 400 13px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #475569; }
+      .foot { font: 400 13.5px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #64748b; }
+      .metric-num { font: 700 24px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #1d4ed8; }
+      .metric-label { font: 400 13px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #475569; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1010" fill="url(#bg)"/>
+
+  <!-- Header -->
+  <text x="48" y="56" class="title">AI ERP 系统架构总览</text>
+  <text x="48" y="86" class="subtitle">电商 ERP × 数据中台 × AI Agent　|　Java 17 · Spring Boot 4.1 · Spring AI 2.0 · Vue 3 · MySQL 8.4 · Redis 7</text>
+  <rect x="1288" y="30" width="264" height="54" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="1308" y="52" class="card-strong">只读 AI · 统一口径</text>
+  <text x="1308" y="72" class="small">快照可追溯 · 权限可隔离 · 结果可评测</text>
+
+  <!-- Layer 1: access -->
+  <rect x="40" y="112" width="1520" height="102" rx="16" class="band" filter="url(#shadow)"/>
+  <rect x="56" y="132" width="104" height="62" rx="10" fill="#e2e8f0"/>
+  <text x="108" y="156" text-anchor="middle" class="band-label">接入与交互</text>
+  <text x="108" y="178" text-anchor="middle" class="small">Access</text>
+
+  <rect x="180" y="128" width="326" height="70" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="196" y="154" class="card-strong">Vue 3 管理端</text>
+  <text x="196" y="178" class="small">Element Plus · Pinia · ECharts · SSE 流式对话</text>
+
+  <rect x="522" y="128" width="326" height="70" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="538" y="154" class="card-strong">REST API / SSE / 安全边界</text>
+  <text x="538" y="178" class="small">Spring Security 7.1 · JWT · RBAC · ef_scope</text>
+
+  <rect x="864" y="128" width="326" height="70" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="880" y="154" class="card-strong">电商平台开放接口</text>
+  <text x="880" y="178" class="small">淘宝 / 京东 / 拼多多 / 抖店 / 微信小店 / 跨境平台</text>
+
+  <rect x="1206" y="128" width="330" height="70" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="1222" y="154" class="card-strong">消息与通知</text>
+  <text x="1222" y="178" class="small">浏览器实时通知 · 飞书 / 钉钉加签 / 企微 Webhook</text>
+
+  <line x1="800" y1="216" x2="800" y2="244" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 2: application -->
+  <rect x="40" y="248" width="1520" height="286" rx="16" class="band" filter="url(#shadow)"/>
+  <rect x="56" y="268" width="104" height="244" rx="10" fill="#e2e8f0"/>
+  <text x="108" y="382" text-anchor="middle" class="band-label">应用与</text>
+  <text x="108" y="404" text-anchor="middle" class="band-label">能力层</text>
+  <text x="108" y="426" text-anchor="middle" class="small">Application</text>
+
+  <!-- AI -->
+  <rect x="180" y="266" width="326" height="248" rx="12" fill="url(#ai)" stroke="#93c5fd"/>
+  <text x="198" y="296" class="card-title">AI 应用（Spring AI）</text>
+  <text x="198" y="324" class="card-text">• ChatService：意图路由 / 多轮问数 / SSE</text>
+  <text x="198" y="350" class="card-text">• 23 个只读 @Tool，按请求构造工具实例</text>
+  <text x="198" y="376" class="card-text">• 工具参数：空串数值归一化、日期注入</text>
+  <text x="198" y="402" class="card-text">• 记忆：摘要 / 长期事实 / 版本 / 遗忘</text>
+  <text x="198" y="428" class="card-text">• 输出：结论 + 表格 + ECharts 图表事件</text>
+  <text x="198" y="454" class="card-text">• 护栏：只读、不直接创建或修改单据</text>
+  <text x="198" y="486" class="small">模型：DeepSeek-V4.1-Flash / BGE-M3</text>
+
+  <!-- Data center -->
+  <rect x="522" y="266" width="326" height="248" rx="12" fill="url(#dc)" stroke="#86efac"/>
+  <text x="540" y="296" class="card-title">电商数据中台</text>
+  <text x="540" y="324" class="card-text">• 接入 → 映射 → 主题快照 → 质量追溯</text>
+  <text x="540" y="350" class="card-text">• 统一指标服务 payment-cohort-v1</text>
+  <text x="540" y="376" class="card-text">• 经营分析：趋势 / 周期对比 / 店铺拆解</text>
+  <text x="540" y="402" class="card-text">• 确定性洞察：异常识别 / 库存风险</text>
+  <text x="540" y="428" class="card-text">• 规则经营建议：退款核查 / 补货 / 观察</text>
+  <text x="540" y="454" class="card-text">• 批次快照 dc_state 固定，可历史复核</text>
+  <text x="540" y="486" class="small">口径：人民币、支付批次、跨境未换算隔离</text>
+
+  <!-- ERP -->
+  <rect x="864" y="266" width="326" height="248" rx="12" fill="url(#erp)" stroke="#fdba74"/>
+  <text x="882" y="296" class="card-title">ERP 业务域</text>
+  <text x="882" y="324" class="card-text">• 商品 / 订单 / 采购 / 库存 / 仓库</text>
+  <text x="882" y="350" class="card-text">• 发货 / 售后 / 退款 / 平台店铺</text>
+  <text x="882" y="376" class="card-text">• 事务与并发：幂等 requestKey / 防超卖</text>
+  <text x="882" y="402" class="card-text">• 行级数据范围：店铺、仓库按主键授权</text>
+  <text x="882" y="428" class="card-text">• 库存不变量：可用量 / 锁定量 / 台账流水</text>
+  <text x="882" y="454" class="card-text">• 权限：菜单 / 按钮 / 接口 / 数据范围</text>
+  <text x="882" y="486" class="small">数据范围在 SQL 层落到 ef_scope，不只前端隐藏</text>
+
+  <!-- Engineering -->
+  <rect x="1206" y="266" width="330" height="248" rx="12" fill="url(#eng)" stroke="#c4b5fd"/>
+  <text x="1224" y="296" class="card-title">数据仓库与工程保障</text>
+  <text x="1224" y="324" class="card-text">• 数仓 DQ 规则与告警自测（飞书/钉钉/企微）</text>
+  <text x="1224" y="350" class="card-text">• 全链路闭环 E2E 对账（43 项断言）</text>
+  <text x="1224" y="376" class="card-text">• 并发压测：5 个场景、23 项严格断言</text>
+  <text x="1224" y="402" class="card-text">• AI 评测：离线口径/反例 + 在线模型回归</text>
+  <text x="1224" y="428" class="card-text">• GitHub Actions：4 个 Job（含真实 MySQL）</text>
+  <text x="1224" y="454" class="card-text">• 分页基准：百万级订单 200 次随机页</text>
+  <text x="1224" y="486" class="small">测试证据可复现：脚本 + 原始 JSON / Markdown</text>
+
+  <line x1="800" y1="534" x2="800" y2="558" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 3: data -->
+  <rect x="40" y="562" width="1520" height="128" rx="16" class="band" filter="url(#shadow)"/>
+  <rect x="56" y="580" width="104" height="92" rx="10" fill="#e2e8f0"/>
+  <text x="108" y="618" text-anchor="middle" class="band-label">数据与</text>
+  <text x="108" y="640" text-anchor="middle" class="band-label">基础设施</text>
+  <text x="108" y="660" text-anchor="middle" class="small">Data</text>
+
+  <rect x="180" y="580" width="326" height="92" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="196" y="606" class="card-strong">MySQL 8.4</text>
+  <text x="196" y="630" class="small">ERP 业务表（161 张）· 中台快照 / 映射 / 质量</text>
+  <text x="196" y="652" class="small">AI 记忆表 · 3 组独立集成测试库</text>
+
+  <rect x="522" y="580" width="326" height="92" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="538" y="606" class="card-strong">Redis 7</text>
+  <text x="538" y="630" class="small">缓存、会话与并发控制辅助</text>
+  <text x="538" y="652" class="small">SSE 推送、身份凭证与运行态数据</text>
+
+  <rect x="864" y="580" width="326" height="92" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="880" y="606" class="card-strong">OpenAI 兼容模型服务</text>
+  <text x="880" y="630" class="small">DeepSeek-V4.1-Flash 工具调用与对话</text>
+  <text x="880" y="652" class="small">BGE-M3 向量检索 · .env 密钥不进数据库</text>
+
+  <rect x="1206" y="580" width="330" height="92" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="1222" y="606" class="card-strong">平台开放接口 SDK</text>
+  <text x="1222" y="630" class="small">平台签名、订单/售后/商品拉取</text>
+  <text x="1222" y="652" class="small">写入统一店铺订单与商品表，支撑中台同步</text>
+
+  <line x1="800" y1="690" x2="800" y2="713" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 4: evidence -->
+  <rect x="40" y="716" width="1520" height="210" rx="16" class="band" filter="url(#shadow)"/>
+  <rect x="56" y="734" width="104" height="174" rx="10" fill="#e2e8f0"/>
+  <text x="108" y="808" text-anchor="middle" class="band-label">质量与</text>
+  <text x="108" y="830" text-anchor="middle" class="band-label">量化证据</text>
+  <text x="108" y="852" text-anchor="middle" class="small">Evidence</text>
+
+  <rect x="180" y="734" width="215" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="196" y="764" class="small">后端自动化测试</text>
+  <text x="196" y="798" class="metric-num">122 / 122</text>
+  <text x="196" y="826" class="metric-label">18 个测试类</text>
+  <text x="196" y="850" class="metric-label">3 组真实 MySQL 集成测试</text>
+  <text x="196" y="878" class="small">mvn -B test（CI 服务容器）</text>
+
+  <rect x="407" y="734" width="215" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="423" y="764" class="small">全链路业务闭环 E2E</text>
+  <text x="423" y="798" class="metric-num" fill="#047857">43 / 43</text>
+  <text x="423" y="826" class="metric-label">商品 → 采购入库 → 出库审批</text>
+  <text x="423" y="850" class="metric-label">→ 中台对账 → 全局库存不变量</text>
+  <text x="423" y="878" class="small">evaluation/e2e-closure.ps1</text>
+
+  <rect x="634" y="734" width="215" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="650" y="764" class="small">写路径并发一致性</text>
+  <text x="650" y="798" class="metric-num" fill="#b45309">23 / 23</text>
+  <text x="650" y="826" class="metric-label">同一出库/采购单 100 并发</text>
+  <text x="650" y="850" class="metric-label">1 成功 · 99 业务拒绝 · 0 异常</text>
+  <text x="650" y="878" class="small">100 单抢 10 库存：10 成功 0 超卖</text>
+
+  <rect x="861" y="734" width="215" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="877" y="764" class="small">AI 评测体系</text>
+  <text x="877" y="798" class="metric-num" fill="#6d28d9">100 / 100</text>
+  <text x="877" y="826" class="metric-label">离线 47 项 + 在线 53 题</text>
+  <text x="877" y="850" class="metric-label">确定性校验 9/9</text>
+  <text x="877" y="878" class="small">禁调工具泄漏 0 · 拒答边界 9/9</text>
+
+  <rect x="1088" y="734" width="215" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="1104" y="764" class="small">图表数据一致性</text>
+  <text x="1104" y="798" class="metric-num" fill="#0369a1">14 / 14</text>
+  <text x="1104" y="826" class="metric-label">覆盖 17 张图表</text>
+  <text x="1104" y="850" class="metric-label">指标名-数值绑定校验</text>
+  <text x="1104" y="878" class="small">6 种排行指标与单位回归</text>
+
+  <rect x="1315" y="734" width="215" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="1331" y="764" class="small">百万级分页基准</text>
+  <text x="1331" y="798" class="metric-num" fill="#be123c">1,002,500</text>
+  <text x="1331" y="822" class="metric-label">订单 · 200 次随机页</text>
+  <text x="1331" y="848" class="metric-label">P50 1265 ms / P95 2212 ms</text>
+  <text x="1331" y="878" class="small">深分页平均 2151 ms（如实记录）</text>
+
+  <!-- Footer -->
+  <rect x="40" y="946" width="1520" height="42" rx="10" fill="#0f172a"/>
+  <text x="60" y="973" class="foot" style="fill:#cbd5e1;">边界说明：AI 默认只读查询，不直接创建/修改单据；数据中台是支付批次口径快照（payment-cohort-v1）；跨境未换算币种隔离；自动化评测 100/100 是“自动化评测通过率”，不等同于开放语义正确率。</text>
+</svg>

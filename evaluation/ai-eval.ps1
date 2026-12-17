@@ -304,7 +304,8 @@ function Test-NumberMatches {
 function Test-MetricInTable {
     param([string]$Text, [string[]]$Labels, [double]$Expected, [double]$Tolerance, [switch]$Percent, [ref]$SawLabel)
     $lines = @($Text -split "`r?`n")
-    $labelPattern = '^(' + (($Labels | Sort-Object Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
+    # 表格首列允许“该批订单成功退款”“本批支付金额”等不超过 10 个非数字前缀修饰，避免模型自然措辞被误拒
+    $labelPattern = '^[^0-9|]{0,10}(' + (($Labels | Sort-Object Length -Descending | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i].Trim()
         if (-not $line.StartsWith('|')) { continue }
@@ -852,8 +853,8 @@ $vSwap = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "支付�
 Check "3-反例自测" "反例：支付金额/成功退款数值互换被拒" ((-not $vSwap.ok) -and ($vSwap.detail -match '支付金额|成功退款')) "ok=false 且指出指标不匹配" "ok=$($vSwap.ok) detail=$($vSwap.detail)"
 $vNoLabel = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "300.00 50.00 250.00"
 Check "3-反例自测" "反例：仅堆砌数字缺少指标名被拒" (-not $vNoLabel.ok) "ok=false" "ok=$($vNoLabel.ok) detail=$($vNoLabel.detail)"
-$vTableOk = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "| 指标 | 本期 | 上期 |`n|---|---|---|`n| 支付金额 | 300.00 元 | 0.00 元 |`n| 成功退款 | 50.00 元 | 0.00 元 |`n| 净销售额 | 250.00 元 | 0.00 元 |"
-Check "3-反例自测" "正例：对比表格本期列绑定通过" $vTableOk.ok "ok=true" "ok=$($vTableOk.ok) detail=$($vTableOk.detail)"
+$vTableOk = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "| 指标 | 本期 | 上期 |`n|---|---|---|`n| 支付金额 | 300.00 元 | 0.00 元 |`n| 该批订单成功退款 | 50.00 元 | 0.00 元 |`n| 净销售额 | 250.00 元 | 0.00 元 |"
+Check "3-反例自测" "正例：对比表格本期列绑定（含指标名修饰前缀）通过" $vTableOk.ok "ok=true" "ok=$($vTableOk.ok) detail=$($vTableOk.detail)"
 $vTableBad = Test-VerifySpec -Spec $specSummary -Records $recSummary -Text "| 指标 | 本期 | 上期 |`n|---|---|---|`n| 支付金额 | 50.00 元 | 300.00 元 |`n| 成功退款 | 300.00 元 | 50.00 元 |`n| 净销售额 | 250.00 元 | 250.00 元 |"
 Check "3-反例自测" "反例：表格本期/上期列错位被拒" (-not $vTableBad.ok) "ok=false" "ok=$($vTableBad.ok) detail=$($vTableBad.detail)"
 $specRate = [pscustomobject]@{ tool = 'getDataCenterMetrics'; summaryFields = @('refundRate') }

@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1050" viewBox="0 0 1600 1050" role="img" aria-label="AI 自然语言问数调用链路">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef6ff"/>
+    </linearGradient>
+    <filter id="sh2" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <style>
+      .t2 { font: 700 30px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #0f172a; }
+      .s2 { font: 400 15px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #475569; }
+      .band2 { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .chip2 { font: 700 15px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #334155; }
+      .small2 { font: 400 13px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #475569; }
+      .boxTitle { font: 700 15.5px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #0f172a; }
+      .boxText { font: 400 13.5px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #334155; }
+      .flow { font: 600 14px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #1d4ed8; }
+      .foot2 { font: 400 13.5px "Microsoft YaHei", "PingFang SC", sans-serif; fill: #e2e8f0; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1050" fill="url(#bg2)"/>
+
+  <text x="48" y="54" class="t2">AI 自然语言问数调用链路</text>
+  <text x="48" y="84" class="s2">从用户提问到可验证回答与图表：权限边界、统一指标口径、模型工具调用与确定性评测闭环</text>
+  <rect x="1236" y="28" width="316" height="54" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="1254" y="50" class="boxTitle">2026-12-17 版本</text>
+  <text x="1254" y="70" class="small2">离线 47/47 · 在线 53/53 · CI 4 Job 全绿</text>
+
+  <!-- Band 1: request flow -->
+  <rect x="40" y="112" width="1520" height="190" rx="16" class="band2" filter="url(#sh2)"/>
+  <rect x="56" y="132" width="98" height="64" rx="10" fill="#e2e8f0"/>
+  <text x="105" y="158" text-anchor="middle" class="chip2">请求链路</text>
+  <text x="105" y="180" text-anchor="middle" class="small2">Request</text>
+
+  <rect x="170" y="146" width="235" height="126" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="186" y="174" class="boxTitle">1 · 用户提问</text>
+  <text x="186" y="200" class="boxText">自然语言问数</text>
+  <text x="186" y="224" class="boxText">趋势 / 排名 / 异常 / 建议</text>
+  <text x="186" y="248" class="boxText">同一会话连续追问</text>
+
+  <line x1="405" y1="209" x2="425" y2="209" stroke="#475569" stroke-width="2.2" marker-end="url(#arr2)"/>
+
+  <rect x="427" y="146" width="245" height="126" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="443" y="174" class="boxTitle">2 · 认证与数据边界</text>
+  <text x="443" y="200" class="boxText">JWT 登录态 · RBAC</text>
+  <text x="443" y="224" class="boxText">scoped 账号拦截全域接口</text>
+  <text x="443" y="248" class="boxText">请求级 dataScope</text>
+
+  <line x1="672" y1="209" x2="692" y2="209" stroke="#475569" stroke-width="2.2" marker-end="url(#arr2)"/>
+
+  <rect x="694" y="146" width="315" height="126" rx="12" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="710" y="174" class="boxTitle">3 · ChatService</text>
+  <text x="710" y="200" class="boxText">加载短期摘要 + 长期记忆</text>
+  <text x="710" y="224" class="boxText">注入 Asia/Shanghai 当前日期</text>
+  <text x="710" y="248" class="boxText">System Prompt + 工具路由规则</text>
+
+  <line x1="1009" y1="209" x2="1029" y2="209" stroke="#475569" stroke-width="2.2" marker-end="url(#arr2)"/>
+
+  <rect x="1031" y="146" width="300" height="126" rx="12" fill="#f5f3ff" stroke="#c4b5fd"/>
+  <text x="1047" y="174" class="boxTitle">4 · Spring AI ChatClient</text>
+  <text x="1047" y="200" class="boxText">DeepSeek-V4.1-Flash</text>
+  <text x="1047" y="224" class="boxText">决定直接回答或发起 tool_call</text>
+  <text x="1047" y="248" class="boxText">空串数值参数按 schema 丢弃</text>
+
+  <line x1="1331" y1="209" x2="1351" y2="209" stroke="#475569" stroke-width="2.2" marker-end="url(#arr2)"/>
+
+  <rect x="1353" y="146" width="190" height="126" rx="12" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1368" y="174" class="boxTitle">5 · SSE 输出</text>
+  <text x="1368" y="200" class="boxText">answer 增量文本</text>
+  <text x="1368" y="224" class="boxText">chart 图表事件</text>
+  <text x="1368" y="248" class="boxText">step 工具轨迹</text>
+
+  <!-- model -> tools -->
+  <line x1="1125" y1="272" x2="1125" y2="328" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arrBlue)"/>
+  <text x="1138" y="308" class="flow">tool_call（仅只读）</text>
+  <line x1="1305" y1="328" x2="1305" y2="272" stroke="#475569" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arr2)"/>
+  <text x="1316" y="308" class="small2">工具结果 JSON ↑</text>
+
+  <!-- Band 2: tools -->
+  <rect x="40" y="330" width="1520" height="225" rx="16" class="band2" filter="url(#sh2)"/>
+  <rect x="56" y="350" width="98" height="64" rx="10" fill="#dbeafe"/>
+  <text x="105" y="376" text-anchor="middle" class="chip2">工具调用</text>
+  <text x="105" y="398" text-anchor="middle" class="small2">23 Tools</text>
+  <text x="176" y="364" class="boxTitle">23 个只读 @Tool：按请求构造工具实例，权限与参数边界逐次绑定</text>
+
+  <rect x="176" y="392" width="320" height="142" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="192" y="418" class="boxTitle">数据中台分析工具</text>
+  <text x="192" y="444" class="boxText">• 指标汇总 / 日周月趋势</text>
+  <text x="192" y="468" class="boxText">• 上一等长周期对比</text>
+  <text x="192" y="492" class="boxText">• 店铺维度拆解排行</text>
+  <text x="192" y="516" class="boxText">• 确定性异常 / 库存风险 / 经营建议</text>
+
+  <rect x="510" y="392" width="320" height="142" rx="10" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="526" y="418" class="boxTitle">ERP 业务只读工具</text>
+  <text x="526" y="444" class="boxText">• 订单 / 商品 / 库存 / 仓库</text>
+  <text x="526" y="468" class="boxText">• 采购 / 售后 / 发货查询</text>
+  <text x="526" y="492" class="boxText">• 业务工作台单据与统计</text>
+  <text x="526" y="516" class="boxText">• 统一返回结构化 JSON</text>
+
+  <rect x="844" y="392" width="320" height="142" rx="10" fill="#f5f3ff" stroke="#c4b5fd"/>
+  <text x="860" y="418" class="boxTitle">记忆工具</text>
+  <text x="860" y="444" class="boxText">• 短期摘要 / 长期事实</text>
+  <text x="860" y="468" class="boxText">• 工作记录检索</text>
+  <text x="860" y="492" class="boxText">• 用户隔离与版本追溯</text>
+  <text x="860" y="516" class="boxText">• 会话 / 记忆更新与遗忘</text>
+
+  <rect x="1178" y="392" width="366" height="142" rx="10" fill="#eef2ff" stroke="#818cf8"/>
+  <text x="1194" y="418" class="boxTitle">权限与调用护栏</text>
+  <text x="1194" y="444" class="boxText">• ef_scope 行级过滤逐工具生效</text>
+  <text x="1194" y="468" class="boxText">• o_shop.id / erp_warehouse.id 精确授权</text>
+  <text x="1194" y="492" class="boxText">• scoped 账号：全域接口直接拒绝</text>
+  <text x="1194" y="516" class="boxText">• 禁调工具泄漏 0（在线回归）</text>
+
+  <line x1="800" y1="555" x2="800" y2="588" stroke="#475569" stroke-width="2.2" marker-end="url(#arr2)"/>
+
+  <!-- Band 3: data -->
+  <rect x="40" y="590" width="1520" height="165" rx="16" class="band2" filter="url(#sh2)"/>
+  <rect x="56" y="612" width="98" height="60" rx="10" fill="#d1fae5"/>
+  <text x="105" y="638" text-anchor="middle" class="chip2">数据来源</text>
+  <text x="105" y="658" text-anchor="middle" class="small2">Data</text>
+
+  <rect x="176" y="612" width="330" height="122" rx="10" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="192" y="638" class="boxTitle">中台只读快照（MySQL）</text>
+  <text x="192" y="664" class="boxText">• dc_fact / dc_state 固定 batch_id</text>
+  <text x="192" y="688" class="boxText">• payment-cohort-v1 统一指标口径</text>
+  <text x="192" y="712" class="boxText">• shop_code → 映射展示名</text>
+
+  <rect x="520" y="612" width="330" height="122" rx="10" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="536" y="638" class="boxTitle">ERP 业务库（MySQL 8.4）</text>
+  <text x="536" y="664" class="boxText">• 订单 / 商品 / 库存 / 采购 / 售后</text>
+  <text x="536" y="688" class="boxText">• 库存不变量与台账流水</text>
+  <text x="536" y="712" class="boxText">• 行级数据范围与事务写入</text>
+
+  <rect x="864" y="612" width="330" height="122" rx="10" fill="#f5f3ff" stroke="#c4b5fd"/>
+  <text x="880" y="638" class="boxTitle">AI 记忆库（MySQL + 向量）</text>
+  <text x="880" y="664" class="boxText">• 摘要 / 长期事实 / 工作记录</text>
+  <text x="880" y="688" class="boxText">• 用户隔离与版本追溯</text>
+  <text x="880" y="712" class="boxText">• BGE-M3 向量检索</text>
+
+  <rect x="1208" y="612" width="336" height="122" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="1224" y="638" class="boxTitle">授权边界</text>
+  <text x="1224" y="664" class="boxText">• 单店铺 / 单仓库按主键 id 匹配</text>
+  <text x="1224" y="688" class="boxText">• 无授权账号访问返回 403</text>
+  <text x="1224" y="712" class="boxText">• 越权与禁调工具列入评测回归</text>
+
+  <!-- Band 4: output & eval -->
+  <rect x="40" y="786" width="755" height="146" rx="16" class="band2" filter="url(#sh2)"/>
+  <text x="58" y="816" class="boxTitle">输出与多轮追问</text>
+  <rect x="58" y="830" width="350" height="38" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="72" y="854" class="boxText">SSE：结论 / Markdown 表格 / 引用</text>
+  <rect x="426" y="830" width="350" height="38" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="440" y="854" class="boxText">chart 事件：ECharts 折线 / 柱状图</text>
+  <rect x="58" y="878" width="350" height="38" rx="8" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="72" y="902" class="boxText">多轮：继承日期范围与快照 batch_id</text>
+  <rect x="426" y="878" width="350" height="38" rx="8" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="440" y="902" class="boxText">建议：退款核查 / 下降拆解 / 补货</text>
+
+  <rect x="810" y="786" width="750" height="146" rx="16" class="band2" filter="url(#sh2)"/>
+  <text x="828" y="816" class="boxTitle">评测闭环（可重复证据）</text>
+  <text x="828" y="844" class="boxText">• 离线 47/47：口径 7 · 反例自测 16 · 权限边界 · scoped 隔离</text>
+  <text x="828" y="868" class="boxText">• 在线 53/53：工具命中 100% · 拒答/边界 9/9 · 禁调工具泄漏 0</text>
+  <text x="828" y="892" class="boxText">• 确定性 9/9：指标名-数值绑定 · 表格本期列 · 规则建议 · SKU 引用</text>
+  <text x="828" y="916" class="boxText">• 图表一致 14/14（17 图）· 多轮日期/快照继承 · P95 耗时单独披露</text>
+
+  <!-- Footer -->
+  <rect x="40" y="948" width="1520" height="82" rx="14" fill="#0f172a"/>
+  <text x="60" y="976" class="foot2">• 先定量再下结论：经营数值只来自工具返回与快照，回答后按“指标名-数值绑定”复核，避免张冠李戴。</text>
+  <text x="60" y="998" class="foot2">• 权限不靠提示词：按请求构造工具实例并绑定 ef_scope；HTTP 边界与工具查询双重隔离。</text>
+  <text x="800" y="976" class="foot2">• 多轮不漂移：追问继承首轮日期与快照批次，避免跨日期 / 跨快照重算。</text>
+  <text x="800" y="998" class="foot2">• 边界：AI 工具只读；自动化评测通过率 100% 不等同于开放域语义 100% 正确。</text>
+</svg>
