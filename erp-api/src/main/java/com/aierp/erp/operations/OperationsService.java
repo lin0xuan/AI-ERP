@@ -49,6 +49,13 @@ public class OperationsService {
         Long rows=jdbc.queryForObject("SELECT COUNT(*) FROM ef_scope WHERE user_id=?",Long.class,actor.id());
         return rows!=null && rows>0;
     }
+    /** AI 查询工具的数据范围：与业务工作台共用 ef_scope 授权；admin 不过滤，无授权用户看不到任何数据。 */
+    public ToolDataScope toolDataScope(Actor actor) {
+        if(actor.admin()) return ToolDataScope.ALL;
+        List<long[]> grants=jdbc.query("SELECT merchant_id,shop_id,warehouse_id FROM ef_scope WHERE user_id=? ORDER BY merchant_id,shop_id,warehouse_id",
+                (rs,i)->new long[]{rs.getLong(1),rs.getLong(2),rs.getLong(3)},actor.id());
+        return ToolDataScope.fromGrants(grants);
+    }
     public void checkScope(Actor actor,Map<String,Object> row) {
         if(actor.admin()) return;
         long count=jdbc.queryForObject("SELECT COUNT(*) FROM ef_scope WHERE user_id=? AND merchant_id=? AND (shop_id=-1 OR shop_id=?) AND (warehouse_id=-1 OR warehouse_id=?)",

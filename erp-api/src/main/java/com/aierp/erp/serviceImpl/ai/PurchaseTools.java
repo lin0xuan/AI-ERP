@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.ErpPurchaseOrder;
 import com.aierp.service.ErpPurchaseOrderService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -7,18 +8,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class PurchaseTools {
 
     private final ErpPurchaseOrderService purchaseOrderService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询采购单列表，可按天数和状态筛选，返回每条记录的采购单号、供应商、金额、状态、创建时间")
     public String getPurchaseOrderList(
@@ -29,6 +29,7 @@ public class PurchaseTools {
         if (limit == null || limit <= 0) limit = 100;
 
         LambdaQueryWrapper<ErpPurchaseOrder> wrapper = new LambdaQueryWrapper<>();
+        scope.applyWarehouse(wrapper);
         wrapper.ge(ErpPurchaseOrder::getCreateTime, LocalDateTime.now().minusDays(days));
         if (status != null) {
             wrapper.eq(ErpPurchaseOrder::getStatus, status);

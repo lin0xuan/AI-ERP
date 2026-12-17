@@ -2,9 +2,9 @@ package com.aierp.erp.serviceImpl;
 
 import com.aierp.erp.alert.AlertRules;
 import com.aierp.erp.notify.NotifierService;
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.erp.serviceImpl.ai.AiOrchestrationService;
-import com.aierp.erp.serviceImpl.ai.InventoryTools;
-import com.aierp.erp.serviceImpl.ai.RefundTools;
+import com.aierp.erp.serviceImpl.ai.AiToolsetFactory;
 import com.aierp.model.entity.OGoodsInventory;
 import com.aierp.model.entity.OGoodsSku;
 import com.aierp.model.entity.OOrder;
@@ -44,8 +44,7 @@ public class MessageScheduler {
     private final ShopRefundService refundService;
     private final ISysMessageService messageService;
     private final AiOrchestrationService orchestrationService;
-    private final RefundTools refundTools;
-    private final InventoryTools inventoryTools;
+    private final AiToolsetFactory toolsetFactory;
     private final NotifierService notifierService;
     private final SseService sseService;
     private final SysConfigService configService;
@@ -145,7 +144,9 @@ public class MessageScheduler {
             return;
         }
         try {
-            ChatClient cc = orchestrationService.buildDefaultChatClient(refundTools, inventoryTools);
+            // 定时任务没有登录用户，按系统任务范围（ALL）分析
+            var tools = toolsetFactory.forScope(ToolDataScope.ALL);
+            ChatClient cc = orchestrationService.buildDefaultChatClient(tools.refundTools(), tools.inventoryTools());
             String result = CompletableFuture.supplyAsync(() ->
                     cc.prompt().user("""
                             你是电商运营监控助手，请查询数据检查是否存在异常：

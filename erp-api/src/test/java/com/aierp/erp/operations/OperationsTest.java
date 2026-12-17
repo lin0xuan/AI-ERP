@@ -87,6 +87,35 @@ class OperationsTest {
         assertTrue(service.documents(maker,1).isEmpty());
         service.grant(admin,new OperationsService.Grant(2,10,1,-1,true));assertTrue(service.inventories(maker,1).isEmpty());
     }
+    @Test void aiToolScopeFollowsGrantsAndDeniesByDefault() {
+        assertTrue(service.toolDataScope(admin).unrestricted());
+        var noGrant=service.toolDataScope(new OperationsService.Actor(9,false,Set.of("erp:operations:read")));
+        assertFalse(noGrant.unrestricted());
+        assertEquals("1=0",noGrant.merchantSql());assertEquals("1=0",noGrant.merchantShopSql());assertEquals("1=0",noGrant.warehouseSql());
+        var makerScope=service.toolDataScope(maker);
+        assertEquals("(merchant_id=10)",makerScope.merchantSql());
+        assertEquals("(merchant_id=10 AND shop_id=1)",makerScope.merchantShopSql());
+        assertEquals("(merchant_id=10 AND shop_id=1)",makerScope.warehouseSql());
+        var approverScope=service.toolDataScope(approver);
+        assertEquals("(merchant_id=10)",approverScope.merchantShopSql());
+        assertEquals("(merchant_id=10)",approverScope.warehouseSql());
+        var restricted=ToolDataScope.fromGrants(List.of(new long[]{10,3,-1},new long[]{20,-1,7}));
+        assertEquals("(merchant_id=10) OR (merchant_id=20)",restricted.merchantSql());
+        assertEquals("(merchant_id=10 AND shop_id=3) OR (merchant_id=20)",restricted.merchantShopSql());
+        assertEquals("(merchant_id=10 AND shop_id=3) OR (merchant_id=20 AND warehouse_id=7)",restricted.warehouseSql());
+        // 谓词真正作用到查询：无授权看不到任何库存；maker 只看授权店铺；approver 看整个商户
+        assertEquals(0L,countInventory(noGrant));assertEquals(1L,countInventory(makerScope));assertEquals(2L,countInventory(approverScope));
+        assertEquals(3L,countInventory(service.toolDataScope(admin)));
+        service.grant(admin,new OperationsService.Grant(2,10,1,-1,true));
+        assertEquals("1=0",service.toolDataScope(maker).warehouseSql());
+        assertEquals(0L,countInventory(service.toolDataScope(maker)));
+    }
+    long countInventory(ToolDataScope scope) {
+        var wrapper=new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.aierp.model.entity.OGoodsInventory>();
+        scope.applyWarehouse(wrapper);
+        String where=wrapper.getSqlSegment();
+        return jdbc.queryForObject("SELECT COUNT(*) FROM o_goods_inventory"+(where==null||where.isBlank()?"":" WHERE "+where),Long.class);
+    }
     @Test void approvalLifecycleRejectsSelfApprovalStaleVersionAndDuplicatePosting() {
         move(0,new BigDecimal("100"),"seed");
         var d=service.create(maker,draft("RECEIPT",5,BigDecimal.TEN));
@@ -182,5 +211,13 @@ class OperationsTest {
         assertThrows(IllegalArgumentException.class,()->service.saveMaster(maker,new OperationsService.Master("PRODUCT",1,Map.of("origin","未知"),1)));
         service.grant(admin,new OperationsService.Grant(2,10,1,-1,true));
         assertThrows(AccessDeniedException.class,()->service.master(maker,"PRODUCT",1));
+    }
+    @Test void numericHelperToleratesMysqlTinyIntAsBoolean() {
+        // MySQL Connector/J 默认把 TINYINT(1)（erp_purchase_order.status 等）映射为 Boolean
+        assertEquals(1L, StockLedgerService.n(Map.of("v", Boolean.TRUE), "v"));
+        assertEquals(0L, StockLedgerService.n(Map.of("v", Boolean.FALSE), "v"));
+        assertEquals(3L, StockLedgerService.n(Map.of("v", "3"), "v"));
+        assertEquals(7L, StockLedgerService.n(Map.of("v", 7), "v"));
+        assertEquals(new BigDecimal("1"), StockLedgerService.decimal(Map.of("v", Boolean.TRUE), "v"));
     }
 }

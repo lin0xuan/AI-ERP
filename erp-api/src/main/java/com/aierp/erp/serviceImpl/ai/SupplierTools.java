@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.ErpSupplier;
 import com.aierp.service.ErpSupplierService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -7,16 +8,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class SupplierTools {
 
     private final ErpSupplierService supplierService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询供应商列表，可按名称关键词搜索，返回每条记录的供应商名、联系人、联系电话、地址")
     public String getSupplierList(
@@ -25,6 +25,7 @@ public class SupplierTools {
         if (limit == null || limit <= 0) limit = 50;
 
         LambdaQueryWrapper<ErpSupplier> wrapper = new LambdaQueryWrapper<>();
+        scope.applyMerchantShop(wrapper);
         wrapper.eq(ErpSupplier::getIsDelete, 0);
         if (keyword != null && !keyword.isBlank()) {
             wrapper.like(ErpSupplier::getName, keyword);

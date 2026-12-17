@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.ShopRefund;
 import com.aierp.service.ShopRefundService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -7,18 +8,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class RefundTools {
 
     private final ShopRefundService refundService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询退款记录列表，可按天数、退款原因、商品名筛选，返回每条记录的商品名、退款原因、退款金额(分)、申请时间、售后状态")
     public String getRefundList(
@@ -30,6 +30,7 @@ public class RefundTools {
         if (limit == null || limit <= 0) limit = 200;
 
         LambdaQueryWrapper<ShopRefund> wrapper = new LambdaQueryWrapper<>();
+        scope.applyMerchantShop(wrapper);
         wrapper.ge(ShopRefund::getCreateOn, LocalDateTime.now().minusDays(days));
         if (reason != null && !reason.isBlank()) {
             wrapper.like(ShopRefund::getReason, reason);

@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.OOrderShipWaybill;
 import com.aierp.service.OOrderShipWaybillService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -7,18 +8,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class LogisticsTools {
 
     private final OOrderShipWaybillService waybillService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询物流运单列表，可按天数和状态筛选，返回每条记录的快递单号、快递公司、订单号、状态、创建时间")
     public String getWaybillList(
@@ -29,6 +29,7 @@ public class LogisticsTools {
         if (limit == null || limit <= 0) limit = 100;
 
         LambdaQueryWrapper<OOrderShipWaybill> wrapper = new LambdaQueryWrapper<>();
+        scope.applyMerchantShop(wrapper);
         wrapper.ge(OOrderShipWaybill::getCreateTime, LocalDateTime.now().minusDays(days));
         if (status != null) {
             wrapper.eq(OOrderShipWaybill::getStatus, status);

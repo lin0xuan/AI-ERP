@@ -1,26 +1,27 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.ErpWarehouse;
 import com.aierp.service.ErpWarehouseService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class WarehouseTools {
 
     private final ErpWarehouseService warehouseService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询仓库列表，返回每条记录的仓库名称、类型、状态、地址信息")
     public String getWarehouseList() {
         LambdaQueryWrapper<ErpWarehouse> wrapper = new LambdaQueryWrapper<>();
+        scope.applyMerchantShop(wrapper);
         wrapper.eq(ErpWarehouse::getStatus, "ENABLE");
         List<ErpWarehouse> list = warehouseService.list(wrapper);
 

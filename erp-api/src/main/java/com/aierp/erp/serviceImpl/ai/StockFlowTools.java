@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.ErpStockIn;
 import com.aierp.model.entity.ErpStockOut;
 import com.aierp.service.ErpStockInService;
@@ -9,19 +10,18 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class StockFlowTools {
 
     private final ErpStockInService stockInService;
     private final ErpStockOutService stockOutService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询入库单列表，可按天数和入库类型筛选，返回每条记录的入库单号、类型、来源单号、状态、入库时间")
     public String getStockInList(
@@ -32,6 +32,7 @@ public class StockFlowTools {
         if (limit == null || limit <= 0) limit = 100;
 
         LambdaQueryWrapper<ErpStockIn> wrapper = new LambdaQueryWrapper<>();
+        scope.applyWarehouse(wrapper);
         wrapper.ge(ErpStockIn::getCreateTime, LocalDateTime.now().minusDays(days));
         if (stockInType != null) {
             wrapper.eq(ErpStockIn::getStockInType, stockInType);
@@ -85,6 +86,7 @@ public class StockFlowTools {
         if (limit == null || limit <= 0) limit = 100;
 
         LambdaQueryWrapper<ErpStockOut> wrapper = new LambdaQueryWrapper<>();
+        scope.applyWarehouse(wrapper);
         wrapper.ge(ErpStockOut::getCreateTime, LocalDateTime.now().minusDays(days));
         if (type != null) {
             wrapper.eq(ErpStockOut::getType, type);

@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.OGoodsInventory;
 import com.aierp.service.OGoodsInventoryService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -7,16 +8,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class InventoryTools {
 
     private final OGoodsInventoryService inventoryService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询SKU库存列表，可按可用库存范围筛选，返回每条记录的SKU名称、编码、可用库存、仓库ID")
     public String getInventoryList(
@@ -25,6 +25,7 @@ public class InventoryTools {
         if (limit == null || limit <= 0) limit = 100;
 
         LambdaQueryWrapper<OGoodsInventory> wrapper = new LambdaQueryWrapper<>();
+        scope.applyWarehouse(wrapper);
         if (availableLte != null) {
             wrapper.le(OGoodsInventory::getAvailableQuantity, availableLte);
         }

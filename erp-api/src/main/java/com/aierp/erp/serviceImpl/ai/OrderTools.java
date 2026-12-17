@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl.ai;
 
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.ShopOrder;
 import com.aierp.service.ShopOrderService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -7,18 +8,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class OrderTools {
 
     private final ShopOrderService orderService;
+    private final ToolDataScope scope;
 
     @Tool(description = "查询店铺订单列表，可按天数和订单状态筛选，返回每条记录的订单号、订单金额(分)、支付金额(分)、收件人、收货地址、订单状态、发货状态、下单时间")
     public String getOrderList(
@@ -29,6 +29,7 @@ public class OrderTools {
         if (limit == null || limit <= 0) limit = 100;
 
         LambdaQueryWrapper<ShopOrder> wrapper = new LambdaQueryWrapper<>();
+        scope.applyMerchantShop(wrapper);
         wrapper.ge(ShopOrder::getCreateOn, LocalDateTime.now().minusDays(days));
         if (orderStatus != null) {
             wrapper.eq(ShopOrder::getOrderStatus, orderStatus);

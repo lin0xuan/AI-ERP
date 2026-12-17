@@ -1,56 +1,52 @@
 package com.aierp.erp.serviceImpl.ai;
 
-import com.aierp.common.PageQuery;
-import com.aierp.common.PageResult;
+import com.aierp.erp.operations.ToolDataScope;
 import com.aierp.model.entity.OGoods;
 import com.aierp.model.entity.OGoodsSku;
-import com.aierp.model.query.GoodsQuery;
 import com.aierp.service.OGoodsService;
 import com.aierp.service.OGoodsSkuService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class GoodsTools {
 
     private final OGoodsService goodsService;
     private final OGoodsSkuService skuService;
+    /** 当前登录用户的数据范围（来自 ef_scope，由 AiToolsetFactory 每轮构造时注入） */
+    private final ToolDataScope scope;
 
     @Tool(description = "根据商品名称关键词搜索ERP商品库中的商品，返回商品名称、编号、零售价、SKU数量等信息")
     public String searchGoods(
             @ToolParam(description = "商品名称搜索关键词") String keyword) {
-        log.info("======Tool查询商品:{}",keyword);
-        GoodsQuery query = new GoodsQuery();
-        query.setName(keyword);
-        PageResult<OGoods> result = goodsService.queryPageList(query, new PageQuery());
-
-        List<OGoods> list = result.getRecords();
+        log.info("======Tool查询商品:{}", keyword);
+        LambdaQueryWrapper<OGoods> wrapper = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            wrapper.like(OGoods::getName, keyword);
+        }
+        scope.applyMerchantShop(wrapper);
+        wrapper.orderByDesc(OGoods::getId).last("LIMIT 10");
+        List<OGoods> list = goodsService.list(wrapper);
         if (list == null || list.isEmpty()) {
             return "未找到匹配的商品";
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("共找到 ").append(result.getTotal()).append(" 个商品：\n");
-        int limit = Math.min(list.size(), 10);
-        for (int i = 0; i < limit; i++) {
+        sb.append("共找到 ").append(list.size()).append(" 个商品（最多显示10个）：\n");
+        for (int i = 0; i < list.size(); i++) {
             OGoods g = list.get(i);
             sb.append(i + 1).append(". ").append(g.getName() != null ? g.getName() : "");
             if (g.getGoodsNum() != null) sb.append(" [编号:").append(g.getGoodsNum()).append("]");
             if (g.getRetailPrice() != null) sb.append(" 零售价:").append(g.getRetailPrice().stripTrailingZeros().toPlainString()).append("元");
-            if (g.getSkuList() != null && !g.getSkuList().isEmpty()) {
-                sb.append(" SKU:").append(g.getSkuList().size()).append("个");
-            }
+            long skuCount = skuService.count(new LambdaQueryWrapper<OGoodsSku>().eq(OGoodsSku::getGoodsId, g.getId()));
+            if (skuCount > 0) sb.append(" SKU:").append(skuCount).append("个");
             sb.append("\n");
-        }
-        if (result.getTotal() > 10) {
-            sb.append("... 还有 ").append(result.getTotal() - 10).append(" 个结果未显示");
         }
         return sb.toString();
     }
@@ -58,7 +54,17 @@ public class GoodsTools {
     @Tool(description = "根据SKU编码、SKU名称或商品名称搜索ERP商品库中的SKU信息，返回SKU编码、名称、价格、规格等详细信息")
     public String searchSku(
             @ToolParam(description = "搜索关键词，可以是SKU编码、SKU名称或商品名称") String keyword) {
-        List<OGoodsSku> list = skuService.searchGoodsSpec(keyword);
+        LambdaQueryWrapper<OGoodsSku> wrapper = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            wrapper.and(w -> w.likeRight(OGoodsSku::getGoodsId, keyword)
+                    .or().likeRight(OGoodsSku::getId, keyword)
+                    .or().likeRight(OGoodsSku::getSkuCode, keyword)
+                    .or().like(OGoodsSku::getGoodsName, keyword)
+                    .or().like(OGoodsSku::getSkuName, keyword));
+        }
+        scope.applyMerchantShop(wrapper);
+        wrapper.last("LIMIT 20");
+        List<OGoodsSku> list = skuService.list(wrapper);
 
         if (list == null || list.isEmpty()) {
             return "未找到匹配的SKU";

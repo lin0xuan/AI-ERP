@@ -27,17 +27,7 @@ public class ChatService {
     private final ConversationMemory memory;
     private final MemoryStore memoryStore;
     private final ThreadPoolTaskExecutor chatMemoryExecutor;
-    private final GoodsTools goodsTools;
-    private final OrderTools orderTools;
-    private final RefundTools refundTools;
-    private final InventoryTools inventoryTools;
-    private final ShopTools shopTools;
-    private final PurchaseTools purchaseTools;
-    private final MemberTools memberTools;
-    private final SupplierTools supplierTools;
-    private final LogisticsTools logisticsTools;
-    private final WarehouseTools warehouseTools;
-    private final StockFlowTools stockFlowTools;
+    private final AiToolsetFactory toolsetFactory;
     private final DataCenterService dataCenterService;
     private final OperationsService operationsService;
     private final AiTraceService traceService;
@@ -55,9 +45,13 @@ public class ChatService {
     public SseEmitter send(AiConfig config,String sessionId,Long userId,String text) {
         String traceId=traceService.start(userId,sessionId,text,config.getModelName());
         var operationsActor=OperationsController.actor();
-        boolean scoped=operationsService.scoped(operationsActor);
+        // 读侧数据范围在请求线程捕获（工具回调运行在流式线程，不能依赖 SecurityContext）；
+        // 旧业务查询工具统一按 ef_scope 过滤：admin 不过滤，未授权用户看到空结果。
+        var tools=toolsetFactory.forScope(operationsService.toolDataScope(operationsActor));
         var operationsTools=new OperationsTools(operationsService,operationsActor);
-        var dataCenterTools = new DataCenterTools(dataCenterService,DataCenterAccess.allowed("read"));
+        // 中台指标是全域口径：与 OperationsBoundary 对 HTTP 的拦截保持一致，带 ef_scope 的账号不放开全域中台工具
+        boolean dataCenterAllowed = DataCenterAccess.allowed("read") && !operationsService.scoped(operationsActor);
+        var dataCenterTools = new DataCenterTools(dataCenterService, dataCenterAllowed);
         String lease=memoryStore.acquire(userId);
         SseEmitter emitter=new SseEmitter(600000L);
         AtomicBoolean finished=new AtomicBoolean();
@@ -103,9 +97,10 @@ public class ChatService {
                     messages.add(new SystemMessage(SYSTEM_PROMPT+"\n本轮记忆写入状态："+memoryStatus));
                     messages.addAll(memory.context(userId,sessionId,history));
                     if(finished.get()) return;
-                    var callbacks=scoped ? MemoryTools.observe(memoryStore,userId,sessionId,run,traceHook,operationsTools,new MemoryTools(memoryStore,userId,sessionId)) : MemoryTools.observe(memoryStore,userId,sessionId,run,traceHook,
-                            goodsTools,orderTools,refundTools,inventoryTools,shopTools,purchaseTools,memberTools,
-                            supplierTools,logisticsTools,warehouseTools,stockFlowTools,dataCenterTools,operationsTools,new MemoryTools(memoryStore,userId,sessionId));
+                    var callbacks=MemoryTools.observe(memoryStore,userId,sessionId,run,traceHook,
+                            tools.goodsTools(),tools.orderTools(),tools.refundTools(),tools.inventoryTools(),tools.shopTools(),
+                            tools.purchaseTools(),tools.memberTools(),tools.supplierTools(),tools.logisticsTools(),
+                            tools.warehouseTools(),tools.stockFlowTools(),dataCenterTools,operationsTools,new MemoryTools(memoryStore,userId,sessionId));
                     StringBuilder response=new StringBuilder();
                     modelEvent.set(traceService.event(traceId,0,"MODEL",config.getModelName(),""));
                     var disposable=orchestrationService.buildChatClient(config).prompt().messages(messages).toolCallbacks(callbacks)
