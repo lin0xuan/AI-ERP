@@ -100,10 +100,13 @@ class DataCenterServiceTest {
     @Test void incrementalSyncPersistsSourceWatermarks() {
         order(1,1,"a",10000,TIME);sync();
         assertEquals(1L,jdbc.queryForObject("SELECT last_source_id FROM dc_watermark WHERE source_kind='order'",Long.class));
+        long before=jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class);
         jdbc.update("UPDATE oms_shop_order SET payment_amount=12000, update_on=TIMESTAMP '2026-12-18 11:00:00' WHERE id=1");
         var job=service.synchronize(1);assertEquals("INCREMENTAL",job.get("mode"),job.toString());
         amount("120",metrics(null).get("netSales"));
-        assertTrue(jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class)>=java.sql.Timestamp.valueOf("2026-12-18 11:00:00").getTime());
+        long after=jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class);
+        assertTrue(after>before);
+        assertEquals(DataCenterService.updateMillis(jdbc.queryForObject("SELECT update_on FROM oms_shop_order WHERE id=1",Object.class)),after);
     }
     @Test void duplicatesAndOrphansAreQuarantinedInsteadOfChoosingArbitraryRecord() {
         order(1,1,"a",10000,TIME);order(2,1,"a",10000,TIME);
