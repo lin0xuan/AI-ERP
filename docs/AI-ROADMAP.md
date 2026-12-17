@@ -22,7 +22,7 @@
 | AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 + 真实模型在线评测 | 历史恢复、用户隔离、上下文管理、图表事件与多轮追问；在线 53 题全部通过 |
 | 分层对话记忆 | ChatWidget 记忆面板 | `memory/` + `MemoryController` | 已实现并通过独立 MySQL 测试 | [配置与限制](AI对话记忆.md)；向量检索需配置 embedding 模型 |
 | AI Tool 系统 | — | 13 个 Tool 类、23 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权）；中台提供指标、趋势对比、店铺拆解与经营洞察 4 个只读工具 |
-| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 24/24 + 真实模型在线 53/53 | 53 道题覆盖全部 23 个 @Tool 与拒答/权限边界、图表和多轮追问；离线/在线合计 77/77 |
+| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 31/31 + 真实模型在线 53/53 | 53 道题覆盖全部 23 个 @Tool 与拒答/权限边界、图表和多轮追问；增加 7 项离线口径一致性校验与 9 项在线确定性校验；离线/在线合计 84/84 |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
 | 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 23 个 Tool | ✅ 完整 | 替代独立分析页；支持自然语言问数、时间对比、趋势/店铺排名、异常与经营建议、图表展示 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
@@ -62,7 +62,7 @@
 
 **Tool 调用方式**：由 `ChatService` 构造 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling；每次调用由 `MemoryTools.observe` 记录到工作记忆并经 `AiTraceService` 写入轨迹。
 
-**评测**：`evaluation/ai-eval-set.json`（53 题、17 个分类、9 道拒答题、1 道带范围题、1 道图表题、1 道多轮追问），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（23/23）、HTTP 权限边界（含趋势/拆解/洞察接口）；`-Online` 调用真实模型跑全量问答并校验图表事件与同会话第二轮追问（2026-12-17 结果：离线 24/24 + 在线 53/53，合计 77/77；工具命中率 100%（53/53）、回答正确率 100%、拒答/边界 9/9、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1，平均 7295 ms / P50 4542 ms / P95 20445 ms / 最大 55514 ms，详见 `evaluation/results/ai-eval-20261217-190638.json`）。在线评测推动四项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试、`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间。2026-12-17 经营分析扩展新增 `DataCenterAnalyticsService`（趋势/周期对比/店铺拆解/洞察规则）、`ChatService.chartForTool` 生成图表 SSE 事件、前端 `AiChart.vue`（ECharts 折线/柱状图），并新增 8 个后端回归用例（全量 120 通过）；在线评测复现 T07 在 stockRisks 为空时补充调用旧库存工具，已在系统提示明确库存风险只以 `getBusinessInsights.stockRisks` 为准并重跑全量通过。
+**评测**：`evaluation/ai-eval-set.json`（53 题、17 个分类、9 道拒答题、1 道带范围题、1 道图表题、1 道多轮追问），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（23/23）、HTTP 权限边界（含趋势/拆解/洞察接口）与 7 项中台口径一致性；`-Online` 调用真实模型跑全量问答并校验图表事件、图表数据与工具返回一致性、回答数值/排名/规则建议确定性核验与同会话第二轮追问（2026-12-17 结果：离线 31/31 + 在线 53/53，合计 84/84；工具命中率 100%（53/53）、自动化评测通过率 100%、确定性校验 9/9、图表数据一致 14/14（18 个图表）、拒答/边界 9/9、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1，平均 5682 ms / P50 4183 ms / P95 16808 ms / 最大 25890 ms，详见 `evaluation/results/ai-eval-20261217-203222.json`）。在线评测推动四项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试、`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间。2026-12-17 经营分析扩展新增 `DataCenterAnalyticsService`（趋势/周期对比/店铺拆解/洞察规则）、`ChatService.chartForTool` 生成图表 SSE 事件、前端 `AiChart.vue`（ECharts 折线/柱状图），并新增 8 个后端回归用例；在线评测复现 T07 在 stockRisks 为空时补充调用旧库存工具，已在系统提示明确库存风险只以 `getBusinessInsights.stockRisks` 为准。本轮质量打磨修复 `chartForTool` 对 6 种 `sortBy` 的数据字段与单位映射（退款率图表按百分比保留两位、空值保留为空）并新增 2 个图表单测（全量后端测试 14 个相关用例、总计 122 通过）；评测增加离线 7 项口径一致性校验与在线 9 项确定性校验（金额/退款率/排名/规则建议/空值说明、图表数据一致、T10 第二轮日期与快照批次继承），并将“回答正确率”统一改称为“自动化评测通过率”。
 
 ---
 
