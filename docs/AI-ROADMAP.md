@@ -1,6 +1,6 @@
 # AI ERP — AI 能力现状与未来规划
 
-> **最后更新**：2026-12-17 | **版本**：v6（按当前代码校准 Tool 数量、数据范围与评测集）
+> **最后更新**：2026-12-17 | **版本**：v7（补齐真实模型在线评测结果与续修项）
 >
 > 本文档基于实际代码扫描生成，确保每个 ✅/❌/⚠️ 状态与代码一致。
 >
@@ -19,10 +19,10 @@
 | 模块 | 前端 | 后端 | 状态 | 备注 |
 |------|------|------|------|------|
 | AI 配置管理 | `views/ai/config.vue` | `AiConfigController` | ✅ 完整 | 支持多模型配置 |
-| AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 | 历史恢复、用户隔离、上下文管理；真实模型联调另验 |
+| AI 对话（SSE 流式） | `components/ChatWidget` | `ChatController` + `ChatService` | 已实现并通过夹具测试 + 真实模型在线评测 | 历史恢复、用户隔离、上下文管理；在线 43 题全部通过 |
 | 分层对话记忆 | ChatWidget 记忆面板 | `memory/` + `MemoryController` | 已实现并通过独立 MySQL 测试 | [配置与限制](AI对话记忆.md)；向量检索需配置 embedding 模型 |
 | AI Tool 系统 | — | 3 个包共 13 个 Tool 类、20 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权） |
-| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线层 17/17 通过 | 43 道题覆盖全部 20 个 @Tool 与拒答/权限边界；`-Online` 输出工具命中率、回答正确率、越权拒答率与延迟指标，当前模型 key 401 未执行 |
+| AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 17/17 + 真实模型在线 43/43 | 43 道题覆盖全部 20 个 @Tool 与拒答/权限边界；在线（DeepSeek-V4.1-Flash）工具命中率 100%、回答正确率 100%、拒答/边界 8/8、禁调工具泄漏 0、平均 7241 ms / P95 20357 ms；离线/在线合计 60/60 |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
 | 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 20 个 Tool | ✅ 完整 | 替代独立分析页 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
@@ -62,7 +62,7 @@
 
 **Tool 调用方式**：由 `ChatService` 构造 `ChatClient`，Spring AI 2.0 自动处理多轮 Tool Calling；每次调用由 `MemoryTools.observe` 记录到工作记忆并经 `AiTraceService` 写入轨迹。
 
-**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界；`-Online` 在配置有效模型后跑全量问答，并在结果 JSON 的 `online.metrics` 输出工具选择命中率、回答正确率、越权拒答率、禁调工具泄漏题数与平均/P50/P95/最大耗时。回归测试 `OperationsTest` 同时在真实表上验证库存、店铺、仓库三类谓词的行数（含单店铺/单仓库授权）。
+**评测**：`evaluation/ai-eval-set.json`（43 题、12 个分类、8 道拒答题、1 道带范围题），`evaluation/ai-eval.ps1` 离线校验数据范围谓词、路由覆盖（20/20）、HTTP 权限边界；`-Online` 调用真实模型跑全量问答（2026-12-17 结果：离线 17/17 + 在线 43/43，合计 60/60；工具命中率 100%、回答正确率 100%、拒答/边界 8/8、禁调工具泄漏 0、平均 7241 ms / P50 4366 ms / P95 20357 ms / 最大 53206 ms，见 `evaluation/results/ai-eval-20261217-140154.json`）。在线评测同时推动三项修复：`MemoryTools.normalizeArguments` 丢弃空字符串数值/布尔参数、`ChatService` 注入当前日期并细化工具路由提示、`ai-eval.ps1` 修复 SSE step 二次解析并增加 409 等待与上游网络有限重试；后台记忆整理对 `pending=2` 会话无静默窗口会长时间持锁导致对话 409，已记入技术体检剩余风险。回归测试 `OperationsTest` 同时在真实表上验证库存、店铺、仓库三类谓词的行数（含单店铺/单仓库授权）。
 
 ---
 
