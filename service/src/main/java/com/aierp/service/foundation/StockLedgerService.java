@@ -107,8 +107,20 @@ public class StockLedgerService implements InitializingBean {
         jdbc.update("INSERT INTO ef_stock_ledger VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",key,id,source,delta,lock,change,qty,locked,value,version,
                 actor==null?"system":actor,reason==null?"":reason,System.currentTimeMillis(),reversal);
     }
-    public static long n(Map<String,Object> row,String key) {Object v=row.get(key);return v==null?0:((Number)v).longValue();}
-    public static BigDecimal decimal(Map<String,Object> row,String key) {return row.get(key)==null?null:new BigDecimal(row.get(key).toString());}
+    public static long n(Map<String,Object> row,String key) {
+        Object v=row.get(key);
+        if(v==null) return 0;
+        // MySQL Connector/J 默认把 TINYINT(1)（如 erp_purchase_order.status）映射成 Boolean，这里统一归一化
+        if(v instanceof Boolean b) return b?1:0;
+        if(v instanceof Number num) return num.longValue();
+        return new BigDecimal(v.toString().trim()).longValueExact();
+    }
+    public static BigDecimal decimal(Map<String,Object> row,String key) {
+        Object v=row.get(key);
+        if(v==null) return null;
+        if(v instanceof Boolean b) return b?BigDecimal.ONE:BigDecimal.ZERO;
+        return new BigDecimal(v.toString().trim());
+    }
     private static boolean sameMoney(BigDecimal a,BigDecimal b) {return a==null?b==null:b!=null && a.compareTo(b)==0;}
     public void requireLegacyPurchase(long id) {
         if(jdbc.queryForObject("SELECT COUNT(*) FROM ef_document WHERE purchase_id=?",Long.class,id)>0)

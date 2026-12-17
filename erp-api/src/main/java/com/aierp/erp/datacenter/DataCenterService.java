@@ -2,6 +2,8 @@ package com.aierp.erp.datacenter;
 
 import com.alibaba.fastjson2.JSON;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +19,7 @@ import java.util.*;
 @Service
 public class DataCenterService {
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private static final Logger LOGGER = LoggerFactory.getLogger(DataCenterService.class);
     public static final String VERSION = "payment-cohort-v1";
     /** 0新订单 11已取消 13已关闭 21待付款 22锁定 29删除。无支付时间时不是已支付事实。21始终不计入。 */
     private static final Set<Long> UNPAID_STATUSES = Set.of(0L, 11L, 13L, 21L, 22L, 29L);
@@ -88,6 +91,8 @@ public class DataCenterService {
                 jdbc.update("UPDATE dc_state SET batch_id=? WHERE id=1",batch);
             });
         } catch (RuntimeException ex) {
+            // 对外只返回脱敏后的简要原因，完整堆栈留在服务端日志里便于排查
+            LOGGER.warn("数据中台同步失败 batch={}", batch, ex);
             // Do not return database URLs, SQL or credentials from driver exception messages.
             jdbc.update("UPDATE dc_job SET status='FAILED',finished_at=?,error_message=? WHERE id=?",now(),
                     "同步失败（"+ex.getClass().getSimpleName()+"）；检查源表结构、数据库连接及超时，修复后可重试。旧快照仍可用。",batch);
@@ -335,8 +340,20 @@ public class DataCenterService {
         String trimmed=value.trim();
         return trimmed.isEmpty()?null:trimmed;
     }
-    static long number(Map<String,Object> row,String key) {return row.get(key)==null?0:new BigDecimal(row.get(key).toString()).longValueExact();}
+    static long number(Map<String,Object> row,String key) {
+        Object value=row.get(key);
+        if(value==null) return 0;
+        // MySQL Connector/J 默认把 TINYINT(1)（如 is_delete、status）映射为 Boolean，先归一化为 0/1
+        if(value instanceof Boolean b) return b?1:0;
+        if(value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte)
+            return ((Number)value).longValue();
+        return new BigDecimal(value.toString().trim()).longValueExact();
+    }
     static String text(Map<String,Object> row,String key) {return row.get(key)==null?"":row.get(key).toString();}
-    static BigDecimal decimal(Object n) {return n==null?BigDecimal.ZERO:new BigDecimal(n.toString());}
+    static BigDecimal decimal(Object n) {
+        if(n==null) return BigDecimal.ZERO;
+        if(n instanceof Boolean b) return b?BigDecimal.ONE:BigDecimal.ZERO;
+        return new BigDecimal(n.toString().trim());
+    }
     private static long now() {return System.currentTimeMillis();}
 }

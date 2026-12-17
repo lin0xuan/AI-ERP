@@ -182,6 +182,15 @@ class DataCenterServiceTest {
         assertTrue(JSON.toJSONString(service.lineage("item",1,batch).get("parent")).contains("1:1:1:A"));
         assertTrue(JSON.toJSONString(service.lineage("order",1,batch).get("related")).contains("SKU-1"));
     }
+    @Test void numberAndDecimalTolerateMysqlTinyIntAsBoolean() {
+        // MySQL Connector/J 默认把 TINYINT(1)（is_delete/status）映射为 Boolean，同步时不能按字符串解析失败
+        assertEquals(0L, DataCenterService.number(Map.of("v", Boolean.FALSE), "v"));
+        assertEquals(1L, DataCenterService.number(Map.of("v", Boolean.TRUE), "v"));
+        assertEquals(0L, DataCenterService.number(Map.of(), "v"));
+        assertEquals(125L, DataCenterService.number(Map.of("v", new BigDecimal("125.00")), "v"));
+        assertEquals(42L, DataCenterService.number(Map.of("v", 42), "v"));
+        assertEquals(BigDecimal.ONE, DataCenterService.decimal(Boolean.TRUE));
+    }
     void insertItem(long id,String orderId,String skuId,String skuCode,String erpSku,String erpGoods) {
         jdbc.update("INSERT INTO oms_shop_order_item(id,merchant_id,shop_id,shop_type,order_id,sku_id,product_id,sku_code,erp_goods_id,erp_goods_sku_id,quantity) VALUES(?,1,1,1,?,?,?,?,?,?,1)",
                 id,orderId,skuId,"p"+id,skuCode,erpGoods,erpSku);
