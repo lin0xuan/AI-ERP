@@ -14,6 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.Timestamp;
 import java.time.*;
@@ -24,6 +25,19 @@ public class DataCenterService {
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final Logger LOGGER = LoggerFactory.getLogger(DataCenterService.class);
     public static final String VERSION = "payment-cohort-v1";
+    /** 快照事实口径版本，与指标口径解耦：修复库存编码补齐、商品明细订单关联或订单业务键精确比较后递增，旧快照仍可查询但不可作为增量父快照。 */
+    private static final int SNAPSHOT_VERSION = 2;
+    /** 升级补齐的必需列：启动时逐列校验，仍缺失则启动失败，避免运行期同步才报错。 */
+    private static final List<String[]> REQUIRED_COLUMNS = List.of(
+            new String[]{"dc_job", "mode", "VARCHAR(16) NOT NULL DEFAULT 'FULL'"},
+            new String[]{"dc_job", "parent_batch_id", "VARCHAR(36)"},
+            new String[]{"dc_job", "changed_rows", "BIGINT NOT NULL DEFAULT 0"},
+            new String[]{"dc_job", "reused_rows", "BIGINT NOT NULL DEFAULT 0"},
+            new String[]{"dc_job", "changed_partitions", "TEXT"},
+            new String[]{"dc_job", "snapshot_version", "INT NOT NULL DEFAULT 1"},
+            new String[]{"dc_fact", "partition_key", "VARCHAR(80) NOT NULL DEFAULT ''"},
+            new String[]{"dc_fact", "source_eligible", "INT NULL"},
+            new String[]{"dc_issue", "partition_key", "VARCHAR(80) NOT NULL DEFAULT ''"});
     /** 0新订单 11已取消 13已关闭 21待付款 22锁定 29删除。无支付时间时不是已支付事实。21始终不计入。 */
     private static final Set<Long> UNPAID_STATUSES = Set.of(0L, 11L, 13L, 21L, 22L, 29L);
     /** 跨事实关系规则在每次发布前全量重算，不随未变分区复制。 */
@@ -49,34 +63,105 @@ public class DataCenterService {
     }
     /** 已有库升级：幂等补齐增量所需列；新库由 data-center.sql 一次建好。 */
     private void ensureColumns() {
-        addColumnIfMissing("dc_job", "mode", "VARCHAR(16) NOT NULL DEFAULT 'FULL'");
-        addColumnIfMissing("dc_job", "parent_batch_id", "VARCHAR(36)");
-        addColumnIfMissing("dc_job", "changed_rows", "BIGINT NOT NULL DEFAULT 0");
-        addColumnIfMissing("dc_job", "reused_rows", "BIGINT NOT NULL DEFAULT 0");
-        addColumnIfMissing("dc_job", "changed_partitions", "TEXT");
-        addColumnIfMissing("dc_fact", "partition_key", "VARCHAR(80) NOT NULL DEFAULT ''");
-        addColumnIfMissing("dc_fact", "source_eligible", "INT NULL");
-        addColumnIfMissing("dc_issue", "partition_key", "VARCHAR(80) NOT NULL DEFAULT ''");
+        // 标识符大小写规则是实例级配置，单次初始化内复用，避免每个必需列的每次检查都重复查询。
+        IdentifierCase rules = currentIdentifierCase();
+        for (String[] column : REQUIRED_COLUMNS) addColumnIfMissing(column[0], column[1], column[2], rules);
         try { jdbc.execute("CREATE INDEX dc_fact_partition ON dc_fact(batch_id,partition_key)"); }
         catch (RuntimeException ignored) { /* 索引已存在或DDL权限受限；不影响正确性 */ }
+        List<String> missing = new ArrayList<>();
+        for (String[] column : REQUIRED_COLUMNS) {
+            if (!columnExists(column[0], column[1], rules)) missing.add(column[0] + "." + column[1]);
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("数据中台表结构缺少同步必需列：" + String.join(", ", missing));
+        }
     }
-    private void addColumnIfMissing(String table, String column, String ddl) {
+    private IdentifierCase currentIdentifierCase() {
+        return Objects.requireNonNull(jdbc.execute((ConnectionCallback<IdentifierCase>) connection ->
+                identifierCase(connection, connection.getMetaData())));
+    }
+    private void addColumnIfMissing(String table, String column, String ddl, IdentifierCase rules) {
         try {
-            Boolean exists = jdbc.execute((ConnectionCallback<Boolean>) connection -> {
-                DatabaseMetaData meta = connection.getMetaData();
-                for (String t : new String[]{table, table.toUpperCase(Locale.ROOT)}) {
-                    for (String c : new String[]{column, column.toUpperCase(Locale.ROOT)}) {
-                        try (var rs = meta.getColumns(null, null, t, c)) {
-                            if (rs.next()) return true;
+            if (!columnExists(table, column, rules)) jdbc.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + ddl);
+        } catch (RuntimeException ex) {
+            LOGGER.warn("数据中台表结构补齐失败 {}.{}: {}", table, column, ex.getClass().getSimpleName());
+        }
+    }
+    private record IdentifierCase(boolean tableCaseSensitive, boolean columnCaseSensitive) { }
+    /** MySQL 表名与库名由 lower_case_table_names 决定大小写规则（0 区分，1/2 不区分），列名始终不区分；其他数据库按 JDBC 元数据规则。 */
+    private static IdentifierCase identifierCase(Connection connection, DatabaseMetaData meta) throws java.sql.SQLException {
+        String product = meta.getDatabaseProductName();
+        String name = product == null ? "" : product.toLowerCase(Locale.ROOT);
+        if (name.contains("mysql") || name.contains("mariadb")) {
+            try (var statement = connection.createStatement();
+                 var rs = statement.executeQuery("SELECT @@lower_case_table_names")) {
+                return new IdentifierCase(rs.next() && rs.getInt(1) == 0, false);
+            }
+        }
+        boolean caseSensitive = meta.supportsMixedCaseIdentifiers();
+        return new IdentifierCase(caseSensitive, caseSensitive);
+    }
+    private static boolean nameMatches(String actual, String expected, boolean caseSensitive) {
+        return caseSensitive ? expected.equals(actual) : expected.equalsIgnoreCase(actual);
+    }
+    /** 只在当前连接的 catalog/schema 内匹配，并按数据库标识符大小写规则精确核对表名与列名，避免其他数据库或仅大小写不同的同名表/列造成漏补。 */
+    private boolean columnExists(String table, String column, IdentifierCase rules) {
+        return Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+            DatabaseMetaData meta = connection.getMetaData();
+            String catalog = connection.getCatalog();
+            String schema;
+            try { schema = connection.getSchema(); }
+            catch (java.sql.SQLException ignored) { schema = null; }
+            for (String t : caseVariants(table)) {
+                for (String c : caseVariants(column)) {
+                    try (var rs = meta.getColumns(catalog, schema, t, c)) {
+                        while (rs.next()) {
+                            if (!nameMatches(rs.getString("TABLE_NAME"), table, rules.tableCaseSensitive())) continue;
+                            if (!nameMatches(rs.getString("COLUMN_NAME"), column, rules.columnCaseSensitive())) continue;
+                            String rowCatalog = rs.getString("TABLE_CAT");
+                            String rowSchema = rs.getString("TABLE_SCHEM");
+                            if (catalog != null && rowCatalog != null && !nameMatches(rowCatalog, catalog, rules.tableCaseSensitive())) continue;
+                            if (schema != null && rowSchema != null && !nameMatches(rowSchema, schema, rules.tableCaseSensitive())) continue;
+                            return true;
                         }
                     }
                 }
-                return false;
-            });
-            if (!Boolean.TRUE.equals(exists)) jdbc.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + ddl);
-        } catch (RuntimeException ex) {
-            LOGGER.warn("数据中台表结构补齐跳过 {}.{}: {}", table, column, ex.getClass().getSimpleName());
+            }
+            return false;
+        }));
+    }
+    private static List<String> caseVariants(String name) {
+        return new ArrayList<>(new LinkedHashSet<>(List.of(name, name.toUpperCase(Locale.ROOT), name.toLowerCase(Locale.ROOT))));
+    }
+    private volatile Boolean binaryKeyComparison;
+    /** MySQL/MariaDB 字符列默认排序规则（如 utf8mb4_general_ci）不区分大小写且忽略尾随空格，业务键必须按二进制字节精确比较。 */
+    private boolean usesBinaryKeyComparison() {
+        Boolean value = binaryKeyComparison;
+        if (value == null) {
+            value = Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+                String product = connection.getMetaData().getDatabaseProductName();
+                String name = product == null ? "" : product.toLowerCase(Locale.ROOT);
+                return name.contains("mysql") || name.contains("mariadb");
+            }));
+            binaryKeyComparison = value;
         }
+        return value;
+    }
+    /** 业务键精确等值条件（列与列）：普通等值用于索引定位（字符排序规则下是二进制相等的超集），二进制条件负责最终精确判断。与参数比较请使用 {@link #exactKeyParam}。 */
+    String exactKeyEquals(String left, String right) {
+        if (!usesBinaryKeyComparison()) return left + "=" + right;
+        return "(" + left + "=" + right + " AND CONVERT(" + left + " USING binary)=CONVERT(" + right + " USING binary))";
+    }
+    /** 业务键精确等值条件（列与参数）：普通等值走索引，二进制条件精确校验；按占位符数量向 args 追加绑定值。 */
+    private String exactKeyParam(String column, Object value, List<Object> args) {
+        args.add(value);
+        if (!usesBinaryKeyComparison()) return column + "=?";
+        args.add(value);
+        return "(" + column + "=? AND CONVERT(" + column + " USING binary)=CONVERT(? USING binary))";
+    }
+    /** 业务键精确分组表达式，与 exactKeyEquals 保持同一比较语义。 */
+    String exactKeyGroup(String expression) {
+        return usesBinaryKeyComparison() ? "CONVERT(" + expression + " USING binary)" : expression;
     }
     public List<Map<String,Object>> jobs() {
         return jdbc.queryForList("SELECT * FROM dc_job ORDER BY started_at DESC LIMIT 50");
@@ -107,8 +192,8 @@ public class DataCenterService {
     /** full=true 强制全量对账，可发现源记录硬删除并重新应用全部映射。 */
     public Map<String,Object> synchronize(long actor, boolean full) {
         String batch = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO dc_job(id,status,started_at,actor_id,metric_version,mode) VALUES(?,'RUNNING',?,?,?,?)",
-                batch,now(),actor,VERSION,full?"FULL":"INCREMENTAL");
+        jdbc.update("INSERT INTO dc_job(id,status,started_at,actor_id,metric_version,snapshot_version,mode) VALUES(?,'RUNNING',?,?,?,?,?)",
+                batch,now(),actor,VERSION,SNAPSHOT_VERSION,full?"FULL":"INCREMENTAL");
         try {
             tx.executeWithoutResult(status -> {
                 var state = jdbc.queryForMap("SELECT * FROM dc_state WHERE id=1 FOR UPDATE");
@@ -129,11 +214,13 @@ public class DataCenterService {
         return jdbc.queryForMap("SELECT * FROM dc_job WHERE id=?",batch);
     }
     private boolean parentUsableForIncremental(String parent, Map<String,Object> state) {
-        var jobs = jdbc.queryForList("SELECT status,mapping_version,metric_version FROM dc_job WHERE id=?", parent);
+        var jobs = jdbc.queryForList("SELECT status,mapping_version,metric_version,snapshot_version FROM dc_job WHERE id=?", parent);
         if (jobs.isEmpty()) return false;
         var job = jobs.get(0);
         if (!"SUCCESS".equals(text(job,"status")) || !VERSION.equals(text(job,"metric_version"))
                 || number(job,"mapping_version") != number(state,"mapping_version")) return false;
+        // 旧版本快照可能含错误的库存编码或订单关联（metric_version 相同），升级后首次同步强制全量重建基线。
+        if (number(job,"snapshot_version") != SNAPSHOT_VERSION) return false;
         // 旧版本发布的事实没有分区键，需要先做一次全量建立分区基线。
         if (jdbc.queryForObject("SELECT COUNT(*) FROM dc_fact WHERE batch_id=? AND (partition_key IS NULL OR partition_key='')", Long.class, parent) != 0) return false;
         // 旧快照没有源级有效性列，无法区分源数据无效与关系规则隔离；先全量重建基线。
@@ -169,6 +256,12 @@ public class DataCenterService {
         // 重复业务键会使子记录归属的支付日发生跨分区变化（产生或解除两个方向），
         // 无法安全地用局部 cohort 复用表达，直接回退全量对账。
         if (hasDuplicateBusinessKeys(parent)) { doFull(batch, state); return; }
+        Map<String,String> erpSkuCodes = new HashMap<>();
+        Map<String,String> erpProductCodes = new HashMap<>();
+        loadErpCodes(erpSkuCodes, erpProductCodes);
+        // 商品明细缺少自身编码或映射时会从库存表补齐默认 SKU/商品编码；库存数量变化可增量重算库存，
+        // 但有效编码映射变化会影响历史商品明细，无法靠库存分区复用表达，直接回退全量对账。
+        if (erpCodesChanged(parent, erpSkuCodes, erpProductCodes)) { doFull(batch, state); return; }
         jdbc.update("UPDATE dc_job SET parent_batch_id=? WHERE id=?", parent, batch);
         Map<String,Marks> marks = loadMarks();
         Map<String,List<Map<String,Object>>> changed = new LinkedHashMap<>();
@@ -185,21 +278,12 @@ public class DataCenterService {
                 observe(marks.get(kind), DataSources.of(kind), row);
                 long id = number(row, "id");
                 if ("order".equals(kind)) {
+                    // 商户、店铺、平台类型或订单号变化会改变订单业务键及其子记录归属，跨分区移动无法用局部 cohort 表达，回退全量。
+                    if (orderBusinessKeyChanged(parent, id, row)) { affected.forceFull = true; break; }
                     String day = dayKey(row.get("pay_time"));
                     if (day == null) { affected.forceFull = true; break; }
                     affected.cohorts.add(day);
                     addOldPartition(affected, oldPartition(parent, kind, id), "order:");
-                    // 新到/变更订单可能重新关联旧快照中 refund:unparented / item:unparented 的孤立子记录；
-                    // 这些记录不随支付日分区复制，需按事实身份从复制结果中剔除后由 cohort 重算写入。
-                    String orderId = blankToNull(text(row, "order_id"));
-                    if (orderId != null) {
-                        String orderKey = text(row, "merchant_id") + ":" + text(row, "shop_id") + ":" + text(row, "shop_type") + ":" + orderId;
-                        for (var child : jdbc.queryForList("SELECT kind,source_id,partition_key FROM dc_fact WHERE batch_id=? AND kind IN ('refund','item') AND parent_key=?", parent, orderKey)) {
-                            String childKind = text(child, "kind");
-                            if ((childKind + ":unparented").equals(text(child, "partition_key")))
-                                affected.replacedFacts.add(new FactRef(childKind, number(child, "source_id")));
-                        }
-                    }
                 } else if ("refund".equals(kind) || "item".equals(kind)) {
                     String day = parentOrderDay(parent, row);
                     if (day == null) { affected.forceFull = true; break; }
@@ -217,6 +301,11 @@ public class DataCenterService {
         // 时间无法归入自然日的变更（未支付/缺失/异常时间）直接回退全量，避免漏算或遗留旧分区。
         if (affected.forceFull) { doFull(batch, state); return; }
 
+        DataSources.Source orderSource = DataSources.of("order");
+        DataSources.Source refundSource = DataSources.of("refund");
+        DataSources.Source itemSource = DataSources.of("item");
+        DataSources.Source purchaseSource = DataSources.of("purchase");
+        DataSources.Source inventorySource = DataSources.of("inventory");
         Set<String> partitions = affected.partitionKeys();
         List<Object> copyArgs = new ArrayList<>();
         copyArgs.add(batch); copyArgs.add(parent); copyArgs.addAll(partitions);
@@ -224,38 +313,30 @@ public class DataCenterService {
         long reused = jdbc.update("INSERT INTO dc_fact(batch_id,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,source_eligible,eligible,payload,partition_key) "
                         + "SELECT ?,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,source_eligible,eligible,payload,partition_key "
                         + "FROM dc_fact WHERE batch_id=? AND partition_key NOT IN ("+placeholders+")", copyArgs.toArray());
-        for (FactRef replaced : affected.replacedFacts) {
-            reused -= jdbc.update("DELETE FROM dc_fact WHERE batch_id=? AND kind=? AND source_id=?", batch, replaced.kind(), replaced.sourceId());
-        }
-        for (var issue : jdbc.queryForList("SELECT kind,source_id,rule_code,severity,message,partition_key FROM dc_issue WHERE batch_id=?", parent)) {
-            String rule = text(issue, "rule_code");
-            String partition = text(issue, "partition_key");
-            if (RELATION_RULES.contains(rule) || partitions.contains(partition)
-                    || affected.replacedFacts.contains(new FactRef(text(issue, "kind"), number(issue, "source_id")))) continue;
-            issue(batch, text(issue,"kind"), number(issue,"source_id"), rule, text(issue,"severity"), text(issue,"message"), partition);
-        }
         Map<String,String> mapping = loadMapping();
-        Map<String,String> erpSkuCodes = new HashMap<>();
-        Map<String,String> erpProductCodes = new HashMap<>();
-        loadErpCodes(erpSkuCodes, erpProductCodes);
         Map<String,String> orderDays = new HashMap<>();
         long changedCount = 0;
-        DataSources.Source orderSource = DataSources.of("order");
-        DataSources.Source refundSource = DataSources.of("refund");
-        DataSources.Source itemSource = DataSources.of("item");
-        DataSources.Source purchaseSource = DataSources.of("purchase");
-        DataSources.Source inventorySource = DataSources.of("inventory");
-        // 受影响支付日作为完整 cohort 重算：订单、退款、商品明细统一从来源重读，迟到退款会归回原订单支付期。
+        // 受影响支付日作为完整 cohort 重算：先取实际查询结果，再按 (kind, source_id) 从复制结果中剔除旧事实，
+        // 避免只按分区或旧快照 parent_key 推断导致无效/跨境/孤立记录重关联时残留复制并触发主键冲突。
         for (String day : new TreeSet<>(affected.cohorts)) {
-            for (var row : selectOrdersForDay(orderSource, day)) {
+            var orders = selectOrdersForDay(orderSource, day);
+            var refunds = selectChildrenForDay(refundSource, "r", day);
+            var items = selectChildrenForDay(itemSource, "i", day);
+            Set<FactRef> dayFacts = new LinkedHashSet<>();
+            for (var row : orders) dayFacts.add(new FactRef("order", number(row, "id")));
+            for (var row : refunds) dayFacts.add(new FactRef("refund", number(row, "id")));
+            for (var row : items) dayFacts.add(new FactRef("item", number(row, "id")));
+            affected.recomputedFacts.addAll(dayFacts);
+            reused -= deleteRecomputedFacts(batch, dayFacts);
+            for (var row : orders) {
                 observe(marks.get("order"), orderSource, row);
                 ingest(batch,"order",row,mapping,erpSkuCodes,erpProductCodes,orderDays); changedCount++;
             }
-            for (var row : selectChildrenForDay(refundSource, "r", day)) {
+            for (var row : refunds) {
                 observe(marks.get("refund"), refundSource, row);
                 ingest(batch,"refund",row,mapping,erpSkuCodes,erpProductCodes,orderDays); changedCount++;
             }
-            for (var row : selectChildrenForDay(itemSource, "i", day)) {
+            for (var row : items) {
                 observe(marks.get("item"), itemSource, row);
                 ingest(batch,"item",row,mapping,erpSkuCodes,erpProductCodes,orderDays); changedCount++;
             }
@@ -278,6 +359,13 @@ public class DataCenterService {
                 cursor = number(rows.get(rows.size()-1),"id");
             }
         }
+        for (var issue : jdbc.queryForList("SELECT kind,source_id,rule_code,severity,message,partition_key FROM dc_issue WHERE batch_id=?", parent)) {
+            String rule = text(issue, "rule_code");
+            String partition = text(issue, "partition_key");
+            if (RELATION_RULES.contains(rule) || partitions.contains(partition)
+                    || affected.recomputedFacts.contains(new FactRef(text(issue, "kind"), number(issue, "source_id")))) continue;
+            issue(batch, text(issue,"kind"), number(issue,"source_id"), rule, text(issue,"severity"), text(issue,"message"), partition);
+        }
         validateRelations(batch);
         finishJob(batch,state,changedCount,reused,JSON.toJSONString(new ArrayList<>(partitions)),marks);
     }
@@ -285,7 +373,7 @@ public class DataCenterService {
     private static final class Affected {
         final Set<String> cohorts = new LinkedHashSet<>();
         final Set<String> purchases = new LinkedHashSet<>();
-        final Set<FactRef> replacedFacts = new LinkedHashSet<>();
+        final Set<FactRef> recomputedFacts = new LinkedHashSet<>();
         boolean inventory;
         boolean forceFull;
         Set<String> partitionKeys() {
@@ -383,29 +471,64 @@ public class DataCenterService {
         return 0;
     }
     private boolean hasDuplicateBusinessKeys(String parentBatch) {
-        Long old = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT 1 FROM dc_fact WHERE batch_id=? AND kind IN ('order','refund','purchase') GROUP BY kind,source_key HAVING COUNT(*)>1) duplicated", Long.class, parentBatch);
+        Long old = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT 1 FROM dc_fact WHERE batch_id=? AND kind IN ('order','refund','purchase') GROUP BY kind,"+exactKeyGroup("source_key")+" HAVING COUNT(*)>1) duplicated", Long.class, parentBatch);
         if (old != null && old > 0) return true;
         return sourceHasDuplicate("oms_shop_order", "merchant_id,shop_id,shop_type,order_id")
                 || sourceHasDuplicate("oms_shop_refund", "merchant_id,shop_id,shop_type,after_id")
                 || sourceHasDuplicate("erp_purchase_order", "merchant_id,shop_id,order_num");
     }
     private boolean sourceHasDuplicate(String table, String businessColumns) {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT 1 FROM "+table+" GROUP BY "+businessColumns+" HAVING COUNT(*)>1) duplicated", Long.class);
+        String groupBy = Arrays.stream(businessColumns.split(",")).map(String::trim).map(this::exactKeyGroup)
+                .reduce((a, b) -> a + "," + b).orElseThrow();
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT 1 FROM "+table+" GROUP BY "+groupBy+" HAVING COUNT(*)>1) duplicated", Long.class);
         return count != null && count > 0;
+    }
+    /** 批量清理复制结果中被实际重算覆盖的旧事实，避免逐条 DELETE 带来的往返开销。 */
+    private long deleteRecomputedFacts(String batch, Set<FactRef> facts) {
+        Map<String,List<Long>> byKind = new LinkedHashMap<>();
+        for (FactRef fact : facts) byKind.computeIfAbsent(fact.kind(), key -> new ArrayList<>()).add(fact.sourceId());
+        long deleted = 0;
+        for (var entry : byKind.entrySet()) {
+            List<Long> ids = entry.getValue();
+            for (int offset = 0; offset < ids.size(); offset += 500) {
+                List<Long> chunk = ids.subList(offset, Math.min(offset + 500, ids.size()));
+                String mark = String.join(",", Collections.nCopies(chunk.size(), "?"));
+                List<Object> args = new ArrayList<>();
+                args.add(batch); args.add(entry.getKey()); args.addAll(chunk);
+                deleted += jdbc.update("DELETE FROM dc_fact WHERE batch_id=? AND kind=? AND source_id IN ("+mark+")", args.toArray());
+            }
+        }
+        return deleted;
     }
     private String oldPartition(String batch, String kind, long sourceId) {
         var rows = jdbc.queryForList("SELECT partition_key FROM dc_fact WHERE batch_id=? AND kind=? AND source_id=?", batch, kind, sourceId);
         return rows.isEmpty() ? null : text(rows.get(0), "partition_key");
     }
+    /** 与父快照中的订单原始行比较业务键四字段，保持与全量对账一致的原始键语义（不做 trim）。 */
+    private boolean orderBusinessKeyChanged(String parentBatch, long sourceId, Map<String,Object> row) {
+        var rows = jdbc.queryForList("SELECT payload FROM dc_fact WHERE batch_id=? AND kind='order' AND source_id=?", parentBatch, sourceId);
+        if (rows.isEmpty()) return false;
+        Map<String,Object> old = JSON.parseObject(text(rows.get(0), "payload"));
+        if (old == null) return false;
+        for (String field : List.of("merchant_id", "shop_id", "shop_type", "order_id")) {
+            if (!text(old, field).equals(text(row, field))) return true;
+        }
+        return false;
+    }
     private String parentOrderDay(String parentBatch, Map<String,Object> row) {
         String orderId = text(row, "order_id");
         if (orderId.isBlank()) return null;
-        var rows = jdbc.queryForList("SELECT pay_time FROM oms_shop_order WHERE merchant_id=? AND shop_id=? AND shop_type=? AND order_id=? LIMIT 1",
-                row.get("merchant_id"), row.get("shop_id"), row.get("shop_type"), orderId);
+        List<Object> orderArgs = new ArrayList<>();
+        orderArgs.add(row.get("merchant_id")); orderArgs.add(row.get("shop_id")); orderArgs.add(row.get("shop_type"));
+        String orderKey = exactKeyParam("order_id", orderId, orderArgs);
+        var rows = jdbc.queryForList("SELECT pay_time FROM oms_shop_order WHERE merchant_id=? AND shop_id=? AND shop_type=? AND "+orderKey+" LIMIT 1", orderArgs.toArray());
         if (!rows.isEmpty()) return dayKey(rows.get(0).get("pay_time"));
         // 来源订单已被硬删除时，仍可从父快照定位原支付日触发该日 cohort 重算/隔离。
         String platform = text(row,"merchant_id")+":"+text(row,"shop_id")+":"+text(row,"shop_type");
-        var old = jdbc.queryForList("SELECT partition_key FROM dc_fact WHERE batch_id=? AND kind='order' AND source_key=?", parentBatch, platform+":"+orderId);
+        List<Object> oldArgs = new ArrayList<>();
+        oldArgs.add(parentBatch);
+        String oldKey = exactKeyParam("source_key", platform+":"+orderId, oldArgs);
+        var old = jdbc.queryForList("SELECT partition_key FROM dc_fact WHERE batch_id=? AND kind='order' AND "+oldKey, oldArgs.toArray());
         if (old.isEmpty()) return null;
         String partition = text(old.get(0),"partition_key");
         if (!partition.startsWith("order:")) return null;
@@ -425,7 +548,7 @@ public class DataCenterService {
                 .map(c -> alias+"."+c+" AS "+c).reduce((a,b) -> a+","+b).orElse("*");
         String exists = " FROM "+source.table()+" "+alias+" WHERE EXISTS (SELECT 1 FROM oms_shop_order o"
                 + " WHERE o.merchant_id="+alias+".merchant_id AND o.shop_id="+alias+".shop_id"
-                + " AND o.shop_type="+alias+".shop_type AND o.order_id="+alias+".order_id"
+                + " AND o.shop_type="+alias+".shop_type AND "+exactKeyEquals("o.order_id",alias+".order_id")
                 + " AND ((o.pay_time>=? AND o.pay_time<?) OR (o.pay_time>=? AND o.pay_time<?)))"
                 + " ORDER BY "+alias+".id";
         return jdbc.queryForList("SELECT "+columns+exists, start, end, start*1000L, end*1000L);
@@ -443,6 +566,19 @@ public class DataCenterService {
             putCode(skuCodes, erpKey(merchant, text(row, "sku_id")), text(row, "sku_code"));
             putCode(productCodes, erpKey(merchant, text(row, "goods_id")), text(row, "goods_num"));
         }
+    }
+    /** 从父快照库存事实的原始 payload 还原当时的有效 ERP 编码映射，再与本次源表重建结果比较。 */
+    private boolean erpCodesChanged(String parentBatch, Map<String,String> skuCodes, Map<String,String> productCodes) {
+        Map<String,String> oldSku = new HashMap<>();
+        Map<String,String> oldProduct = new HashMap<>();
+        for (var row : jdbc.queryForList("SELECT payload FROM dc_fact WHERE batch_id=? AND kind='inventory' ORDER BY source_id", parentBatch)) {
+            Map<String,Object> payload = JSON.parseObject(text(row, "payload"));
+            if (payload == null || number(payload, "is_delete") != 0) continue;
+            String merchant = text(payload, "merchant_id");
+            putCode(oldSku, erpKey(merchant, text(payload, "sku_id")), text(payload, "sku_code"));
+            putCode(oldProduct, erpKey(merchant, text(payload, "goods_id")), text(payload, "goods_num"));
+        }
+        return !oldSku.equals(skuCodes) || !oldProduct.equals(productCodes);
     }
     private void ingest(String batch,String kind,Map<String,Object> r,Map<String,String> mapping,Map<String,String> erpSkuCodes,Map<String,String> erpProductCodes,Map<String,String> orderDays) {
         long id=number(r,"id");
@@ -482,8 +618,9 @@ public class DataCenterService {
                 }
                 case "item" -> {
                     quantity=number(r,"quantity");
-                    String platformOrderId=blankToNull(text(r,"order_id"));
-                    if(platformOrderId==null)
+                    // 与订单业务键保持一致的原始字段语义：仅判空，不 trim 后改变关联键。
+                    String platformOrderId=text(r,"order_id");
+                    if(platformOrderId.isBlank())
                         issue(batch,kind,id,"MISSING_ORDER_NO","WARN","平台订单号缺失，无法关联订单",partitionKey);
                     else parent=platform+":"+platformOrderId;
                     String merchant=text(r,"merchant_id");
@@ -575,22 +712,25 @@ public class DataCenterService {
         // 这样复用自分区的旧 eligible=0 不会永久固化，已解除的重复键/孤立状态可以恢复。
         jdbc.update("UPDATE dc_fact SET eligible=source_eligible WHERE batch_id=?", batch);
         for(String kind:List.of("order","refund","purchase")) {
-            var duplicates=jdbc.queryForList("SELECT source_key FROM dc_fact WHERE batch_id=? AND kind=? GROUP BY source_key HAVING COUNT(*)>1",batch,kind);
+            var duplicates=jdbc.queryForList("SELECT MIN(source_key) AS duplicate_key FROM dc_fact WHERE batch_id=? AND kind=? GROUP BY "+exactKeyGroup("source_key")+" HAVING COUNT(*)>1",batch,kind);
             for(var duplicate:duplicates) {
-                for(var row:jdbc.queryForList("SELECT source_id,partition_key FROM dc_fact WHERE batch_id=? AND kind=? AND source_key=?",batch,kind,duplicate.get("source_key")))
+                String duplicateKey=text(duplicate,"duplicate_key");
+                List<Object> keyArgs=new ArrayList<>(List.of(batch,kind));
+                String exactKey=exactKeyParam("source_key",duplicateKey,keyArgs);
+                for(var row:jdbc.queryForList("SELECT source_id,partition_key FROM dc_fact WHERE batch_id=? AND kind=? AND "+exactKey,keyArgs.toArray()))
                     issue(batch,kind,number(row,"source_id"),"DUPLICATE_KEY","ERROR","业务键重复，本组全部隔离；修正源数据后重试",text(row,"partition_key"));
-                jdbc.update("UPDATE dc_fact SET eligible=0 WHERE batch_id=? AND kind=? AND source_key=?",batch,kind,duplicate.get("source_key"));
+                jdbc.update("UPDATE dc_fact SET eligible=0 WHERE batch_id=? AND kind=? AND "+exactKey,keyArgs.toArray());
             }
         }
-        var orphans=jdbc.queryForList("SELECT r.source_id,r.partition_key FROM dc_fact r WHERE r.batch_id=? AND r.kind='refund' AND r.eligible=1 AND NOT EXISTS (SELECT 1 FROM dc_fact o WHERE o.batch_id=r.batch_id AND o.kind='order' AND o.eligible=1 AND o.source_key=r.parent_key)",batch);
+        var orphans=jdbc.queryForList("SELECT r.source_id,r.partition_key FROM dc_fact r WHERE r.batch_id=? AND r.kind='refund' AND r.eligible=1 AND NOT EXISTS (SELECT 1 FROM dc_fact o WHERE o.batch_id=r.batch_id AND o.kind='order' AND o.eligible=1 AND "+exactKeyEquals("o.source_key","r.parent_key")+")",batch);
         for(var row:orphans) {
             long id=number(row,"source_id");
             issue(batch,"refund",id,"ORPHAN_REFUND","ERROR","成功退款未匹配有效支付订单，不计入净销售额",text(row,"partition_key"));
             jdbc.update("UPDATE dc_fact SET eligible=0 WHERE batch_id=? AND kind='refund' AND source_id=?",batch,id);
         }
-        var over=jdbc.queryForList("SELECT o.source_id,o.partition_key FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.parent_key=o.source_key AND r.kind='refund' AND r.eligible=1 WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1 GROUP BY o.source_id,o.amount_minor,o.partition_key HAVING SUM(r.amount_minor)>o.amount_minor",batch);
+        var over=jdbc.queryForList("SELECT o.source_id,o.partition_key FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND "+exactKeyEquals("r.parent_key","o.source_key")+" AND r.kind='refund' AND r.eligible=1 WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1 GROUP BY o.source_id,o.amount_minor,o.partition_key HAVING SUM(r.amount_minor)>o.amount_minor",batch);
         for(var row:over) issue(batch,"order",number(row,"source_id"),"REFUND_EXCEEDS_PAYMENT","WARN","成功退款超过实付，保留实际金额并提示核查；不会强行归零",text(row,"partition_key"));
-        var looseItems=jdbc.queryForList("SELECT i.source_id,i.partition_key FROM dc_fact i WHERE i.batch_id=? AND i.kind='item' AND i.parent_key IS NOT NULL AND i.parent_key<>'' AND NOT EXISTS (SELECT 1 FROM dc_fact o WHERE o.batch_id=i.batch_id AND o.kind='order' AND o.source_key=i.parent_key)",batch);
+        var looseItems=jdbc.queryForList("SELECT i.source_id,i.partition_key FROM dc_fact i WHERE i.batch_id=? AND i.kind='item' AND i.parent_key IS NOT NULL AND i.parent_key<>'' AND NOT EXISTS (SELECT 1 FROM dc_fact o WHERE o.batch_id=i.batch_id AND o.kind='order' AND "+exactKeyEquals("o.source_key","i.parent_key")+")",batch);
         for(var row:looseItems) issue(batch,"item",number(row,"source_id"),"ORPHAN_ITEM","WARN","商品明细的平台订单号在本快照中没有对应订单",text(row,"partition_key"));
     }
     private void issue(String batch,String kind,long id,String rule,String severity,String message,String partitionKey) {
@@ -615,7 +755,7 @@ public class DataCenterService {
         List<Object> args=new ArrayList<>(List.of(batch,start,end));
         if(shop!=null && !shop.isBlank()) {filter+=" AND o.shop_code=?"; args.add(shop);}
         var paid=jdbc.queryForMap("SELECT COUNT(*) AS orders,COALESCE(SUM(o.amount_minor),0) AS paid FROM dc_fact o WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1"+filter,args.toArray());
-        BigDecimal refund=jdbc.queryForObject("SELECT COALESCE(SUM(r.amount_minor),0) FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.kind='refund' AND r.eligible=1 AND r.parent_key=o.source_key WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1"+filter,BigDecimal.class,args.toArray());
+        BigDecimal refund=jdbc.queryForObject("SELECT COALESCE(SUM(r.amount_minor),0) FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.kind='refund' AND r.eligible=1 AND "+exactKeyEquals("r.parent_key","o.source_key")+" WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1"+filter,BigDecimal.class,args.toArray());
         BigDecimal payment=decimal(paid.get("paid"));
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("batchId",batch); result.put("metricVersion",VERSION); result.put("timezone",ZONE.toString());
@@ -672,8 +812,20 @@ public class DataCenterService {
         var fact=rows.get(0);
         String parentKey=text(fact,"parent_key");
         String sourceKey=text(fact,"source_key");
-        var parent=parentKey.isBlank()?List.<Map<String,Object>>of():jdbc.queryForList("SELECT * FROM dc_fact WHERE batch_id=? AND kind='order' AND source_key=?",batch,parentKey);
-        var related=sourceKey.isBlank()?List.<Map<String,Object>>of():jdbc.queryForList("SELECT * FROM dc_fact WHERE batch_id=? AND parent_key=? AND kind IN ('refund','item') ORDER BY kind,source_id LIMIT 200",batch,sourceKey);
+        List<Map<String,Object>> parent;
+        if (parentKey.isBlank()) parent=List.of();
+        else {
+            List<Object> args=new ArrayList<>(List.of(batch));
+            String condition=exactKeyParam("source_key",parentKey,args);
+            parent=jdbc.queryForList("SELECT * FROM dc_fact WHERE batch_id=? AND kind='order' AND "+condition,args.toArray());
+        }
+        List<Map<String,Object>> related;
+        if (sourceKey.isBlank()) related=List.of();
+        else {
+            List<Object> args=new ArrayList<>(List.of(batch));
+            String condition=exactKeyParam("parent_key",sourceKey,args);
+            related=jdbc.queryForList("SELECT * FROM dc_fact WHERE batch_id=? AND "+condition+" AND kind IN ('refund','item') ORDER BY kind,source_id LIMIT 200",args.toArray());
+        }
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("sourceTable",source.table()); result.put("sourceId",id); result.put("batchId",batch);
         result.put("metricVersion",VERSION); result.put("fact",fact);

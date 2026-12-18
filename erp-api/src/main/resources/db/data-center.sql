@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS dc_job (
  finished_at BIGINT, actor_id BIGINT NOT NULL, row_count BIGINT NOT NULL DEFAULT 0,
  issue_count BIGINT NOT NULL DEFAULT 0, mapping_version BIGINT NOT NULL DEFAULT 0,
  metric_version VARCHAR(40) NOT NULL DEFAULT 'payment-cohort-v1',
+ snapshot_version INT NOT NULL DEFAULT 1,
  error_message VARCHAR(300),
  mode VARCHAR(16) NOT NULL DEFAULT 'FULL',
  parent_batch_id VARCHAR(36),

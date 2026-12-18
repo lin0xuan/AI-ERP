@@ -111,7 +111,7 @@ public class DataCenterAnalyticsService {
             agg.paid = decimal(row.get("paid"));
         }
         String refundSql = "SELECT o.shop_code AS shop_code, COALESCE(SUM(r.amount_minor),0) AS refund "
-                + "FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.kind='refund' AND r.eligible=1 AND r.parent_key=o.source_key "
+                + "FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.kind='refund' AND r.eligible=1 AND " + service.exactKeyEquals("r.parent_key", "o.source_key") + " "
                 + "WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1" + filter + " GROUP BY o.shop_code";
         for (Map<String, Object> row : jdbc.queryForList(refundSql, args.toArray())) {
             String code = text(row.get("shop_code"));
@@ -287,7 +287,7 @@ public class DataCenterAnalyticsService {
             agg.paid = decimal(row.get("paid")).longValue();
         }
         String refundSql = "SELECT " + dayExpr + " AS d, COALESCE(SUM(r.amount_minor),0) AS refund "
-                + "FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.kind='refund' AND r.eligible=1 AND r.parent_key=o.source_key "
+                + "FROM dc_fact o JOIN dc_fact r ON r.batch_id=o.batch_id AND r.kind='refund' AND r.eligible=1 AND " + service.exactKeyEquals("r.parent_key", "o.source_key") + " "
                 + "WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1" + filter + " GROUP BY " + dayExpr;
         for (Map<String, Object> row : jdbc.queryForList(refundSql, args.toArray())) {
             DayAgg agg = daily.get(LocalDate.ofEpochDay(number(row.get("d"))));
@@ -341,7 +341,7 @@ public class DataCenterAnalyticsService {
             soldArgs.add(shop);
         }
         String soldSql = "SELECT i.sku_code AS sku_code, COALESCE(SUM(i.quantity),0) AS sold "
-                + "FROM dc_fact o JOIN dc_fact i ON i.batch_id=o.batch_id AND i.kind='item' AND i.eligible=1 AND i.parent_key=o.source_key "
+                + "FROM dc_fact o JOIN dc_fact i ON i.batch_id=o.batch_id AND i.kind='item' AND i.eligible=1 AND " + service.exactKeyEquals("i.parent_key", "o.source_key") + " "
                 + "WHERE o.batch_id=? AND o.kind='order' AND o.eligible=1 AND o.event_time>=? AND o.event_time<?"
                 + (shop != null && !shop.isBlank() ? " AND o.shop_code=?" : "")
                 + " AND i.sku_code IS NOT NULL AND i.sku_code<>'' GROUP BY i.sku_code";
