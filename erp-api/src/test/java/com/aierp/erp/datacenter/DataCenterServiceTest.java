@@ -6,7 +6,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -98,15 +101,164 @@ class DataCenterServiceTest {
         amount("100",service.metrics(DAY,DAY,"SHOP-A",null).get("netSales"));
     }
     @Test void incrementalSyncPersistsSourceWatermarks() {
+        long fixed=Instant.parse("2026-12-18T03:00:00Z").toEpochMilli();
         order(1,1,"a",10000,TIME);sync();
         assertEquals(1L,jdbc.queryForObject("SELECT last_source_id FROM dc_watermark WHERE source_kind='order'",Long.class));
         long before=jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class);
-        jdbc.update("UPDATE oms_shop_order SET payment_amount=12000, update_on=TIMESTAMP '2026-12-18 11:00:00' WHERE id=1");
+        jdbc.update("UPDATE oms_shop_order SET payment_amount=12000, update_on=? WHERE id=1",new Timestamp(fixed));
         var job=service.synchronize(1);assertEquals("INCREMENTAL",job.get("mode"),job.toString());
         amount("120",metrics(null).get("netSales"));
         long after=jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class);
         assertTrue(after>before);
-        assertEquals(DataCenterService.updateMillis(jdbc.queryForObject("SELECT update_on FROM oms_shop_order WHERE id=1",Object.class)),after);
+        assertEquals(fixed,after);
+    }
+    @Test void orphanRefundAndItemRelinkOnOrderArrivalWithoutPrimaryKeyConflict() {
+        refund(1,1,"r-orphan","late-order",2000,3);
+        jdbc.update("INSERT INTO oms_shop_order_item(id,merchant_id,shop_id,shop_type,order_id,sku_id,product_id,sku_code,quantity) VALUES(1,1,1,1,'late-order','psku','p1','SKU-1',1)");
+        String first=sync();
+        assertEquals(1L,issueCount(first,"ORPHAN_REFUND"));
+        assertEquals(1L,issueCount(first,"ORPHAN_ITEM"));
+        assertEquals("0",fact(first,"refund",1,"eligible"));
+        // 无变化增量：关系规则重新计算后，孤立退款的异常不能消失
+        var second=service.synchronize(1);
+        assertEquals("SUCCESS",second.get("status"),second.toString());
+        assertEquals("INCREMENTAL",second.get("mode"));
+        String secondBatch=second.get("id").toString();
+        assertEquals(1L,issueCount(secondBatch,"ORPHAN_REFUND"));
+        assertEquals(1L,issueCount(secondBatch,"ORPHAN_ITEM"));
+        assertEquals("0",fact(secondBatch,"refund",1,"eligible"));
+        // 订单到达：旧快照 refund:unparented / item:unparented 应被纳入重算，不能复制后主键冲突
+        order(1,1,"late-order",10000,TIME);
+        var third=service.synchronize(1);
+        assertEquals("SUCCESS",third.get("status"),third.toString());
+        assertEquals("INCREMENTAL",third.get("mode"));
+        String batch=third.get("id").toString();
+        amount("80",metrics(batch).get("netSales"));
+        assertEquals("refund:"+DAY,fact(batch,"refund",1,"partition_key"));
+        assertEquals("item:"+DAY,fact(batch,"item",1,"partition_key"));
+        assertEquals("1",fact(batch,"refund",1,"eligible"));
+        assertEquals("1",fact(batch,"refund",1,"source_eligible"));
+        assertEquals(0L,issueCount(batch,"ORPHAN_REFUND"));
+        assertEquals(0L,issueCount(batch,"ORPHAN_ITEM"));
+        assertSnapshotParity(batch,DAY,DAY);
+    }
+    @Test void resolvingDuplicateBusinessKeyRestoresQuarantinedOrderViaFullFallback() {
+        LocalDate day2=DAY.plusDays(1); long time2=day2.atStartOfDay(DataCenterService.ZONE).toEpochSecond();
+        order(1,1,"dup",10000,TIME);order(2,1,"dup",10000,time2);
+        String first=sync();
+        amount("0",service.metrics(DAY,day2,null,first).get("netSales"));
+        assertEquals(2L,issueCount(first,"DUPLICATE_KEY"));
+        // 修正第二笔业务键；父快照曾存在重复键，按策略回退全量重建
+        jdbc.update("UPDATE oms_shop_order SET order_id='fixed', update_on=? WHERE id=2",new Timestamp(Instant.parse("2026-12-18T04:00:00Z").toEpochMilli()));
+        var job=service.synchronize(1);
+        assertEquals("SUCCESS",job.get("status"),job.toString());
+        assertEquals("FULL",job.get("mode"));
+        String batch=job.get("id").toString();
+        amount("100",service.metrics(DAY,DAY,null,batch).get("netSales"));
+        amount("100",service.metrics(day2,day2,null,batch).get("netSales"));
+        amount("200",service.metrics(DAY,day2,null,batch).get("netSales"));
+        assertEquals(0L,issueCount(batch,"DUPLICATE_KEY"));
+        assertEquals("1",fact(batch,"order",1,"eligible"));
+        assertEquals("1",fact(batch,"order",2,"eligible"));
+        assertSnapshotParity(batch,DAY,day2);
+    }
+    @Test void crossDayDuplicateKeyCorrectionKeepsRefundAttachedToOriginalOrder() {
+        LocalDate day2=DAY.plusDays(1); long time2=day2.atStartOfDay(DataCenterService.ZONE).toEpochSecond();
+        order(1,1,"A",10000,TIME);order(2,1,"A",10000,time2);
+        refund(1,1,"r1","A",2000,3);
+        String first=sync();
+        assertEquals(2L,issueCount(first,"DUPLICATE_KEY"));
+        assertEquals(1L,issueCount(first,"ORPHAN_REFUND"));
+        // 跨日重复订单修正第二笔业务键：关联退款应回到第一天订单，而不是随第二天重算丢失
+        jdbc.update("UPDATE oms_shop_order SET order_id='B', update_on=? WHERE id=2",new Timestamp(Instant.parse("2026-12-18T04:00:00Z").toEpochMilli()));
+        var job=service.synchronize(1);
+        assertEquals("SUCCESS",job.get("status"),job.toString());
+        assertEquals("FULL",job.get("mode"));
+        String batch=job.get("id").toString();
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM dc_fact WHERE batch_id=?",Long.class,batch));
+        amount("80",service.metrics(DAY,DAY,null,batch).get("netSales"));
+        amount("100",service.metrics(day2,day2,null,batch).get("netSales"));
+        assertEquals("refund:"+DAY,fact(batch,"refund",1,"partition_key"));
+        assertEquals("1",fact(batch,"refund",1,"eligible"));
+        assertEquals(0L,issueCount(batch,"DUPLICATE_KEY"));
+        assertEquals(0L,issueCount(batch,"ORPHAN_REFUND"));
+        assertSnapshotParity(batch,DAY,day2);
+    }
+    @Test void sameDayDuplicateOrderArrivalForcesFullAndDoesNotMultiplyRefund() {
+        order(1,1,"A",10000,TIME);
+        refund(1,1,"r1","A",2000,3);
+        String first=sync();
+        amount("80",service.metrics(DAY,DAY,null,first).get("netSales"));
+        // 同一天新增另一笔业务键相同的订单 A，源表重复键触发全量回退，避免子记录 JOIN 放大
+        order(2,1,"A",10000,TIME);
+        var job=service.synchronize(1);
+        assertEquals("SUCCESS",job.get("status"),job.toString());
+        assertEquals("FULL",job.get("mode"));
+        String batch=job.get("id").toString();
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM dc_fact WHERE batch_id=?",Long.class,batch));
+        assertEquals(2L,issueCount(batch,"DUPLICATE_KEY"));
+        assertEquals(1L,issueCount(batch,"ORPHAN_REFUND"));
+        amount("0",service.metrics(DAY,DAY,null,batch).get("netSales"));
+        assertEquals("0",fact(batch,"order",1,"eligible"));
+        assertEquals("0",fact(batch,"order",2,"eligible"));
+        assertEquals("0",fact(batch,"refund",1,"eligible"));
+        assertSnapshotParity(batch,DAY,DAY);
+    }
+    @Test void updateMillisUsesFixedShanghaiTimestampsUnderUtcAndShanghaiDefaults() {
+        long fixed=Instant.parse("2026-12-18T03:00:00Z").toEpochMilli();
+        Runnable assertions=()->{
+            assertEquals(fixed,DataCenterService.updateMillis(LocalDateTime.of(2026,12,18,11,0)));
+            assertEquals(fixed,DataCenterService.updateMillis("2026-12-18 11:00:00"));
+            assertEquals(fixed,DataCenterService.updateMillis("2026-12-18T11:00:00"));
+            assertEquals(fixed,DataCenterService.updateMillis("2026-12-18T03:00:00Z"));
+            assertEquals(fixed,DataCenterService.updateMillis("2026-12-18T11:00:00+08:00"));
+            assertEquals(fixed,DataCenterService.updateMillis(fixed/1000));
+            assertEquals(fixed,DataCenterService.updateMillis(String.valueOf(fixed/1000)));
+        };
+        withDefaultTimeZone("UTC",assertions);
+        withDefaultTimeZone("Asia/Shanghai",assertions);
+    }
+    @Test void watermarkAndShanghaiDayBoundariesAreStableUnderUtcDefault() {
+        withDefaultTimeZone("UTC",this::assertWatermarkAndShanghaiBoundaries);
+    }
+    @Test void watermarkAndShanghaiDayBoundariesAreStableUnderShanghaiDefault() {
+        withDefaultTimeZone("Asia/Shanghai",this::assertWatermarkAndShanghaiBoundaries);
+    }
+    void assertWatermarkAndShanghaiBoundaries() {
+        long fixed=Instant.parse("2026-12-18T03:00:00Z").toEpochMilli();
+        order(1,1,"inside-start",10000,TIME);order(2,1,"inside-end",20000,TIME+86399);
+        order(3,1,"outside-before",5000,TIME-1);order(4,1,"outside-after",7000,TIME+86400);
+        jdbc.update("UPDATE oms_shop_order SET update_on=? WHERE id=2",new Timestamp(fixed));
+        String batch=sync();
+        amount("300",metrics(batch).get("netSales"));
+        assertEquals(fixed,jdbc.queryForObject("SELECT last_updated_at FROM dc_watermark WHERE source_kind='order'",Long.class));
+    }
+    void withDefaultTimeZone(String zone,Runnable action) {
+        TimeZone original=TimeZone.getDefault();
+        try {TimeZone.setDefault(TimeZone.getTimeZone(zone));action.run();}
+        finally {TimeZone.setDefault(original);}
+    }
+    void assertSnapshotParity(String incrementalBatch,LocalDate from,LocalDate to) {
+        var full=service.synchronize(1,true);
+        assertEquals("SUCCESS",full.get("status"),full.toString());
+        String fullBatch=full.get("id").toString();
+        assertEquals(factSnapshot(fullBatch),factSnapshot(incrementalBatch));
+        assertEquals(issueSnapshot(fullBatch),issueSnapshot(incrementalBatch));
+        var incMetrics=service.metrics(from,to,null,incrementalBatch);
+        var fullMetrics=service.metrics(from,to,null,fullBatch);
+        for(String key:List.of("paidOrders","paidAmount","refundAmount","netSales","availableStock","purchaseAmount","excludedRows"))
+            assertEquals(0,new BigDecimal(String.valueOf(fullMetrics.get(key))).compareTo(new BigDecimal(String.valueOf(incMetrics.get(key)))),key);
+    }
+    List<String> factSnapshot(String batch) {
+        return jdbc.queryForList("SELECT kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,source_eligible,eligible,partition_key FROM dc_fact WHERE batch_id=? ORDER BY kind,source_id",batch)
+                .stream().map(row->String.join("|",String.valueOf(row.get("kind")),String.valueOf(row.get("source_id")),String.valueOf(row.get("source_key")),String.valueOf(row.get("parent_key")),String.valueOf(row.get("shop_code")),String.valueOf(row.get("sku_code")),String.valueOf(row.get("product_code")),String.valueOf(row.get("warehouse_code")),String.valueOf(row.get("supplier_code")),String.valueOf(row.get("event_time")),String.valueOf(row.get("amount_minor")),String.valueOf(row.get("quantity")),String.valueOf(row.get("source_eligible")),String.valueOf(row.get("eligible")),String.valueOf(row.get("partition_key")))).toList();
+    }
+    List<String> issueSnapshot(String batch) {
+        return jdbc.queryForList("SELECT kind,source_id,rule_code,severity,partition_key FROM dc_issue WHERE batch_id=? ORDER BY kind,source_id,rule_code,partition_key",batch)
+                .stream().map(row->String.join("|",String.valueOf(row.get("kind")),String.valueOf(row.get("source_id")),String.valueOf(row.get("rule_code")),String.valueOf(row.get("severity")),String.valueOf(row.get("partition_key")))).toList();
+    }
+    long issueCount(String batch,String rule) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM dc_issue WHERE batch_id=? AND rule_code=?",Long.class,batch,rule);
     }
     @Test void duplicatesAndOrphansAreQuarantinedInsteadOfChoosingArbitraryRecord() {
         order(1,1,"a",10000,TIME);order(2,1,"a",10000,TIME);

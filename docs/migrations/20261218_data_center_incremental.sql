@@ -19,6 +19,7 @@ CALL dc_add_column_if_missing('dc_job', 'changed_rows', 'BIGINT NOT NULL DEFAULT
 CALL dc_add_column_if_missing('dc_job', 'reused_rows', 'BIGINT NOT NULL DEFAULT 0');
 CALL dc_add_column_if_missing('dc_job', 'changed_partitions', 'TEXT');
 CALL dc_add_column_if_missing('dc_fact', 'partition_key', "VARCHAR(80) NOT NULL DEFAULT ''");
+CALL dc_add_column_if_missing('dc_fact', 'source_eligible', 'INT NULL');
 CALL dc_add_column_if_missing('dc_issue', 'partition_key', "VARCHAR(80) NOT NULL DEFAULT ''");
 DROP PROCEDURE IF EXISTS dc_add_column_if_missing;
 CREATE TABLE IF NOT EXISTS dc_watermark (

@@ -55,6 +55,7 @@ public class DataCenterService {
         addColumnIfMissing("dc_job", "reused_rows", "BIGINT NOT NULL DEFAULT 0");
         addColumnIfMissing("dc_job", "changed_partitions", "TEXT");
         addColumnIfMissing("dc_fact", "partition_key", "VARCHAR(80) NOT NULL DEFAULT ''");
+        addColumnIfMissing("dc_fact", "source_eligible", "INT NULL");
         addColumnIfMissing("dc_issue", "partition_key", "VARCHAR(80) NOT NULL DEFAULT ''");
         try { jdbc.execute("CREATE INDEX dc_fact_partition ON dc_fact(batch_id,partition_key)"); }
         catch (RuntimeException ignored) { /* 索引已存在或DDL权限受限；不影响正确性 */ }
@@ -134,7 +135,9 @@ public class DataCenterService {
         if (!"SUCCESS".equals(text(job,"status")) || !VERSION.equals(text(job,"metric_version"))
                 || number(job,"mapping_version") != number(state,"mapping_version")) return false;
         // 旧版本发布的事实没有分区键，需要先做一次全量建立分区基线。
-        return jdbc.queryForObject("SELECT COUNT(*) FROM dc_fact WHERE batch_id=? AND (partition_key IS NULL OR partition_key='')", Long.class, parent) == 0;
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM dc_fact WHERE batch_id=? AND (partition_key IS NULL OR partition_key='')", Long.class, parent) != 0) return false;
+        // 旧快照没有源级有效性列，无法区分源数据无效与关系规则隔离；先全量重建基线。
+        return jdbc.queryForObject("SELECT COUNT(*) FROM dc_fact WHERE batch_id=? AND source_eligible IS NULL", Long.class, parent) == 0;
     }
     private void doFull(String batch, Map<String,Object> state) {
         jdbc.update("UPDATE dc_job SET mode='FULL',parent_batch_id=NULL,changed_partitions=? WHERE id=?", "FULL", batch);
@@ -163,6 +166,9 @@ public class DataCenterService {
         finishJob(batch,state,changed,0,"FULL",marks);
     }
     private void doIncremental(String batch, String parent, Map<String,Object> state) {
+        // 重复业务键会使子记录归属的支付日发生跨分区变化（产生或解除两个方向），
+        // 无法安全地用局部 cohort 复用表达，直接回退全量对账。
+        if (hasDuplicateBusinessKeys(parent)) { doFull(batch, state); return; }
         jdbc.update("UPDATE dc_job SET parent_batch_id=? WHERE id=?", parent, batch);
         Map<String,Marks> marks = loadMarks();
         Map<String,List<Map<String,Object>>> changed = new LinkedHashMap<>();
@@ -183,6 +189,17 @@ public class DataCenterService {
                     if (day == null) { affected.forceFull = true; break; }
                     affected.cohorts.add(day);
                     addOldPartition(affected, oldPartition(parent, kind, id), "order:");
+                    // 新到/变更订单可能重新关联旧快照中 refund:unparented / item:unparented 的孤立子记录；
+                    // 这些记录不随支付日分区复制，需按事实身份从复制结果中剔除后由 cohort 重算写入。
+                    String orderId = blankToNull(text(row, "order_id"));
+                    if (orderId != null) {
+                        String orderKey = text(row, "merchant_id") + ":" + text(row, "shop_id") + ":" + text(row, "shop_type") + ":" + orderId;
+                        for (var child : jdbc.queryForList("SELECT kind,source_id,partition_key FROM dc_fact WHERE batch_id=? AND kind IN ('refund','item') AND parent_key=?", parent, orderKey)) {
+                            String childKind = text(child, "kind");
+                            if ((childKind + ":unparented").equals(text(child, "partition_key")))
+                                affected.replacedFacts.add(new FactRef(childKind, number(child, "source_id")));
+                        }
+                    }
                 } else if ("refund".equals(kind) || "item".equals(kind)) {
                     String day = parentOrderDay(parent, row);
                     if (day == null) { affected.forceFull = true; break; }
@@ -204,13 +221,17 @@ public class DataCenterService {
         List<Object> copyArgs = new ArrayList<>();
         copyArgs.add(batch); copyArgs.add(parent); copyArgs.addAll(partitions);
         String placeholders = String.join(",", Collections.nCopies(partitions.size(), "?"));
-        long reused = jdbc.update("INSERT INTO dc_fact(batch_id,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,eligible,payload,partition_key) "
-                        + "SELECT ?,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,eligible,payload,partition_key "
+        long reused = jdbc.update("INSERT INTO dc_fact(batch_id,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,source_eligible,eligible,payload,partition_key) "
+                        + "SELECT ?,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,source_eligible,eligible,payload,partition_key "
                         + "FROM dc_fact WHERE batch_id=? AND partition_key NOT IN ("+placeholders+")", copyArgs.toArray());
+        for (FactRef replaced : affected.replacedFacts) {
+            reused -= jdbc.update("DELETE FROM dc_fact WHERE batch_id=? AND kind=? AND source_id=?", batch, replaced.kind(), replaced.sourceId());
+        }
         for (var issue : jdbc.queryForList("SELECT kind,source_id,rule_code,severity,message,partition_key FROM dc_issue WHERE batch_id=?", parent)) {
             String rule = text(issue, "rule_code");
             String partition = text(issue, "partition_key");
-            if (RELATION_RULES.contains(rule) || partitions.contains(partition)) continue;
+            if (RELATION_RULES.contains(rule) || partitions.contains(partition)
+                    || affected.replacedFacts.contains(new FactRef(text(issue, "kind"), number(issue, "source_id")))) continue;
             issue(batch, text(issue,"kind"), number(issue,"source_id"), rule, text(issue,"severity"), text(issue,"message"), partition);
         }
         Map<String,String> mapping = loadMapping();
@@ -260,9 +281,11 @@ public class DataCenterService {
         validateRelations(batch);
         finishJob(batch,state,changedCount,reused,JSON.toJSONString(new ArrayList<>(partitions)),marks);
     }
+    private record FactRef(String kind, long sourceId) {}
     private static final class Affected {
         final Set<String> cohorts = new LinkedHashSet<>();
         final Set<String> purchases = new LinkedHashSet<>();
+        final Set<FactRef> replacedFacts = new LinkedHashSet<>();
         boolean inventory;
         boolean forceFull;
         Set<String> partitionKeys() {
@@ -354,9 +377,21 @@ public class DataCenterService {
             long n = new BigDecimal(text).longValueExact();
             return n >= 1_000_000_000_000L ? n : n * 1000L;
         } catch (RuntimeException ignored) { }
-        try { return Timestamp.valueOf(text.replace('T', ' ')).getTime(); } catch (RuntimeException ignored) { }
-        try { return LocalDateTime.parse(text).atZone(ZONE).toInstant().toEpochMilli(); } catch (RuntimeException ignored) { }
+        try { return Instant.parse(text).toEpochMilli(); } catch (RuntimeException ignored) { }
+        try { return OffsetDateTime.parse(text).toInstant().toEpochMilli(); } catch (RuntimeException ignored) { }
+        try { return LocalDateTime.parse(text.replace(' ', 'T')).atZone(ZONE).toInstant().toEpochMilli(); } catch (RuntimeException ignored) { }
         return 0;
+    }
+    private boolean hasDuplicateBusinessKeys(String parentBatch) {
+        Long old = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT 1 FROM dc_fact WHERE batch_id=? AND kind IN ('order','refund','purchase') GROUP BY kind,source_key HAVING COUNT(*)>1) duplicated", Long.class, parentBatch);
+        if (old != null && old > 0) return true;
+        return sourceHasDuplicate("oms_shop_order", "merchant_id,shop_id,shop_type,order_id")
+                || sourceHasDuplicate("oms_shop_refund", "merchant_id,shop_id,shop_type,after_id")
+                || sourceHasDuplicate("erp_purchase_order", "merchant_id,shop_id,order_num");
+    }
+    private boolean sourceHasDuplicate(String table, String businessColumns) {
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT 1 FROM "+table+" GROUP BY "+businessColumns+" HAVING COUNT(*)>1) duplicated", Long.class);
+        return count != null && count > 0;
     }
     private String oldPartition(String batch, String kind, long sourceId) {
         var rows = jdbc.queryForList("SELECT partition_key FROM dc_fact WHERE batch_id=? AND kind=? AND source_id=?", batch, kind, sourceId);
@@ -388,10 +423,12 @@ public class DataCenterService {
         long start = date.atStartOfDay(ZONE).toEpochSecond(), end = date.plusDays(1).atStartOfDay(ZONE).toEpochSecond();
         String columns = Arrays.stream(source.columns().split(",")).map(String::trim)
                 .map(c -> alias+"."+c+" AS "+c).reduce((a,b) -> a+","+b).orElse("*");
-        String join = " FROM "+source.table()+" "+alias+" JOIN oms_shop_order o ON o.merchant_id="+alias+".merchant_id AND o.shop_id="+alias+".shop_id AND o.shop_type="+alias+".shop_type AND o.order_id="+alias+".order_id";
-        return jdbc.queryForList("SELECT "+columns+join
-                +" WHERE (o.pay_time>=? AND o.pay_time<?) OR (o.pay_time>=? AND o.pay_time<?) ORDER BY "+alias+".id",
-                start, end, start*1000L, end*1000L);
+        String exists = " FROM "+source.table()+" "+alias+" WHERE EXISTS (SELECT 1 FROM oms_shop_order o"
+                + " WHERE o.merchant_id="+alias+".merchant_id AND o.shop_id="+alias+".shop_id"
+                + " AND o.shop_type="+alias+".shop_type AND o.order_id="+alias+".order_id"
+                + " AND ((o.pay_time>=? AND o.pay_time<?) OR (o.pay_time>=? AND o.pay_time<?)))"
+                + " ORDER BY "+alias+".id";
+        return jdbc.queryForList("SELECT "+columns+exists, start, end, start*1000L, end*1000L);
     }
     private List<Map<String,Object>> selectPurchasesForDay(DataSources.Source source, String day) {
         LocalDate date = LocalDate.parse(day);
@@ -503,8 +540,8 @@ public class DataCenterService {
             eligible=0;
             issue(batch,kind,id,"INVALID_VALUE","ERROR",ex.getMessage()==null ? "字段格式无效" : ex.getMessage(),partitionKey);
         }
-        jdbc.update("INSERT INTO dc_fact(batch_id,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,eligible,payload,partition_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                batch,kind,id,key,parent,shop,sku,product,warehouse,supplier,event,amount,quantity,eligible,JSON.toJSONString(r),partitionKey);
+        jdbc.update("INSERT INTO dc_fact(batch_id,kind,source_id,source_key,parent_key,shop_code,sku_code,product_code,warehouse_code,supplier_code,event_time,amount_minor,quantity,source_eligible,eligible,payload,partition_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                batch,kind,id,key,parent,shop,sku,product,warehouse,supplier,event,amount,quantity,eligible,eligible,JSON.toJSONString(r),partitionKey);
     }
     private static String initialPartition(String kind, Map<String,Object> r, String platform, Map<String,String> orderDays) {
         return switch (kind) {
@@ -534,6 +571,9 @@ public class DataCenterService {
         return mapping.getOrDefault(type+":"+key,key);
     }
     private void validateRelations(String batch) {
+        // 源数据自身有效性保留在 source_eligible；每次发布前先回到源级状态，再重新应用跨记录关系规则。
+        // 这样复用自分区的旧 eligible=0 不会永久固化，已解除的重复键/孤立状态可以恢复。
+        jdbc.update("UPDATE dc_fact SET eligible=source_eligible WHERE batch_id=?", batch);
         for(String kind:List.of("order","refund","purchase")) {
             var duplicates=jdbc.queryForList("SELECT source_key FROM dc_fact WHERE batch_id=? AND kind=? GROUP BY source_key HAVING COUNT(*)>1",batch,kind);
             for(var duplicate:duplicates) {

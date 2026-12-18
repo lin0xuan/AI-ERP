@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS dc_fact (
  source_key VARCHAR(240) NOT NULL, parent_key VARCHAR(240), shop_code VARCHAR(100),
  sku_code VARCHAR(100), product_code VARCHAR(100), warehouse_code VARCHAR(100), supplier_code VARCHAR(100),
  event_time BIGINT, amount_minor BIGINT NOT NULL DEFAULT 0, quantity BIGINT NOT NULL DEFAULT 0,
- eligible INT NOT NULL DEFAULT 0, payload TEXT NOT NULL,
+ source_eligible INT NOT NULL DEFAULT 0, eligible INT NOT NULL DEFAULT 0, payload TEXT NOT NULL,
  partition_key VARCHAR(80) NOT NULL DEFAULT '',
  PRIMARY KEY(batch_id,kind,source_id),
  INDEX dc_fact_metric(batch_id,kind,eligible,event_time),
