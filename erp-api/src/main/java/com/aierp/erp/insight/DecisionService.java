@@ -160,9 +160,16 @@ public class DecisionService {
             String owner = baselineShop(row.get("baseline_json"));
             if (owner.isEmpty() || (!shop.isEmpty() && !owner.equals(shop))) continue;
             String newKey = suggestionKey(sourceType, targetKey, owner, date);
-            int moved = jdbc.update("UPDATE insight_decision SET suggestion_key=?, updated_time=? WHERE suggestion_key=? AND id=?",
-                    newKey, now, legacyKey, ((Number) row.get("id")).longValue());
-            return moved == 1 && owner.equals(shop);
+            long id = ((Number) row.get("id")).longValue();
+            String move = "UPDATE insight_decision SET suggestion_key=?, updated_time=? WHERE suggestion_key=? AND id=?";
+            try {
+                return jdbc.update(move, newKey, now, legacyKey, id) == 1 && owner.equals(shop);
+            } catch (DuplicateKeyException conflict) {
+                // 新键已有独立决策，保留该记录作为店铺回填目标。旧记录改用唯一历史键，
+                // 保留原 ID、状态和回看信息，同时释放全域键。并发迁移时只更新仍持有旧键的行。
+                jdbc.update(move, "legacy:" + id, now, legacyKey, id);
+                return false;
+            }
         }
         return false;
     }

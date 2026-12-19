@@ -297,6 +297,50 @@ class InsightRegressionTest {
         assertEquals(2, fx.jdbc.queryForObject("SELECT COUNT(*) FROM insight_decision", Integer.class));
     }
 
+    @Test
+    void duplicateScopedKeyDoesNotBlockGlobalOrFollowingSuggestions() {
+        checkLegacyConflict(true);
+    }
+
+    @Test
+    void duplicateScopedKeyReusesCanonicalDecisionAndKeepsHistory() {
+        checkLegacyConflict(false);
+    }
+
+    private void checkLegacyConflict(boolean globalFirst) {
+        LocalDate date = InsightFixture.DAY2;
+        String legacy = DecisionService.legacySuggestionKey("STOCK_SHORTAGE", "SKU-A", date);
+        String scoped = DecisionService.suggestionKey("STOCK_SHORTAGE", "SKU-A", "1:1", date);
+        Map<String, Object> global = Map.of("sourceType", "STOCK_SHORTAGE", "targetKey", "SKU-A",
+                "baseline", Map.of("shop", ""), "title", "补货");
+        Map<String, Object> shop = new LinkedHashMap<>(global);
+        shop.put("baseline", Map.of("shop", "1:1"));
+        fx.decisions.recordSuggestions(date, "", List.of(global));
+        fx.decisions.recordSuggestions(date, "1:1", List.of(shop));
+        String lookup = "SELECT id FROM insight_decision WHERE suggestion_key=?";
+        long oldId = fx.jdbc.queryForObject(lookup, Long.class, legacy);
+        long newId = fx.jdbc.queryForObject(lookup, Long.class, scoped);
+        fx.jdbc.update("UPDATE insight_decision SET baseline_json=? WHERE id=?", "{\"shop\":\"1:1\"}", oldId);
+        fx.decisions.adopt(oldId, 1L, "历史采纳", InsightFixture.DAY3);
+        fx.decisions.reject(newId, 1L, "新记录拒绝", InsightFixture.DAY3);
+        Map<String, Object> next = new LinkedHashMap<>(globalFirst ? global : shop);
+        next.put("targetKey", "SKU-B");
+        String scope = globalFirst ? "" : "1:1";
+        var batch = List.of(globalFirst ? global : shop, next);
+        var result = fx.decisions.recordSuggestions(date, scope, batch);
+        assertEquals(globalFirst ? 2 : 1, result.get("created"));
+        assertEquals(globalFirst ? 0 : 1, result.get("skipped"));
+        assertEquals(0, fx.decisions.recordSuggestions(date, scope, batch).get("created"));
+        if (!globalFirst) assertEquals(1, fx.decisions.recordSuggestions(date, "", List.of(global)).get("created"));
+        assertEquals("ADOPTED", fx.decisions.get(oldId).get("status"));
+        assertEquals("REJECTED", fx.decisions.get(newId).get("status"));
+        assertEquals(newId, fx.jdbc.queryForObject(lookup, Long.class, scoped));
+        long globalId = fx.jdbc.queryForObject(lookup, Long.class, legacy);
+        assertNotEquals(oldId, globalId);
+        assertEquals("OPEN", fx.decisions.get(globalId).get("status"));
+        assertEquals(4, fx.jdbc.queryForObject("SELECT COUNT(*) FROM insight_decision", Integer.class));
+    }
+
     private JSONObject transitForecast() {
         return JSON.parseObject(JSON.toJSONString(fx.forecast.forecast(null, null, null, InsightFixture.DAY2)));
     }
