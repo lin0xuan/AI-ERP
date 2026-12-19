@@ -28,7 +28,7 @@
 | AI Tool 系统 | — | 13 个 Tool 类、23 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权）；中台提供指标、趋势对比、店铺拆解与经营洞察 4 个只读工具 |
 | AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 47/47 + 真实模型在线 53/53 | 53 道题覆盖全部 23 个 @Tool 与拒答/权限边界、图表和多轮追问；含 7 项离线口径一致性校验、16 项指标名-数值绑定/规则建议反例自测与 9 项在线确定性校验；离线/在线合计 100/100 |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
-| AI 主动经营分析（第二阶段） | `views/insight/brief.vue`、`views/insight/decisions.vue` | `InsightController` + `insight/`（简报/归因/补货预测/推送/决策追踪/回看/定时） | ✅ 2026-12-19 完成 | 每日简报 AI 叙事+模板降级、归因闭合、库存预警与补货建议、通知去重、建议采纳/拒绝与效果回看；E2E 44/44、离线评测 52/52、在线评测 65/65（合计 117/117）；详见 [第二阶段实现说明](第二阶段-AI主动经营分析.md) |
+| AI 主动经营分析（第二阶段） | `views/insight/brief.vue`、`views/insight/decisions.vue` | `InsightController` + `insight/`（简报/归因/补货预测/推送/决策追踪/回看/定时） | ✅ 2026-12-19 完成（含审查修复） | 每日简报 AI 叙事+模板降级、归因闭合、库存预警与补货建议（店铺规则/箱规顺序/在途扣减）、通知去重并按经营分析权限过滤 SSE 与通知列表、建议店铺隔离与旧记录兼容、积压/缺货分离判定、采纳日起算回看窗口、指定批次严格校验；E2E 46/46、离线评测 57/57、在线评测 65/65（合计 122/122）；详见 [第二阶段实现说明](第二阶段-AI主动经营分析.md) |
 | 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 23 个 Tool | ✅ 完整 | 替代独立分析页；支持自然语言问数、时间对比、趋势/店铺排名、异常与经营建议、图表展示 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
 | 系统通知中心 | `Navbar.vue` 下拉 | `SysMessageController` | ✅ 完整 | 5 个 REST 端点 |

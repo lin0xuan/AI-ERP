@@ -2,7 +2,10 @@ package com.aierp.erp.insight;
 
 import com.aierp.erp.notify.NotifierService;
 import com.aierp.model.entity.SysMessage;
+import com.aierp.model.entity.SysUser;
 import com.aierp.service.ISysMessageService;
+import com.aierp.service.ISysUserService;
+import com.aierp.service.SysPermissionService;
 import com.aierp.sse.SseService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -10,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 发布到现有通知体系：sys_message 落库、SSE 推送到铃铛，需要时调用 NotifierService（飞书/钉钉/企微 Webhook）。
@@ -21,6 +25,8 @@ public class SpringAlertPublisher implements AlertPublisher {
     private final ISysMessageService messageService;
     private final NotifierService notifierService;
     private final SseService sseService;
+    private final ISysUserService userService;
+    private final SysPermissionService permissionService;
 
     @Override
     public void publish(String type, String level, String title, String content, String link, boolean needNotify) {
@@ -51,6 +57,20 @@ public class SpringAlertPublisher implements AlertPublisher {
         payload.put("title", title);
         payload.put("content", content);
         payload.put("link", link);
-        sseService.broadcastMessage("message", payload);
+        // 经营数据通知只推送给有经营简报读取权限的在线用户，避免全员广播泄露销售额/退款率/库存风险
+        sseService.broadcastMessage("message", payload, this::canReceiveBrief);
+    }
+
+    private boolean canReceiveBrief(Long userId) {
+        try {
+            SysUser user = userService.selectUserById(userId);
+            if (user == null) return false;
+            if (user.isAdmin()) return true;
+            if (!"0".equals(user.getStatus()) || "2".equals(user.getDelFlag())) return false;
+            Set<String> permissions = permissionService.getMenuPermission(user);
+            return InsightAccess.allows(false, permissions, "brief:read");
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 }

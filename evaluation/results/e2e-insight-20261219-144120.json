@@ -1,0 +1,335 @@
+{
+  "at": "2026-12-19T14:41:20",
+  "run": "1219144146",
+  "baseUrl": "http://127.0.0.1:8088",
+  "anchorDate": "2026-12-17",
+  "baseBatch": "431e178e-ccb8-45c9-ba94-5ba033f8390e",
+  "afterBatch": "3c6e2d1b-238c-4925-95fe-42408e75801b",
+  "total": 46,
+  "passed": 46,
+  "failed": 0,
+  "checks": [
+    {
+      "step": "准备",
+      "check": "管理员登录",
+      "pass": true,
+      "expected": "token",
+      "actual": "ok"
+    },
+    {
+      "step": "准备",
+      "check": "异常日 2026-12-17 有已发布快照",
+      "pass": true,
+      "expected": "batchId",
+      "actual": "431e178e-ccb8-45c9-ba94-5ba033f8390e"
+    },
+    {
+      "step": "1-权限边界",
+      "check": "admin 可读简报列表",
+      "pass": true,
+      "expected": "code=200 rows",
+      "actual": "code=200"
+    },
+    {
+      "step": "1-权限边界",
+      "check": "无权限账号可登录",
+      "pass": true,
+      "expected": "token",
+      "actual": "ok"
+    },
+    {
+      "step": "1-权限边界",
+      "check": "无权限账号读简报列表被拒绝",
+      "pass": true,
+      "expected": "code!=200",
+      "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T06:41:12.609Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/insight/brief/list\"\r\n}"
+    },
+    {
+      "step": "1-权限边界",
+      "check": "无权限账号生成简报被拒绝",
+      "pass": true,
+      "expected": "code!=200",
+      "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T06:41:12.653Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/insight/brief/generate\"\r\n}"
+    },
+    {
+      "step": "1-权限边界",
+      "check": "无权限账号读决策列表被拒绝",
+      "pass": true,
+      "expected": "code!=200",
+      "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T06:41:12.664Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/insight/decisions\"\r\n}"
+    },
+    {
+      "step": "2-只读分析",
+      "check": "补货预测返回 SKU 行且有 HIGH 缺货风险",
+      "pass": true,
+      "expected": "rows>=1 & HIGH>=1",
+      "actual": "code=200 rows=57 high=DJ0001"
+    },
+    {
+      "step": "2-只读分析",
+      "check": "归因接口闭合：Δ净销售额 = 当期-基期 = Δ支付金额 − Δ成功退款",
+      "pass": true,
+      "expected": "闭合",
+      "actual": "delta=-949.52 conclusion=以 2026-12-16 至 2026-12-16 为基期，2026-12-17 净销售额 80.97 元，基期 1030.49 元，减少 949.52 元（-92.14%）；其中支付金额减少 1215.18 元，成功退款减少 265.66 元。主要店铺变化：微信小店 净销售额 0.00 元（基期 516.90 元，减少 516.90 元，贡献度 +54.44%）；天猫旗舰店 净销售额 9.00 元（基期 317.97 元，减少 308.97 元，贡献度 +32.54%）。主要SKU变化：DJ0178 净销售额 0.00 元（基期 269.97 元，减少 269.97 元，贡献度 +28.43%）；DJ0176 净销售额 0.00 元（基期 179.97 元，减少 179.97 元，贡献度 +18.95%）。"
+    },
+    {
+      "step": "2-只读分析",
+      "check": "按店铺拆分的 Δ净销售额 合计等于总 Δ净销售额",
+      "pass": true,
+      "expected": "-949.52",
+      "actual": "-949.52"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "生成简报成功",
+      "pass": true,
+      "expected": "code=200 status=SUCCESS/FALLBACK",
+      "actual": "code=200 status=SUCCESS msg=操作成功"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "首次生成 generated=true",
+      "pass": true,
+      "expected": "true",
+      "actual": "True"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "简报叙事非空",
+      "pass": true,
+      "expected": "len>=30",
+      "actual": "len=1396 mode=ai model=deepseek-ai/DeepSeek-V4.1-Flash"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "简报核心指标与数据中台同批次指标一致（净销售额/支付/退款/订单数）",
+      "pass": true,
+      "expected": "net=80.97 paid=135.91 refund=54.94 orders=4",
+      "actual": "net=80.97 paid=135.91 refund=54.94 orders=4"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "简报退款率/客单价按公式计算",
+      "pass": true,
+      "expected": "refundRate=0.4042",
+      "actual": "refundRate=0.4042 avg=33.98"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "规则异常包含净销售额下滑与退款率偏高",
+      "pass": true,
+      "expected": "NET_SALES_DROP+REFUND_RATE_HIGH",
+      "actual": "[NET_SALES_DROP,REFUND_RATE_HIGH]"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "简报内嵌归因覆盖异常类型且结论非空",
+      "pass": true,
+      "expected": "含 NET_SALES_DROP 且结论非空",
+      "actual": "[NET_SALES_DROP,REFUND_RATE_HIGH]"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "简报库存风险包含缺货 SKU DJ0001 且建议补货量 > 0",
+      "pass": true,
+      "expected": "suggestedQty>0",
+      "actual": "found=DJ0001 days=2.8 suggested=41"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "行动建议 >= 3 且均已入库并回填 decisionId/OPEN",
+      "pass": true,
+      "expected": ">=3 & 全部有 decisionId",
+      "actual": "count=10 ids=[35,36,37,38,39,40,41,42,43,44]"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "decisionResult.created 等于建议条数",
+      "pass": true,
+      "expected": "10",
+      "actual": "10"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "首次生成发布通知且 alert_log 落库去重键",
+      "pass": true,
+      "expected": "alerts>=3 且 log=sys_message=alerts",
+      "actual": "alerts=6 log=6 msgDelta=6"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "无权限账号读取通知列表不包含经营分析消息（source=insight）",
+      "pass": true,
+      "expected": "leak=0",
+      "actual": "code=200 leak=0"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "管理员通知列表可见经营分析消息（source=insight）",
+      "pass": true,
+      "expected": "insight>=1",
+      "actual": "code=200 insight=27"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "重复生成返回已有简报 generated=false",
+      "pass": true,
+      "expected": "generated=false",
+      "actual": "code=200 generated=False"
+    },
+    {
+      "step": "3-生成简报",
+      "check": "重复生成不重复落库、不重复推送",
+      "pass": true,
+      "expected": "brief=1 decisions=10 alerts=6",
+      "actual": "brief=1 decisions=10 alerts=6 msg=27"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "决策列表返回全部建议",
+      "pass": true,
+      "expected": "10",
+      "actual": "code=200 total=10"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "找到待处理的销售/退款/缺货建议",
+      "pass": true,
+      "expected": "3 条",
+      "actual": "sales=35 refund=36 stock=39"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "采纳建议 #35（NET_SALES_DROP）→ ADOPTED / PENDING / reviewDate",
+      "pass": true,
+      "expected": "ADOPTED+PENDING+reviewDate",
+      "actual": "code=200 status=ADOPTED effect=PENDING reviewDate=2026-12-26"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "采纳建议 #36（REFUND_RATE_HIGH）→ ADOPTED / PENDING / reviewDate",
+      "pass": true,
+      "expected": "ADOPTED+PENDING+reviewDate",
+      "actual": "code=200 status=ADOPTED effect=PENDING reviewDate=2026-12-26"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "采纳建议 #39（STOCK_SHORTAGE）→ ADOPTED / PENDING / reviewDate",
+      "pass": true,
+      "expected": "ADOPTED+PENDING+reviewDate",
+      "actual": "code=200 status=ADOPTED effect=PENDING reviewDate=2026-12-26"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "3 条建议全部采纳成功",
+      "pass": true,
+      "expected": "3",
+      "actual": "3"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "已采纳建议不可重复采纳",
+      "pass": true,
+      "expected": "code!=200",
+      "actual": "code=2001 msg=仅待处理的建议可以采纳，当前状态：ADOPTED"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "已采纳建议不可再拒绝",
+      "pass": true,
+      "expected": "code!=200",
+      "actual": "code=2001 msg=仅待处理的建议可以拒绝，当前状态：ADOPTED"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "拒绝建议 #44（STOCK_OVERSTOCK）→ REJECTED 且无回看日期",
+      "pass": true,
+      "expected": "REJECTED & reviewDate=null",
+      "actual": "code=200 status=REJECTED effect=PENDING"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "重新读取简报回填建议决策状态 ADOPTED",
+      "pass": true,
+      "expected": "ADOPTED",
+      "actual": "status=ADOPTED"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "无新快照时回看全部顺延 deferred（不误判效果）",
+      "pass": true,
+      "expected": "attempted=3 deferred=3 reviewed=0",
+      "actual": "attempted=3 reviewed=0 deferred=3"
+    },
+    {
+      "step": "4-决策追踪",
+      "check": "顺延后效果仍为 PENDING",
+      "pass": true,
+      "expected": "3",
+      "actual": "3"
+    },
+    {
+      "step": "5-恢复期快照",
+      "check": "恢复期发布新快照（batch 改变）",
+      "pass": true,
+      "expected": "!= 431e178e-ccb8-45c9-ba94-5ba033f8390e",
+      "actual": "3c6e2d1b-238c-4925-95fe-42408e75801b"
+    },
+    {
+      "step": "5-恢复期快照",
+      "check": "恢复期 SKU DJ0001 补库存后可售天数显著上升",
+      "pass": true,
+      "expected": "> 2",
+      "actual": "days=17.5 stock=70 risk=OK"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "有新快照后回看完成且无顺延",
+      "pass": true,
+      "expected": "reviewed=3 deferred=0",
+      "actual": "attempted=3 reviewed=3 deferred=0 improved=3 worsened=0 noChange=0 insufficient=0"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "净销售额下滑建议回看判定 IMPROVED 且结论含「判定：改善」",
+      "pass": true,
+      "expected": "IMPROVED / 判定：改善",
+      "actual": "IMPROVED | 异常日 2026-12-17 净销售额 80.97 元、退款率 40.42%；最新快照中采纳后（2026-12-19 至 2026-12-21，共 3 天）日均净销售额 1402.04 元、退款率 0.78%；变化 +1631.55%，判定：改善。"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "退款率偏高建议回看判定 IMPROVED",
+      "pass": true,
+      "expected": "IMPROVED",
+      "actual": "IMPROVED | 异常日 2026-12-17 净销售额 80.97 元、退款率 40.42%；最新快照中采纳后（2026-12-19 至 2026-12-21，共 3 天）日均净销售额 1402.04 元、退款率 0.78%；变化 -98.07%，判定：改善。"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "缺货建议回看判定 IMPROVED 且结论含「判定：改善」",
+      "pass": true,
+      "expected": "IMPROVED / 判定：改善",
+      "actual": "IMPROVED | 采纳前预计可售 2.8 天（可用库存 8 件）；最新快照为 17.5 天（可用库存 70 件，风险 OK），变化 +525.00%，判定：改善。"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "回看结果写入 afterJson 且带最新快照批次",
+      "pass": true,
+      "expected": "batchId=3c6e2d1b-238c-4925-95fe-42408e75801b",
+      "actual": "salesAfterBatch=3c6e2d1b-238c-4925-95fe-42408e75801b stockAfterAvail=70 stockAfterDays=17.5"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "已回看的建议不会重复回看",
+      "pass": true,
+      "expected": "attempted=0",
+      "actual": "attempted=0"
+    },
+    {
+      "step": "6-效果回看",
+      "check": "已拒绝的建议不参与回看（仍为 PENDING 且无 after）",
+      "pass": true,
+      "expected": "PENDING / after=null",
+      "actual": "PENDING"
+    }
+  ]
+}

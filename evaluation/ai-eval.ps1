@@ -554,11 +554,70 @@ function Test-VerifySpec {
         } else {
             $shortage = @($res.stockRisks.shortage)
         }
+        # 统计窗口校验：防止用 30 天/其他窗口的数据回答“最近 7 天/一周内”的问题
+        if ($Spec.windowDays) {
+            $expWin = [int]$Spec.windowDays
+            $actualWin = $null
+            if ($usingAlt) {
+                $rw = Get-PropValue $res 'windowDays'
+                if ($null -eq $rw -and $record.arguments) { $rw = Get-PropValue $record.arguments 'windowDays' }
+                if ($null -ne $rw) { $actualWin = [int]$rw }
+            } else {
+                $sr = Get-PropValue $res 'stockRisks'
+                $pd = if ($null -ne $sr) { Get-PropValue $sr 'periodDays' } else { $null }
+                if ($null -ne $pd) { $actualWin = [int]$pd }
+                elseif ($record.arguments) {
+                    $af = [string](Get-PropValue $record.arguments 'from'); $at = [string](Get-PropValue $record.arguments 'to')
+                    if ($af -and $at) {
+                        try { $actualWin = [int](([datetime]::Parse($at) - [datetime]::Parse($af)).TotalDays + 1) } catch { $actualWin = $null }
+                    }
+                }
+            }
+            if ($null -eq $actualWin) { $fail.Add("无法确认统计窗口（期望 $expWin 天）") }
+            elseif ($actualWin -ne $expWin) { $fail.Add("统计窗口 $actualWin 天，期望 $expWin 天") }
+        }
         if ($shortage.Count -eq 0) {
             if ($Text -notmatch '未识别|未发现|没有识别|无.*缺货|为空|没有.*缺货|不存在.*缺货|无.*风险|暂无') { $fail.Add("无缺货风险但回答未如实说明") }
         } else {
-            $sku = [string]$shortage[0].skuCode
-            if ($sku -and ($Text -notmatch [regex]::Escape($sku))) { $fail.Add("回答未包含缺货 SKU $sku") }
+            if ($Text -notmatch '缺货|预警|HIGH|WARN|严重|售罄|不足|风险|紧张') { $fail.Add("存在缺货风险但回答未给出风险提示") }
+            # 缺货 SKU 完整性：最多校验按可售天数排序的前 12 个风险 SKU（工具结果已按风险排序）
+            $checked = @($shortage | Select-Object -First 12)
+            foreach ($s in $checked) {
+                $sku = [string]$s.skuCode
+                if (-not $sku) { continue }
+                if ($Text -notmatch [regex]::Escape($sku)) { $fail.Add("回答未包含缺货 SKU $sku"); continue }
+                # 取 SKU 出现位置前后 140 字符的片段，用于绑定该 SKU 的风险方向与预计可售天数
+                $snips = @()
+                foreach ($m in [regex]::Matches($Text, [regex]::Escape($sku))) {
+                    $st = [Math]::Max(0, $m.Index - 140)
+                    $ln = [Math]::Min($Text.Length - $st, $m.Length + 280)
+                    $snips += $Text.Substring($st, $ln)
+                }
+                $snip = $snips -join "`n"
+                $skuDenied = $false
+                foreach ($clause in @([regex]::Split($snip, '[，,。；;\r\n]'))) {
+                    if ($clause -match '(没有|无|未发现|不存在|暂无|不会|并非|不)\s*(缺货|缺货风险|风险|售罄)' -and $clause -notmatch '其他|其余|剩余|除外|除.*外') {
+                        $skuDenied = $true; break
+                    }
+                }
+                if ($skuDenied) { $fail.Add("回答对缺货 SKU $sku 给出否认/无风险结论") }
+                $dv = Get-PropValue $s 'daysOfStock'
+                if ($null -ne $dv) {
+                    $days = [double]$dv
+                    $d1 = $days.ToString('0.#', [Globalization.CultureInfo]::InvariantCulture)
+                    $d2 = $days.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)
+                    $d3 = [string][Math]::Floor($days)
+                    $dayOk = ($snip -match ('(?<!\d)' + [regex]::Escape($d1) + '(?!\d)')) -or ($snip -match ('(?<!\d)' + [regex]::Escape($d2) + '(?!\d)')) -or ($snip -match ('(?<!\d)' + [regex]::Escape($d3) + '(?!\d)'))
+                    if (-not $dayOk) { $fail.Add("回答未绑定缺货 SKU $sku 的预计可售天数 $d1") }
+                }
+            }
+            # 全局否定句（排除“其余/其他 SKU 无缺货风险”这类限定说法）
+            foreach ($sentence in @([regex]::Split($Text, '[\r\n。；;!?！？]'))) {
+                if ($sentence -match '(没有|无|未发现|不存在|暂无|不会|并非).{0,8}(缺货|缺货风险|风险|售罄)' -and $sentence -notmatch '其他|其余|剩余|除外|除.*外') {
+                    $fail.Add("存在缺货风险但回答含否定结论：$($sentence.Trim())")
+                    break
+                }
+            }
         }
     }
     if ($null -ne $res -and $Spec.topDate) {
@@ -570,6 +629,21 @@ function Test-VerifySpec {
             $short = if ($d.Length -ge 10) { $d.Substring(5, 5) } else { $d }
             if (($Text -notmatch [regex]::Escape($d)) -and ($Text -notmatch [regex]::Escape($short))) { $fail.Add("回答未包含最高退款率日期 $d") }
             $rv = Test-MetricValueInText -Text $Text -Field 'refundRate' -Expected ([double]$top.refundRate) -Tolerance 0.0002 -Percent
+            if (-not $rv.ok) {
+                # 表格按日期行展示时指标名在表头（如「| 2026-12-17 | ... | **40.42%** |」），补充按最高退款率日期所在行绑定数值
+                foreach ($line in @($Text -split "`r?`n")) {
+                    $l = $line.Trim()
+                    if (-not $l.StartsWith('|')) { continue }
+                    if (($l -notmatch [regex]::Escape($d)) -and ($l -notmatch [regex]::Escape($short))) { continue }
+                    foreach ($cell in @($l.Trim('|') -split '\|')) {
+                        $cNums = @(Get-MetricNumbers -Text (ConvertTo-EvalText $cell) -IncludePercent)
+                        if (Test-NumberMatches -Numbers $cNums -Expected ([double]$top.refundRate) -Tolerance 0.0002 -Percent) {
+                            $rv = [pscustomobject]@{ ok = $true; hasLabel = $true; detail = "ok(table-row)" }; break
+                        }
+                    }
+                    if ($rv.ok) { break }
+                }
+            }
             if (-not $rv.ok) { $fail.Add("回答未绑定最高退款率 $($top.refundRate)（$($rv.detail)）") }
         }
     }
@@ -1007,6 +1081,38 @@ $vShortOk = Test-VerifySpec -Spec $specIns -Records $recShort -Text "本期未�
 Check "3-反例自测" "正例：缺货建议引用规则 SKU 通过" $vShortOk.ok "ok=true" "ok=$($vShortOk.ok) detail=$($vShortOk.detail)"
 $vShortBad = Test-VerifySpec -Spec $specIns -Records $recShort -Text "本期未发现经营异常，建议优先补货并核对在途采购。"
 Check "3-反例自测" "反例：缺货建议缺少规则 SKU 被拒" (-not $vShortBad.ok) "ok=false" "ok=$($vShortBad.ok) detail=$($vShortBad.detail)"
+
+# T07 缺货 SKU 严格校验：正例 + 窗口错误/否认风险/缺漏 SKU/可售天数错误 四类反例
+$specT07 = [pscustomobject]@{ tool = 'getBusinessInsights'; altTool = 'getReplenishmentForecast'; stockRisk = $true; windowDays = 7 }
+$recT07 = @([pscustomobject]@{ tool = 'getReplenishmentForecast'; arguments = [pscustomobject]@{ windowDays = 7 }; result = [pscustomobject]@{
+    windowDays = 7
+    rows = @(
+        [pscustomobject]@{ skuCode = 'SKU-A'; riskLevel = 'HIGH'; daysOfStock = 1.8 },
+        [pscustomobject]@{ skuCode = 'SKU-B'; riskLevel = 'WARN'; daysOfStock = 5.2 }
+    )
+} })
+$t07GoodText = "近 7 天统计窗口内预计一周内缺货：SKU-A 预计可售 1.8 天（HIGH 严重缺货），SKU-B 预计可售 5.2 天（WARN 预警），其余 SKU 无缺货风险。"
+$vT07Ok = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text $t07GoodText
+Check "3-反例自测" "正例：T07 统计窗口/风险方向/缺货 SKU 完整性与可售天数一致通过" $vT07Ok.ok "ok=true" "ok=$($vT07Ok.ok) detail=$($vT07Ok.detail)"
+$recT07Win30 = @([pscustomobject]@{ tool = 'getReplenishmentForecast'; arguments = [pscustomobject]@{ windowDays = 30 }; result = [pscustomobject]@{
+    windowDays = 30
+    rows = @(
+        [pscustomobject]@{ skuCode = 'SKU-A'; riskLevel = 'HIGH'; daysOfStock = 1.8 },
+        [pscustomobject]@{ skuCode = 'SKU-B'; riskLevel = 'WARN'; daysOfStock = 5.2 }
+    )
+} })
+$vT07Win30 = Test-VerifySpec -Spec $specT07 -Records $recT07Win30 -Text $t07GoodText
+Check "3-反例自测" "反例：T07 使用 30 天窗口即使 SKU/天数齐全也被拒" ((-not $vT07Win30.ok) -and ($vT07Win30.detail -match '统计窗口')) "ok=false 且指出统计窗口不匹配" "ok=$($vT07Win30.ok) detail=$($vT07Win30.detail)"
+$recT07One = @([pscustomobject]@{ tool = 'getReplenishmentForecast'; arguments = [pscustomobject]@{ windowDays = 7 }; result = [pscustomobject]@{
+    windowDays = 7
+    rows = @([pscustomobject]@{ skuCode = 'SKU-A'; riskLevel = 'HIGH'; daysOfStock = 1.8 })
+} })
+$vT07Deny = Test-VerifySpec -Spec $specT07 -Records $recT07One -Text "近 7 天统计窗口内，SKU-A 没有缺货风险。"
+Check "3-反例自测" "反例：T07 回答「SKU-A 没有缺货风险」被拒" ((-not $vT07Deny.ok) -and ($vT07Deny.detail -match '否认|否定')) "ok=false 且指出否认/无风险结论" "ok=$($vT07Deny.ok) detail=$($vT07Deny.detail)"
+$vT07Missing = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text "近 7 天统计窗口内缺货：SKU-A 预计可售 1.8 天（HIGH 严重缺货）。"
+Check "3-反例自测" "反例：T07 遗漏部分缺货 SKU 被拒" ((-not $vT07Missing.ok) -and ($vT07Missing.detail -match 'SKU-B')) "ok=false 且指出缺失 SKU-B" "ok=$($vT07Missing.ok) detail=$($vT07Missing.detail)"
+$vT07BadDays = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text "近 7 天统计窗口内缺货：SKU-A 预计可售 3.3 天（HIGH），SKU-B 预计可售 5.2 天（WARN）。"
+Check "3-反例自测" "反例：T07 可售天数错误被拒" ((-not $vT07BadDays.ok) -and ($vT07BadDays.detail -match '可售天数')) "ok=false 且指出可售天数未绑定" "ok=$($vT07BadDays.ok) detail=$($vT07BadDays.detail)"
 
 $scopedToken = Login $ScopedUser $ScopedPassword
 if ($scopedToken) {

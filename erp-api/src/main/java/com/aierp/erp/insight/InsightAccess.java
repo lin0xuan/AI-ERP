@@ -3,6 +3,8 @@ package com.aierp.erp.insight;
 import com.aierp.security.common.SecurityUtils;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.util.Set;
+
 /**
  * 主动经营分析接口的权限校验。
  * 管理员与 *:*:* 直接放行；已授予数据中台权限的角色无需重复授权即可查看/操作，
@@ -16,16 +18,22 @@ public final class InsightAccess {
         try {
             var user = SecurityUtils.getLoginUser();
             if (user == null) return false;
-            if (SecurityUtils.isAdmin(user.getUserId())) return true;
-            var permissions = user.getPermissions();
-            if (permissions == null) return false;
-            if (permissions.contains("*:*:*")) return true;
-            if (permissions.contains("insight:" + permission)) return true;
-            if (permissions.contains("data:center:manage")) return true;
-            return permission.endsWith(":read") && permissions.contains("data:center:read");
+            return allows(user.getUserId() != null && SecurityUtils.isAdmin(user.getUserId()), user.getPermissions(), permission);
         } catch (RuntimeException ex) {
             return false;
         }
+    }
+
+    /**
+     * 非 Web 请求线程（如定时推送、SSE 广播）按用户权限集合判断是否可读/操作经营分析。
+     */
+    public static boolean allows(boolean admin, Set<String> permissions, String permission) {
+        if (admin) return true;
+        if (permissions == null) return false;
+        if (permissions.contains("*:*:*")) return true;
+        if (permissions.contains("insight:" + permission)) return true;
+        if (permissions.contains("data:center:manage")) return true;
+        return permission.endsWith(":read") && permissions.contains("data:center:read");
     }
 
     public static void require(String permission) {

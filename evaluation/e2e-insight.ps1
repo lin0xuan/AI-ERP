@@ -195,6 +195,14 @@ $alerts = [int]$brief.alertsPublished
 $logCount = [int](Sql-Scalar "SELECT COUNT(*) FROM insight_alert_log")
 $msgAfter = [int](Sql-Scalar "SELECT COUNT(*) FROM sys_message WHERE source='insight'")
 Check $step "首次生成发布通知且 alert_log 落库去重键" (($alerts -ge 3) -and ($logCount -eq $alerts) -and (($msgAfter - $msgBefore) -eq $alerts)) "alerts>=3 且 log=sys_message=alerts" "alerts=$alerts log=$logCount msgDelta=$($msgAfter - $msgBefore)"
+if ($outside) {
+    $outsideUnread = Invoke-Api Get "/api/sys/message/unread" $null $outside
+    $leak = @($outsideUnread.data | Where-Object { [string]$_.source -eq 'insight' }).Count
+    Check $step "无权限账号读取通知列表不包含经营分析消息（source=insight）" ((Ok $outsideUnread) -and ($leak -eq 0)) "leak=0" "code=$($outsideUnread.code) leak=$leak"
+    $adminUnread = Invoke-Api Get "/api/sys/message/unread" $null $admin
+    $adminInsight = @($adminUnread.data | Where-Object { [string]$_.source -eq 'insight' }).Count
+    Check $step "管理员通知列表可见经营分析消息（source=insight）" ((Ok $adminUnread) -and ($adminInsight -ge 1)) "insight>=1" "code=$($adminUnread.code) insight=$adminInsight"
+}
 
 # 幂等：同一日期/快照重复生成
 $gen2 = Invoke-Api Post "/api/erp-api/insight/brief/generate?date=$anchor" $null $admin

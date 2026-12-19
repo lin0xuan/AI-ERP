@@ -119,7 +119,7 @@ public class InsightBriefService {
         // 5. 决策建议入库（幂等）与通知发布（失败不影响简报本身）
         Map<String, Object> decisionResult;
         try {
-            decisionResult = decisionService.recordSuggestions(target, suggestions);
+            decisionResult = decisionService.recordSuggestions(target, shopCode, suggestions);
         } catch (RuntimeException ex) {
             LOG.warn("经营简报生成决策建议失败 date={}：{}", target, ex.getMessage());
             decisionResult = new LinkedHashMap<>();
@@ -143,21 +143,36 @@ public class InsightBriefService {
 
     public Map<String, Object> get(LocalDate date, String shop, String requestedBatch) {
         String shopCode = shop == null ? "" : shop.trim();
+        boolean batchSpecified = requestedBatch != null && !requestedBatch.isBlank();
         if (date == null) {
-            Map<String, Object> latest = store.latestBrief(shopCode);
+            Map<String, Object> latest;
+            if (batchSpecified) {
+                // 指定批次必须严格命中该批次；批次不存在/未发布直接报错，不回退其他历史批次
+                String resolved = dataCenterService.publishedBatch(requestedBatch.trim());
+                latest = store.latestBriefByBatch(shopCode, resolved);
+            } else {
+                latest = store.latestBrief(shopCode);
+            }
             if (latest == null) return null;
             Map<String, Object> view = InsightStore.briefView(latest);
             decisionService.attachSuggestions(view);
             return view;
         }
-        Map<String, Object> row = null;
-        try {
-            String resolved = dataCenterService.publishedBatch(requestedBatch);
+        Map<String, Object> row;
+        if (batchSpecified) {
+            // 指定批次：严格校验并只查该批次，查不到返回 null，不回退其他历史批次
+            String resolved = dataCenterService.publishedBatch(requestedBatch.trim());
             row = store.findBrief(date.toString(), shopCode, resolved);
-        } catch (RuntimeException ignored) {
-            // 尚无已发布快照或指定批次不存在时，回退到该日期已有历史批次
+        } else {
+            row = null;
+            try {
+                String resolved = dataCenterService.publishedBatch(null);
+                row = store.findBrief(date.toString(), shopCode, resolved);
+            } catch (RuntimeException ignored) {
+                // 未指定批次且尚无已发布快照时，回退到该日期已有历史简报
+            }
+            if (row == null) row = store.findBriefAnyBatch(date.toString(), shopCode);
         }
-        if (row == null) row = store.findBriefAnyBatch(date.toString(), shopCode);
         if (row == null) return null;
         Map<String, Object> view = InsightStore.briefView(row);
         decisionService.attachSuggestions(view);

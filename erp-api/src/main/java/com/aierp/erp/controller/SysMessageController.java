@@ -1,6 +1,7 @@
 package com.aierp.erp.controller;
 
 import com.aierp.common.AjaxResult;
+import com.aierp.erp.insight.InsightAccess;
 import com.aierp.erp.notify.NotifierService;
 import com.aierp.model.entity.SysMessage;
 import com.aierp.service.ISysMessageService;
@@ -22,12 +23,21 @@ public class SysMessageController {
 
     @GetMapping("/unread")
     public AjaxResult getUnread() {
-        return AjaxResult.success(messageService.getUnread());
+        return AjaxResult.success(visibleMessages(messageService.getUnread()));
     }
 
     @GetMapping("/count")
     public AjaxResult countUnread() {
-        return AjaxResult.success(messageService.countUnread());
+        if (InsightAccess.allowed("brief:read")) {
+            return AjaxResult.success(messageService.countUnread());
+        }
+        return AjaxResult.success(visibleMessages(messageService.getUnread()).size());
+    }
+
+    /** 经营分析通知（source=insight）只对拥有经营简报读取权限的用户可见。 */
+    private List<SysMessage> visibleMessages(List<SysMessage> messages) {
+        if (messages == null || InsightAccess.allowed("brief:read")) return messages;
+        return messages.stream().filter(m -> m == null || !"insight".equals(m.getSource())).toList();
     }
 
     @PostMapping("/read/{id}")

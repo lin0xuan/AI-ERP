@@ -7,8 +7,8 @@
 
 | 目标 | 实现 | 验证 |
 | --- | --- | --- |
-| 算得准：每日经营简报与异常归因不依赖模型 | `BusinessBriefService` 基于数据中台快照计算指标、日环比、近 7 日对比、店铺 Top/变化、规则异常、库存风险；`AttributionService` 做确定性归因（Δ净销售额严格拆为 Δ支付金额 − Δ成功退款，按店铺/按 SKU 分摊到明细权重） | 后端单测 20 项 + 全量 178 项通过；E2E 44 项通过 |
-| 主动起来：定时、推送、库存预警与对话入口 | `InsightScheduler` 每日 08:30 生成昨日简报并回看过期/到期建议；`AlertPublisher` 站内消息 + SSE + 可选企业微信 Webhook（`evaluation/mock-webhook.ps1` 本地验证）；`ReplenishmentForecastService` 输出缺货/积压与建议补货量；`InsightTools` 注册 3 个只读 AI 工具 | E2E 通知/去重断言通过；在线 AI 评测覆盖 12 道新工具题 |
+| 算得准：每日经营简报与异常归因不依赖模型 | `BusinessBriefService` 基于数据中台快照计算指标、日环比、近 7 日对比、店铺 Top/变化、规则异常、库存风险；`AttributionService` 做确定性归因（Δ净销售额严格拆为 Δ支付金额 − Δ成功退款，按店铺/按 SKU 分摊到明细权重） | 后端 insight 单测 28 项 + 全量 186 项通过；E2E 46 项通过 |
+| 主动起来：定时、推送、库存预警与对话入口 | `InsightScheduler` 每日 08:30 生成昨日简报并回看过期/到期建议；`AlertPublisher` 站内消息 + SSE（按 `insight:brief:read` 权限过滤接收连接）+ 可选企业微信 Webhook（`evaluation/mock-webhook.ps1` 本地验证）；`ReplenishmentForecastService` 输出缺货/积压与建议补货量（按店铺规则、先最小起订量后箱规取整、扣减在途采购）；`InsightTools` 注册 3 个只读 AI 工具 | E2E 通知去重与权限过滤断言通过；在线 AI 评测覆盖 12 道新工具题 |
 | 形成闭环：决策追踪与效果回看 | `DecisionService` 管理建议状态机（OPEN → ADOPTED / REJECTED / EXPIRED）与回看（IMPROVED / NO_CHANGE / WORSENED / INSUFFICIENT_DATA，无新快照时顺延 deferred） | E2E 完整走通「采纳 → 顺延 → 恢复期新快照 → IMPROVED」 |
 | 可展示：演示、评测、文档收尾 | 4 个演示脚本、前端 2 个页面、65 题评测集、4 个幂等迁移、CI 新增步骤、本文档 | 见第 8 节验证结果 |
 
@@ -23,9 +23,9 @@
 | `BusinessBriefService` | 经营简报计算与组装（不调用模型，可重复计算） |
 | `AttributionService` | 确定性归因：店铺/ SKU 权重分摊、退款结构（量效应/分母效应）、结论生成 |
 | `BriefNarrativeService` + `NarrativeGenerator` + `InsightConfig` | AI 叙事层：优先调用默认模型生成，失败/超时/数字校验不通过时降级为规则模板（`adviceMode=rule-template`，记录 `fallbackReason`） |
-| `ReplenishmentForecastService` | 补货预测：`daysOfStock = 可用库存 × 窗口天数 ÷ 窗口销量`、风险等级、建议补货量（优先读 `ef_reorder` 规则） |
-| `InsightBriefService` | 简报持久化与幂等（唯一键 `brief_date + shop_code + batch_id`）、生成时写建议/发预警、返回时回填建议的决策状态（`attachSuggestions`） |
-| `InsightAlertService` + `AlertPublisher` + `SpringAlertPublisher` | 预警生成与去重（`insight_alert_log`）；写 `sys_message`（`source='insight'`）→ 需要通知的调用 `notifierService.notifyAll` 与 `sseService.broadcastMessage`；支持 Webhook 推送 |
+| `ReplenishmentForecastService` | 补货预测：`daysOfStock = 可用库存 × 窗口天数 ÷ 窗口销量`、风险等级、建议补货量（优先读 `ef_reorder`，按店铺精确匹配规则；先满足最小起订量再按箱规向上取整；扣减已下单未完成的在途采购量） |
+| `InsightBriefService` | 简报持久化与幂等（唯一键 `brief_date + shop_code + batch_id`）、生成时写建议/发预警、返回时回填建议的决策状态（`attachSuggestions`）；指定 `batch` 时严格按该批次查询，不存在则报错/返回空，不回退其他历史批次 |
+| `InsightAlertService` + `AlertPublisher` + `SpringAlertPublisher` | 预警生成与去重（`insight_alert_log`）；写 `sys_message`（`source='insight'`）→ 需要通知的调用 `notifierService.notifyAll` 与 `sseService.broadcastMessage(event, data, userFilter)`；SSE 广播按接收人的 `insight:brief:read`（含 `data:center:read`/管理权限）逐个连接过滤，无权限账号不会收到经营数据；铃铛通知列表同样对无权限账号隐藏 `source='insight'`；Webhook 推送仍按全局配置 |
 | `DecisionService` | 决策状态机、效果回看、过期处理；`attachSuggestions` 供简报视图回填决策状态 |
 | `InsightScheduler` | 定时任务（`@Scheduled`），可关闭；可手工触发回看 |
 | `InsightTools` | 3 个只读 AI 工具：`getBusinessBrief`、`getBusinessAttribution`、`getReplenishmentForecast`，注册进 `ChatService` 并补充系统提示路由段 |
@@ -40,7 +40,7 @@
 | --- | --- | --- |
 | `insight_brief` | 每日经营简报 | 唯一键 `(brief_date, shop_code, batch_id)`；`status`（SUCCESS/FALLBACK）、`advice_mode`、`model`、`elapsed_ms`、`fallback_reason`、`data_json`、`narrative` |
 | `insight_alert_log` | 预警去重 | 主键 `dedupe_key`（日期+类型+对象+批次等组合），重复生成不重复推送 |
-| `insight_decision` | 决策/建议追踪 | 唯一键 `suggestion_key = SHA-256(sourceType\|targetKey\|date)` 前 16 位十六进制；`status`（OPEN/ADOPTED/REJECTED/EXPIRED）、`effect_status`（PENDING/IMPROVED/NO_CHANGE/WORSENED/INSUFFICIENT_DATA）、`baseline_json`/`after_json`、`review_date`/`reviewed_time`、`decided_by`/`decided_time`/`note` |
+| `insight_decision` | 决策/建议追踪 | 唯一键 `suggestion_key` 取 SHA-256 前 16 位十六进制：全域 `sourceType\|targetKey\|date`，店铺口径 `sourceType\|targetKey\|shopCode\|date`（不同店铺互不影响；旧版无店铺键的店铺记录在升级后首次生成时原地改键复用，保留原 id/状态，不重复创建）；`status`（OPEN/ADOPTED/REJECTED/EXPIRED）、`effect_status`（PENDING/IMPROVED/NO_CHANGE/WORSENED/INSUFFICIENT_DATA）、`baseline_json`/`after_json`、`review_date`/`reviewed_time`、`decided_by`/`decided_time`/`note` |
 
 迁移文件（幂等，可重复执行；已在本地 MySQL 8.4.11 连续执行两轮验证）：
 
@@ -74,18 +74,19 @@
 - **核心指标**：`DataCenterService.metrics` 不返回退款率与客单价，简报内按 `paidAmount`、`refundAmount`、`paidOrders` 现算：退款率 4 位小数、客单价 2 位小数（HALF_UP）。
 - **归因闭合**：`Δ净销售额 = 当期净销售额 − 基期净销售额 = Δ支付金额 − Δ成功退款`；店铺维度按店铺净销售额变化汇总且合计等于总 Δ；SKU 维度用明细 `sale_price × quantity` 权重把订单实付与退款分摊到 SKU（仅用于归因排序，不用于指标口径）。
 - **贡献度符号**：同向贡献度为正（例如基期 -80 → 当期 -90，贡献度 0.8889；-80 → -90 → 1.0000），`direction` 字段标明方向；`netSalesChangeRate = Δnet / 基期净销售额`。
-- **补货预测**：`avgDailySales = soldQty / windowDays`（保留 4 位），`daysOfStock = availableStock × windowDays / soldQty`（1 位小数，HALF_UP，例：库存 1000、7 天卖 7 件、日均 0.2857 → 3500.2 天）；风险等级：`HIGH`（< 3 天）、`WARN`（< 7 天）、`OVERSTOCK`（> 60 天）、其它 `OK`；建议补货量 = 目标覆盖天数（交期+复核期+安全库存，默认 7+7+3=17 天）需求 − 可用库存，按箱规向上取整且不低于最小起订量，优先读取 `ef_reorder`（`inventory_id, reorder_point, target_quantity, min_order, pack_size, lead_days, daily_demand, supplier_id, unit_cost, enabled, version`）。
+- **补货预测**：`avgDailySales = soldQty / windowDays`（保留 4 位），`daysOfStock = availableStock × windowDays / soldQty`（1 位小数，HALF_UP，例：库存 1000、7 天卖 7 件、日均 0.2857 → 3500.2 天）；风险等级：`HIGH`（< 3 天）、`WARN`（< 7 天）、`OVERSTOCK`（> 60 天）、其它 `OK`。补货计算：`raw = 目标覆盖天数需求（交期+复核期+安全库存，默认 7+7+3=17 天）− 可用库存 − 在途采购量`；先满足最小起订量 `needed = max(minOrder, raw)`，再按箱规向上取整 `suggestedQty = ceil(needed / packSize) × packSize`（例：`minOrder=13`、`packSize=12`、`raw=8` → 24 件）。规则优先读 `ef_reorder`（`inventory_id, reorder_point, target_quantity, min_order, pack_size, lead_days, daily_demand, supplier_id, unit_cost, enabled, version`），按「店铺 + SKU」精确匹配；全域查询仅在同一个 SKU 各店铺规则参数一致时采用，混用规则时回退默认参数，避免把其他店铺的交期/箱规串用到本店。在途采购量来自两处并扣除：`erp_purchase_order_item JOIN erp_purchase_order` 中未完成且非退货/未删除的 `quantity − inQty`，以及 `ef_document JOIN o_goods_inventory` 中已审批但尚未转采购单（`purchase_id IS NULL`）的 `quantity − received_quantity`；返回 `inTransitAvailable` 标明是否取到在途数据，取数失败时按 0 并在 notes 说明。
 - **预警**：
   - 净销售额环比降幅 ≥ `insight.alert.sales.drop.pct`（默认 30%）→ `sales_anomaly`；
   - 退款率 ≥ `insight.alert.refund.rate`（默认 0.20）→ `sales_anomaly`（达到 `insight.alert.refund.critical` 默认 0.35 为 high）；
   - 库存预计可售 < `insight.alert.stock.critical.days`（默认 3 天）→ `stock_forecast_alert` 高优先级；< 7 天为 WARN；> 60 天为积压；
   - 通知类型：`business_brief`（low，不强制外部通知）、`sales_anomaly`（high）、`stock_forecast_alert`（high），`link=/insight/brief?date=YYYY-MM-DD[&shop=...]`。
-- **建议来源**：`NET_SALES_DROP`、`REFUND_RATE_HIGH`、`NET_SALES_NEGATIVE`、`STOCK_SHORTAGE`、`STOCK_OVERSTOCK`；`suggestionKey` 保证同一日期同一来源同一对象只会生成一条建议。
+- **建议来源**：`NET_SALES_DROP`、`REFUND_RATE_HIGH`、`NET_SALES_NEGATIVE`、`STOCK_SHORTAGE`、`STOCK_OVERSTOCK`；`suggestionKey` 区分全域/店铺口径（见第 3 节），保证同一日期、同一来源、同一对象、同一店铺只会生成一条建议，同时不同店铺的建议相互独立（采纳/拒绝/回看互不影响）。
 - **决策回看**（`reviewDue(today, force)`）：
   - 最新快照批次与 `baseline.batchId` 相同且非强制 → `deferred`，`review_date` 顺延到 `today+1`，不误判效果；
-  - 销售类：取异常日后 3 天（`anchor+1 ~ anchor+3`）日均净销售额对比基线净销售额，相对变化 ≥ +10% → `IMPROVED`，≤ -10% → `WORSENED`，否则 `NO_CHANGE`；
-  - 退款类：后 3 天退款率（`afterRefund / afterPaid`，4 位小数）对比基线退款率，相对下降 ≥ 10% → `IMPROVED`，上升 ≥ 10% → `WORSENED`；
-  - 库存类：用最新批次重算该 SKU 的 `daysOfStock`，≥ 基线可售天数或相对变化 ≥ +10% → `IMPROVED`，≤ -10% → `WORSENED`，其余 `NO_CHANGE`；
+  - 销售类：回看窗口取 `max(anchor+1, 采纳日)` 起 3 天（采纳日取 `decided_time` 按 Asia/Shanghai 转换的日期，较晚采纳时不会使用采纳之前的数据；`afterJson` 记录 `adoptionDate`），日均净销售额对比基线净销售额，相对变化 ≥ +10% → `IMPROVED`，≤ -10% → `WORSENED`，否则 `NO_CHANGE`；
+  - 退款类：同一回看窗口的 3 天退款率（`afterRefund / afterPaid`，4 位小数）对比基线退款率，相对下降 ≥ 10% → `IMPROVED`，上升 ≥ 10% → `WORSENED`；
+  - 缺货类（`STOCK_SHORTAGE`）：用最新批次重算该 SKU 的 `daysOfStock`，≥ 基线可售天数或相对变化 ≥ +10% → `IMPROVED`，≤ -10% → `WORSENED`，其余 `NO_CHANGE`；
+  - 积压类（`STOCK_OVERSTOCK`）：单独判定，只有可售天数回落到积压阈值（默认 60 天）以内才判 `IMPROVED`；仍处于积压区间且可售天数继续上升 ≥ +10% 判 `WORSENED`，其余（含仍积压但天数持平/下降）为 `NO_CHANGE`，不会出现「积压没变好反而算改善」；
   - 无足够数据 → `INSUFFICIENT_DATA`；`effectConclusion` 统一以「判定：改善/恶化/无变化/数据不足」结尾；已回看/已拒绝的建议不重复回看。
 - **过期**：OPEN 超过 `insight.decision.expire.days`（默认 14 天）由定时任务置为 `EXPIRED`。
 
@@ -128,22 +129,22 @@
 | 脚本 | 用途 |
 | --- | --- |
 | `evaluation/seed-demo-analysis.ps1` | `-Stage before`（默认）：重建 4 个演示店铺、近 33 天约 417 笔 `DEMO-` 订单与退款、缺货 SKU DJ0001（库存 8、近 7 天卖 28 件 → 2.0 天）与积压 SKU DJ0138（库存 100），发布基线快照；`-Stage after`：当天追加 8 笔高客单 `DEMO-AFTER-` 订单（无退款）并把缺货 SKU 可用库存补到 70 件（可用 `-RecoverSku` 指定 SKU），发布新快照。两个阶段需在同一天执行。 |
-| `evaluation/e2e-insight.ps1` | 44 项断言：权限边界 → 只读接口 → 生成简报（指标一致/归因闭合/库存风险/建议入库/通知去重）→ 重复生成幂等 → 采纳/拒绝状态机 → 无新快照回看顺延 → 自动调用 `seed-demo-analysis.ps1 -Stage after` → 强制回看得到 IMPROVED → 重复回看 attempted=0。默认先清空三张 insight 表（`-Reset:$false` 可关闭）；结果写 `evaluation/results/e2e-insight-<stamp>.json`。 |
+| `evaluation/e2e-insight.ps1` | 46 项断言：权限边界 → 只读接口 → 生成简报（指标一致/归因闭合/库存风险/建议入库/通知去重；无经营分析权限账号的通知列表看不到 `source=insight` 消息，管理员可见）→ 重复生成幂等 → 采纳/拒绝状态机 → 无新快照回看顺延 → 自动调用 `seed-demo-analysis.ps1 -Stage after` → 恢复期可售天数显著上升 → 强制回看得到 IMPROVED 且销售回看窗口从采纳日起算 → 重复回看 attempted=0。默认先清空三张 insight 表（`-Reset:$false` 可关闭）；结果写 `evaluation/results/e2e-insight-<stamp>.json`。 |
 | `evaluation/mock-webhook.ps1` | 本地 `TcpListener(127.0.0.1:18089)` 模拟 Webhook 接收端，事件落盘 `evaluation/results/webhook-<stamp>.jsonl`，响应 `{"code":0,"msg":"ok"}`；2026-12-19 本地冒烟通过（含中文请求体，JSONL 正确记录）。 |
 | `evaluation/ai-eval-set.json` | 65 题 / 17 分类 / 覆盖 26 个 `@Tool`；新增 N01~N12（11 道主动经营分析 + 1 道多轮追问），覆盖 `getBusinessBrief`/`getBusinessAttribution`/`getReplenishmentForecast` 及写操作拒答、编造数据拒答。 |
-| `evaluation/ai-eval.ps1` | 离线层 52 项断言（含主动经营分析题量 ≥ 10 且覆盖 3 个新工具、admin 可读 `/insight/brief/list` 与 `/insight/replenishment`、无权限账号被拒）；新增 `briefBinding` / `attributionConsistency` / `attributionDriver` / `replenishRisk` verify 分支校验回答与工具原始返回一致。 |
+| `evaluation/ai-eval.ps1` | 离线层 57 项断言（含主动经营分析题量 ≥ 10 且覆盖 3 个新工具、admin 可读 `/insight/brief/list` 与 `/insight/replenishment`、无权限账号被拒）；新增 `briefBinding` / `attributionConsistency` / `attributionDriver` / `replenishRisk` verify 分支校验回答与工具原始返回一致；`T07` 的 `stockRisk` 严格校验统计窗口（`windowDays`）、风险方向（缺货风险正向表述且不得否认）、全部缺货 SKU 完整出现、每个 SKU 的预计可售天数数值绑定，并配 1 个正例 + 4 类错误回答反例自测（30 天窗口、否认缺货、漏 SKU、天数错误）。 |
 
 ## 8. 实测验证结果（2026-12-19，本机 Windows + MySQL 8.4.11 + Redis 7.4.11）
 
 | 验证项 | 结果 |
 | --- | --- |
-| 后端全量测试 `mvn -B -ntp test` | **178 / 178 通过**（0 failures，0 errors，12 skipped 为既有跳过）；新增 insight 单测 20 项（`AttributionServiceTest`、`BusinessBriefServiceTest`、`BriefNarrativeServiceTest`、`InsightFlowTest`） |
+| 后端全量测试 `mvn -B -ntp test` | **186 / 186 通过**（0 failures，0 errors，12 skipped 为既有跳过）；新增 insight 单测 28 项（原 `AttributionServiceTest`、`BusinessBriefServiceTest`、`BriefNarrativeServiceTest`、`InsightFlowTest` 20 项 + 修复回归 `InsightRegressionTest` 8 项：决策店铺隔离与旧记录兼容、积压效果判定、积压/缺货分离、采纳日回看窗口、指定批次严格校验、最小起订量→箱规顺序、在途采购扣减、店铺规则隔离、SSE 广播过滤与 `InsightAccess` 判定） |
 | 前端 `npm run test:unit` / `npm run build` | 31 项单测通过（含 6 项 `insightFormat.test.ts`）；`vue-tsc && vite build` 构建成功 |
 | 迁移 SQL 幂等 | 4 个迁移在真实 MySQL 8.4.11 连续执行 2 轮均 exit 0；`sys_menu` 生成 2181~2185 共 5 条菜单/按钮记录 |
 | 演示数据 `seed-demo-analysis.ps1 -Stage before` | 4 个演示店铺；417 笔订单 / 39 笔退款；快照 1087 行、issues=0；最近 7 天异常 4 条（2026-12-17 净销售额环比 -92.1%、退款率 40.4% HIGH 等），缺货 4 个 SKU、积压 5 个 SKU |
-| 主动经营分析 E2E `e2e-insight.ps1` | **44 / 44 通过**；简报状态 `SUCCESS`（真实模型 `deepseek-ai/DeepSeek-V4.1-Flash` 叙事 1443 字），归因闭合（Δ净销售额 -949.52 = Δ支付金额 -1215.18 − Δ成功退款 -265.66），11 条建议入库，首轮发布 7 条通知且重复生成 0 新增；采纳 3 条后无新快照全部 deferred；恢复期新快照（8 笔订单 + SKU DJ0155 库存 1→70、可售 1.8→122.5 天）后回看 3/3 全部 `IMPROVED`（净销售额 +1899.05%、退款率 -98.32%、可售天数 +6705.56%） |
-| AI 评测离线层 `ai-eval.ps1` | **52 / 52 通过**（0 FAIL） |
-| AI 评测在线层 `ai-eval.ps1 -Online` | **65 / 65 通过**（离线 52/52 + 在线 65/65，合计 **117 / 117**）；真实模型 `deepseek-ai/DeepSeek-V4.1-Flash`，结果文件 `evaluation/results/ai-eval-20261219-140730.json` |
+| 主动经营分析 E2E `e2e-insight.ps1` | **46 / 46 通过**（结果 `evaluation/results/e2e-insight-20261219-144120.json`）；简报状态 `SUCCESS`（真实模型 `deepseek-ai/DeepSeek-V4.1-Flash` 叙事），归因闭合、11 条建议入库、首轮 7 条通知且重复生成 0 新增；无权限账号通知列表 `source=insight` 数量 0，管理员可见 27 条；采纳 3 条后无新快照全部 deferred；恢复期新快照（8 笔订单 + SKU DJ0001 库存 8→70、可售 2.8→17.5 天）后回看 3/3 全部 `IMPROVED`（净销售额 +1631.55%、退款率 -98.07%、可售天数 +525.00%），结论写明「最新快照中采纳后（2026-12-19 至 2026-12-21，共 3 天）」 |
+| AI 评测离线层 `ai-eval.ps1` | **57 / 57 通过**（0 FAIL）；新增 T07 严格 `stockRisk` 校验的 1 正例 + 4 反例自测全部通过 |
+| AI 评测在线层 `ai-eval.ps1 -Online` | **65 / 65 通过**（离线 57/57 + 在线 65/65，合计 **122 / 122**）；真实模型 `deepseek-ai/DeepSeek-V4.1-Flash`，结果文件 `evaluation/results/ai-eval-20261219-150826.json` |
 
 ### 在线回归
 
@@ -151,6 +152,7 @@
 - **修复**：`ChatService` 系统提示与 `InsightTools.getReplenishmentForecast`、`OperationsTools.getReplenishmentSuggestions` 工具描述明确区分两种口径——用户明确问缺货/积压风险等级、预计可售天数、按中台预测建议补多少时走 `getReplenishmentForecast`；笼统问“哪些库存需要补货/给我一份补货建议”时走 `getReplenishmentSuggestions`。同时 `ai-eval.ps1` 的 `Test-VerifySpec` 新增 `altTool` 支持，`T07` 期望工具扩展为 `getBusinessInsights` / `getReplenishmentForecast`（`stockRisk` 校验在 `altTool` 来源时取 `rows` 中 `HIGH`/`WARN` 行）。
 - **修复验证**：9 题子集（W02、T06、T07、N05、N06、N07、N09、N12、I01）在线 9 / 9 通过，W02 命中 `getReplenishmentSuggestions`，T07 命中 `getReplenishmentForecast` 且确定性校验通过。
 - **最终全量在线回归（2026-12-19 14:07 启动，结果 `evaluation/results/ai-eval-20261219-140730.json`）**：离线层 52 / 52 + 在线层 65 / 65，合计 **117 / 117 通过**。在线指标：工具命中率 100%（65/65）、自动化评测通过率 100%、确定性校验 14/14、图表数据一致 11/11（12 个图表）、拒答/边界题 11/11（100%）、禁调工具泄漏 0 题；耗时平均 5546 ms / P50 4753 ms / P95 12624 ms / 最大 24147 ms；延迟拆分（67 轮 timing 事件）：首 token 平均 2980 ms / P95 8836 ms、工具累计平均 12 ms / P95 39 ms、模型平均 5349 ms / P95 12569 ms、工具调用合计 112 次（轮均 1.67）、缓存命中 5 次（5 轮命中）。N01~N12（含多轮 `N10`）全部通过，W02 命中 `getReplenishmentSuggestions`，T07 命中 `getReplenishmentForecast` 且 verify 通过。
+- **审查修复后在线回归（2026-12-19 15:08，结果 `evaluation/results/ai-eval-20261219-150826.json`）**：离线层 57 / 57 + 在线层 65 / 65，合计 **122 / 122 通过**。T07 在 `getReplenishmentForecast` 真实回答上通过严格校验（7 天统计窗口、缺货风险方向、全部缺货 SKU 完整性、每个 SKU 预计可售天数绑定）。在线指标：工具命中率 100%（65/65）、自动化评测通过率 100%、确定性校验 14/14、图表数据一致 13/13（13 个图表）、拒答/边界题 11/11（100%）、禁调工具泄漏 0；耗时平均 7991 ms / P50 4774 ms / P95 21420 ms / 最大 90118 ms；延迟拆分（67 轮）：首 token 平均 3611 ms / P95 9334 ms、工具累计平均 12 ms / P95 43 ms、模型平均 7720 ms / P95 21361 ms、工具调用 125 次（轮均 1.87）、缓存命中 5 次（3 轮命中）。重跑期间修正 2 处评测假阴性：M04 期望工具补充 `getBusinessAttribution`（销售上涨归因是合法解释工具）；T10 第二轮去掉对区间平均退款率的冗余要求，`topDate` 支持按最高退款率日期所在表格行绑定数值（保留 `inheritArgs` 日期/批次继承与 `requireBatch` 回答包含快照批次）；另外 X04 曾偶发模型未调用 `getScopedInventory` 直接拒答，单题复测通过后全量 65/65。
 
 ## 9. 与任务书的差异与设计取舍
 

@@ -77,6 +77,14 @@ public class InsightStore {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
+    /** 指定批次下最新一份简报（严格按 batch_id 过滤，不跨批次回退）。 */
+    public Map<String, Object> latestBriefByBatch(String shopCode, String batchId) {
+        List<Map<String, Object>> rows = jdbc.query(
+                "SELECT * FROM insight_brief WHERE shop_code=? AND batch_id=? ORDER BY brief_date DESC, created_time DESC LIMIT 1",
+                briefMapper, shopCode, batchId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     public Map<String, Object> findBriefAnyBatch(String briefDate, String shopCode) {
         List<Map<String, Object>> rows = jdbc.query(
                 "SELECT * FROM insight_brief WHERE brief_date=? AND shop_code=? ORDER BY created_time DESC LIMIT 1",

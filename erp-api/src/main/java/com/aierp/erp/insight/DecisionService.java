@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -79,9 +80,24 @@ public class DecisionService {
 
     // ---------------- 建议入库 ----------------
 
-    /** 同一 (sourceType, targetKey, date) 生成固定建议键，保证重复生成幂等。 */
-    public static String suggestionKey(String sourceType, String targetKey, LocalDate date) {
-        String raw = sourceType + "|" + (targetKey == null ? "" : targetKey) + "|" + date;
+    /**
+     * 同一 (sourceType, targetKey, shopCode, date) 生成固定建议键，保证重复生成幂等且不同店铺互不串用。
+     * 全域口径 shopCode 为空时沿用旧公式（sourceType|targetKey|date），与历史全域决策记录保持兼容；
+     * 店铺口径在键中加入 shopCode（sourceType|targetKey|shopCode|date）。
+     */
+    public static String suggestionKey(String sourceType, String targetKey, String shopCode, LocalDate date) {
+        String shop = shopCode == null ? "" : shopCode.trim();
+        String raw = sourceType + "|" + (targetKey == null ? "" : targetKey)
+                + (shop.isEmpty() ? "" : "|" + shop) + "|" + date;
+        return sha16(raw);
+    }
+
+    /** 旧版（未区分店铺）建议键，仅用于兼容升级前已入库的决策记录。 */
+    static String legacySuggestionKey(String sourceType, String targetKey, LocalDate date) {
+        return sha16(sourceType + "|" + (targetKey == null ? "" : targetKey) + "|" + date);
+    }
+
+    private static String sha16(String raw) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(raw.getBytes(StandardCharsets.UTF_8));
@@ -93,15 +109,26 @@ public class DecisionService {
 
     /**
      * 把一组建议幂等写入决策表。每条建议包含 sourceType / title / detail / targetType / targetKey / suggestedAction / baseline。
-     * 返回 {created, skipped}。
+     * 返回 {created, skipped}。店铺口径独立建记录；升级前按旧键保存的店铺记录会原地改键而不是重复创建。
      */
-    public Map<String, Object> recordSuggestions(LocalDate date, List<Map<String, Object>> suggestions) {
+    public Map<String, Object> recordSuggestions(LocalDate date, String shopCode, List<Map<String, Object>> suggestions) {
         int created = 0, skipped = 0;
         long now = clock.millis();
+        String scope = shopCode == null ? "" : shopCode.trim();
         for (Map<String, Object> suggestion : suggestions) {
             String sourceType = str(suggestion.get("sourceType"));
             String targetKey = str(suggestion.get("targetKey"));
-            String key = suggestionKey(sourceType, targetKey, date);
+            String rowShop = scope;
+            if (rowShop.isEmpty() && suggestion.get("baseline") instanceof Map<?, ?> baseline) {
+                Object value = baseline.get("shop");
+                rowShop = value == null ? "" : String.valueOf(value).trim();
+            }
+            String key = suggestionKey(sourceType, targetKey, rowShop, date);
+            // 旧数据兼容：升级前按旧键保存的店铺建议优先原地改键复用，避免同一店铺建议出现新旧两条记录。
+            if (!rowShop.isEmpty() && adoptLegacyScopedRow(rowShop, sourceType, targetKey, date, key, now)) {
+                created++;
+                continue;
+            }
             try {
                 jdbc.update("INSERT INTO insight_decision(suggestion_key,source_type,title,detail,target_type,target_key,suggested_action,"
                                 + "baseline_json,effect_status,status,created_date,created_time,review_date,updated_time) "
@@ -112,13 +139,50 @@ public class DecisionService {
                         JSON.toJSONString(suggestion.get("baseline")), "PENDING", "OPEN", date.toString(), now, null, now);
                 created++;
             } catch (DataIntegrityViolationException ex) {
-                skipped++;
+                if (!rowShop.isEmpty() && adoptLegacyScopedRow(rowShop, sourceType, targetKey, date, key, now)) {
+                    created++;
+                } else {
+                    skipped++;
+                }
             }
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("created", created);
         result.put("skipped", skipped);
         return result;
+    }
+
+    /**
+     * 兼容旧数据：旧版店铺建议使用未含店铺的旧键。若该旧键记录基线中的 shop 与当前店铺一致，则把其键迁移为新键，
+     * 避免同一店铺建议重复入库；若旧键记录属于全域或其他店铺，则不做迁移（保留原记录）。
+     */
+    private boolean adoptLegacyScopedRow(String shop, String sourceType, String targetKey, LocalDate date, String newKey, long now) {
+        String legacyKey = legacySuggestionKey(sourceType, targetKey, date);
+        if (legacyKey.equals(newKey)) return false;
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id,baseline_json FROM insight_decision WHERE suggestion_key=?", legacyKey);
+        for (Map<String, Object> row : rows) {
+            if (!shop.equals(baselineShop(row.get("baseline_json")))) continue;
+            try {
+                int moved = jdbc.update("UPDATE insight_decision SET suggestion_key=?, updated_time=? WHERE suggestion_key=? AND id=?",
+                        newKey, now, legacyKey, ((Number) row.get("id")).longValue());
+                if (moved == 1) return true;
+            } catch (DataIntegrityViolationException ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static String baselineShop(Object baselineJson) {
+        if (baselineJson == null) return "";
+        try {
+            JSONObject obj = JSON.parseObject(String.valueOf(baselineJson));
+            String shop = obj == null ? null : obj.getString("shop");
+            return shop == null ? "" : shop.trim();
+        } catch (RuntimeException ex) {
+            return "";
+        }
     }
 
     // ---------------- 查询与状态流转 ----------------
@@ -175,18 +239,26 @@ public class DecisionService {
         } catch (RuntimeException ex) {
             return;
         }
+        String shop = str(view.get("shopCode")).trim();
+        if (shop.isEmpty()) shop = str(data.get("shop")).trim();
         List<Map<String, Object>> suggestions = new ArrayList<>();
         List<String> keys = new ArrayList<>();
         for (Object item : list) {
             if (!(item instanceof Map<?, ?>)) continue;
             Map<String, Object> suggestion = (Map<String, Object>) item;
             suggestions.add(suggestion);
-            keys.add(suggestionKey(str(suggestion.get("sourceType")), str(suggestion.get("targetKey")), date));
+            String sourceType = str(suggestion.get("sourceType"));
+            String targetKey = str(suggestion.get("targetKey"));
+            String key = suggestionKey(sourceType, targetKey, shop, date);
+            String legacyKey = legacySuggestionKey(sourceType, targetKey, date);
+            keys.add(key);
+            if (!legacyKey.equals(key)) keys.add(legacyKey);
         }
         if (keys.isEmpty()) return;
         String placeholders = String.join(",", java.util.Collections.nCopies(keys.size(), "?"));
         Map<String, Map<String, Object>> byKey = new java.util.HashMap<>();
         for (Map<String, Object> row : jdbc.query("SELECT * FROM insight_decision WHERE suggestion_key IN (" + placeholders + ")", mapper, keys.toArray())) {
+            if (!shop.equals(baselineShop(row.get("baselineJson")))) continue;
             Map<String, Object> briefRow = new java.util.HashMap<>();
             briefRow.put("id", row.get("id"));
             briefRow.put("status", row.get("status"));
@@ -195,8 +267,12 @@ public class DecisionService {
             byKey.put(str(row.get("suggestionKey")), briefRow);
         }
         for (Map<String, Object> suggestion : suggestions) {
-            String key = suggestionKey(str(suggestion.get("sourceType")), str(suggestion.get("targetKey")), date);
+            String sourceType = str(suggestion.get("sourceType"));
+            String targetKey = str(suggestion.get("targetKey"));
+            String key = suggestionKey(sourceType, targetKey, shop, date);
+            String legacyKey = legacySuggestionKey(sourceType, targetKey, date);
             Map<String, Object> decision = byKey.get(key);
+            if (decision == null && !legacyKey.equals(key)) decision = byKey.get(legacyKey);
             if (decision == null) continue;
             suggestion.put("decisionId", decision.get("id"));
             suggestion.put("decisionStatus", decision.get("status"));
@@ -335,7 +411,17 @@ public class DecisionService {
         BigDecimal changeRate = beforeDays == null || beforeDays.signum() == 0 ? null
                 : afterDays.subtract(beforeDays).divide(beforeDays, 4, RoundingMode.HALF_UP);
         String effect;
-        if (afterDays.compareTo(BigDecimal.valueOf(settings.stockShortageDays())) >= 0
+        if ("STOCK_OVERSTOCK".equals(str(raw.get("sourceType")))) {
+            // 积压改善必须以“退出积压区间”为结果，可售天数继续上升或高位不变都不能算改善。
+            BigDecimal overstockDays = BigDecimal.valueOf(settings.stockOverstockDays());
+            if (afterDays.compareTo(overstockDays) <= 0) {
+                effect = "IMPROVED";
+            } else if (changeRate != null && changeRate.compareTo(EFFECT_THRESHOLD) >= 0) {
+                effect = "WORSENED";
+            } else {
+                effect = "NO_CHANGE";
+            }
+        } else if (afterDays.compareTo(BigDecimal.valueOf(settings.stockShortageDays())) >= 0
                 || (changeRate != null && changeRate.compareTo(EFFECT_THRESHOLD) >= 0)) {
             effect = "IMPROVED";
         } else if (changeRate != null && changeRate.compareTo(EFFECT_THRESHOLD.negate()) <= 0) {
@@ -373,8 +459,11 @@ public class DecisionService {
             return new ReviewOutcome(false, "INSUFFICIENT_DATA", JSON.toJSONString(Map.of("batchId", latestBatch)),
                     "建议缺少异常日期，无法回看效果。");
         }
+        // 回看窗口从异常次日开始；若采纳发生在异常次日之后，则从采纳日开始，避免使用采纳前的数据评价决策效果。
+        LocalDate adoptionDate = adoptionDate(raw);
         LocalDate afterFrom = anchor.plusDays(1);
-        LocalDate afterTo = anchor.plusDays(AFTER_WINDOW_DAYS);
+        if (adoptionDate != null && adoptionDate.isAfter(afterFrom)) afterFrom = adoptionDate;
+        LocalDate afterTo = afterFrom.plusDays(AFTER_WINDOW_DAYS - 1L);
         Map<String, Object> afterMetrics;
         try {
             afterMetrics = dataCenterService.metrics(afterFrom, afterTo, shop, latestBatch);
@@ -427,6 +516,7 @@ public class DecisionService {
         after.put("from", afterFrom.toString());
         after.put("to", afterTo.toString());
         after.put("windowDays", AFTER_WINDOW_DAYS);
+        if (adoptionDate != null) after.put("adoptionDate", adoptionDate.toString());
         after.put("paidOrders", afterMetrics.get("paidOrders"));
         after.put("paidAmount", afterMetrics.get("paidAmount"));
         after.put("refundAmount", afterMetrics.get("refundAmount"));
@@ -438,11 +528,27 @@ public class DecisionService {
         StringBuilder conclusion = new StringBuilder();
         conclusion.append("异常日 ").append(anchor).append(" 净销售额 ").append(baseNet == null ? "—" : baseNet.toPlainString())
                 .append(" 元、退款率 ").append(baseRate == null ? "—" : percent(baseRate));
-        conclusion.append("；最新快照中后 ").append(AFTER_WINDOW_DAYS).append(" 天（").append(afterFrom).append(" 至 ").append(afterTo)
-                .append("）日均净销售额 ").append(afterAvgNet.toPlainString()).append(" 元、退款率 ")
+        conclusion.append("；最新快照中采纳后（").append(afterFrom).append(" 至 ").append(afterTo)
+                .append("，共 ").append(AFTER_WINDOW_DAYS).append(" 天）日均净销售额 ").append(afterAvgNet.toPlainString()).append(" 元、退款率 ")
                 .append(afterRate == null ? "—" : percent(afterRate));
         conclusion.append("；变化 ").append(signedPercent(changeRate)).append("，判定：").append(effectLabel(effect)).append("。");
         return new ReviewOutcome(false, effect, JSON.toJSONString(after), conclusion.toString());
+    }
+
+    private static LocalDate adoptionDate(Map<String, Object> raw) {
+        Object value = raw.get("decidedTime");
+        Long millis = null;
+        if (value instanceof Number n) {
+            millis = n.longValue();
+        } else if (value != null) {
+            try {
+                millis = Long.parseLong(String.valueOf(value).trim());
+            } catch (NumberFormatException ignored) {
+                millis = null;
+            }
+        }
+        if (millis == null || millis <= 0) return null;
+        return Instant.ofEpochMilli(millis).atZone(DataCenterService.ZONE).toLocalDate();
     }
 
     // ---------------- 视图与工具 ----------------

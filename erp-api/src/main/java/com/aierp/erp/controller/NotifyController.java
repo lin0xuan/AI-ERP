@@ -26,6 +26,6 @@ public class NotifyController {
         long userId = SecurityUtils.getUserId();
         String clientId = "u" + userId + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         log.info("SSE 连接建立: userId={}", userId);
-        return sseService.createConnection(clientId);
+        return sseService.createConnection(clientId, userId);
     }
 }

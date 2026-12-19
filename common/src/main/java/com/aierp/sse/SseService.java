@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 
 @Slf4j
 @Service
@@ -24,6 +25,8 @@ public class SseService {
 //    private final List<SseEmitterWithId> emitters = new CopyOnWriteArrayList<>();
     // 使用线程安全的 ConcurrentHashMap 来存储 clientId -> SseEmitter 的映射
     private final ConcurrentHashMap<String, SseEmitter> clientEmitters = new ConcurrentHashMap<>();
+    // clientId -> 登录用户 ID，用于按权限筛选推送目标（未记录 userId 的连接不接收受控经营数据）
+    private final ConcurrentHashMap<String, Long> clientUsers = new ConcurrentHashMap<>();
 
     /**
      * 为指定的 clientId 创建或替换 SSE 连接
@@ -33,7 +36,13 @@ public class SseService {
      * @return 新创建的 SseEmitter 实例
      */
     public SseEmitter createConnection(String clientId) {
+        return createConnection(clientId, null);
+    }
 
+    /**
+     * 创建连接并绑定登录用户 ID；后续按权限过滤的广播只会推送给满足条件的用户连接。
+     */
+    public SseEmitter createConnection(String clientId, Long userId) {
         // 1. (可选) 检查是否已有连接
         SseEmitter existingEmitter = clientEmitters.get(clientId);
         if (existingEmitter != null) {
@@ -44,20 +53,22 @@ public class SseService {
 
         // 2. 创建新的 SseEmitter，设置较长的超时时间 (例如 30 分钟)
         SseEmitter emitter = new SseEmitter(TimeUnit.MINUTES.toMillis(30));
+        if (userId != null) clientUsers.put(clientId, userId);
+        else clientUsers.remove(clientId);
 
-        // 3. 注册 SseEmitter 的生命周期回调，以便在连接关闭、超时或出错时自动清理
+        // 3. 注册 SseEmitter 的生命周期回调，以便在连接关闭、超时或出错时自动清理（仅清理当前连接，避免旧连接回调误删新连接）
         emitter.onCompletion(() -> {
-            clientEmitters.remove(clientId);
+            cleanup(clientId, emitter, userId);
             log.debug("客户端 ID: {} 的 SSE 连接已完成", clientId);
         });
 
         emitter.onTimeout(() -> {
-            clientEmitters.remove(clientId);
+            cleanup(clientId, emitter, userId);
             log.info("客户端 ID: {} 的 SSE 连接已超时", clientId);
         });
 
         emitter.onError((Throwable throwable) -> {
-            clientEmitters.remove(clientId);
+            cleanup(clientId, emitter, userId);
             if (throwable instanceof org.springframework.web.context.request.async.AsyncRequestNotUsableException) {
                 log.debug("客户端 ID: {} 的 SSE 连接断开（客户端主动断开或网络中断）", clientId);
             } else {
@@ -70,6 +81,15 @@ public class SseService {
         log.info("已为客户端 ID: {} 创建并存储新的 SSE 连接", clientId);
 
         return emitter;
+    }
+
+    private void cleanup(String clientId, SseEmitter emitter, Long userId) {
+        clientEmitters.remove(clientId, emitter);
+        if (userId != null) {
+            clientUsers.remove(clientId, userId);
+        } else if (!clientEmitters.containsKey(clientId)) {
+            clientUsers.remove(clientId);
+        }
     }
 
 //    /**
@@ -137,7 +157,8 @@ public class SseService {
                 // 发送出错，通常意味着连接已断开
                 log.debug("无法向客户端 ID: {} 发送消息，正在移除连接", clientId, e);
                 // 移除失效的 emitter
-                clientEmitters.remove(clientId);
+                clientEmitters.remove(clientId, emitter);
+                clientUsers.remove(clientId);
                 // 标记 emitter 完成并带有错误
                 emitter.completeWithError(e);
                 return false; // 发送失败
@@ -156,6 +177,7 @@ public class SseService {
      */
     public void removeConnection(String clientId) {
         SseEmitter removed = clientEmitters.remove(clientId);
+        clientUsers.remove(clientId);
         if (removed != null) {
             removed.complete(); // 确保 emitter 被完成
             log.info("手动移除了客户端 ID: {} 的 SSE 连接", clientId);
@@ -173,13 +195,42 @@ public class SseService {
      * @return 成功发送消息的客户端数量
      */
     public int broadcastMessage(String eventName, Object data) {
-        log.info("开始向所有客户端广播消息 (事件: {}, 数据: {})", eventName, data);
+        return broadcastMessage(eventName, data, null);
+    }
+
+    /**
+     * 向当前连接按用户权限筛选后广播消息。
+     * userFilter 为 null 时等价于向所有已连接客户端广播；非 null 时只推送给绑定了 userId 且过滤通过的连接。
+     *
+     * @param eventName  事件名称
+     * @param data       消息数据
+     * @param userFilter 按登录用户 ID 过滤；用于经营数据等受权限管控的消息
+     * @return 成功发送消息的客户端数量
+     */
+    public int broadcastMessage(String eventName, Object data, Predicate<Long> userFilter) {
+        if (userFilter == null) {
+            log.info("开始向所有客户端广播消息 (事件: {}, 数据: {})", eventName, data);
+        } else {
+            log.info("开始向有权限的客户端广播消息 (事件: {})", eventName);
+        }
         int successCount = 0;
 
         // 创建当前客户端列表的副本以避免并发修改异常
         List<String> clientIdsSnapshot = new ArrayList<>(clientEmitters.keySet());
 
         for (String clientId : clientIdsSnapshot) {
+            if (userFilter != null) {
+                Long userId = clientUsers.get(clientId);
+                if (userId == null) continue;
+                boolean allowed;
+                try {
+                    allowed = userFilter.test(userId);
+                } catch (RuntimeException ex) {
+                    allowed = false;
+                    log.warn("SSE 广播权限过滤失败，已跳过客户端 ID: {}", clientId, ex);
+                }
+                if (!allowed) continue;
+            }
             boolean sent = sendMessageToClient(clientId, eventName, data); // 复用单发逻辑
             if (sent) {
                 successCount++;
