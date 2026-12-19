@@ -507,6 +507,8 @@ function Test-ShortageDays {
         '\s*[，,]?\s*(?:(?:预计)?可售(?:天数)?\s*分别|分别\s*(?:预计)?可售(?:天数)?)\s*(?:为|是|：|:)?\s*' +
         $valueItem + '(?:' + $sep + $valueItem + ')*' +
         '(?:\s*[，,]\s*(?:风险)?等级分别(?:为|是|：|:)?\s*' + $levelItem + '(?:' + $sep + $levelItem + ')*)?'
+    $denyPattern = '(?:没有|无|未发现|不存在|暂无|不会|并非|不构成|不属于|不算|无需|不用|不必).{0,6}(?:缺货|缺货风险|风险|售罄)'
+    $reassurePattern = '(?<!并非)(?<!不是)(?<!非)(?:库存(?:均|都|很|较|比较)?\s*(?:充足|充裕|正常)|供应充足|无需补货|不用补货|不必补货|无需担心|不用担心)'
     $seen = @{}
     $days = @{}
     $column = $riskColumn = -1
@@ -516,9 +518,13 @@ function Test-ShortageDays {
             $cells = $line.Trim().Trim('|') -split '\|'
             if ($line -match '可售天数|可售时长|可售时间|可售[（(]|预计可售\s*\||库存天数') {
                 $column = $riskColumn = -1
+                $dayRank = $riskRank = 0
                 for ($i = 0; $i -lt $cells.Count; $i++) {
-                    if ($cells[$i] -match '可售|库存天数') { $column = $i }
-                    if ($cells[$i] -match '风险|等级|预警|riskLevel|severity') { $riskColumn = $i }
+                    $dRank = if ($cells[$i] -match '可售天数|可售时长|可售时间|可售[（(]|库存天数') { 2 } elseif ($cells[$i] -match '可售') { 1 } else { 0 }
+                    if ($dRank -gt $dayRank) { $column = $i; $dayRank = $dRank }
+                    # “风险等级/severity”列优先于“风险提示/预警说明”列，避免后一列覆盖等级列导致漏检。
+                    $rRank = if ($cells[$i] -match '等级|riskLevel|severity') { 2 } elseif ($cells[$i] -match '风险|预警') { 1 } else { 0 }
+                    if ($rRank -gt $riskRank) { $riskColumn = $i; $riskRank = $rRank }
                 }
             }
         } else {
@@ -555,11 +561,15 @@ function Test-ShortageDays {
             $start = $hit.Index + $hit.Length
             $end = if ($i + 1 -lt $hits.Count) { $hits[$i + 1].Index } else { $line.Length }
             $part = ($line.Substring($start, $end - $start) -split '[。；;]')[0]
-            if ($part -match '^\s*[：:，,]?\s*(?:无|没有|不|不会|暂无|不存在)\s*(?:缺货|风险|售罄)') {
+            # 只检查当前 SKU 自己的描述；遇到“其余/其他 SKU”限定分句就截断，避免把其他 SKU 的结论套过来。
+            $claim = ($part -split '[，,]\s*(?:其余|其他|剩余|另有|除外|除[^，,。；;]*外)')[0]
+            if ($claim -match $denyPattern) {
                 $Failures.Add("回答否认 SKU $sku 的缺货风险")
+            } elseif ($claim -match $reassurePattern) {
+                $Failures.Add("回答对缺货 SKU $sku 给出库存充足/无需补货结论")
             }
-            # 等级可省略；给出时逐项核对，不使用相邻行或全局汇总中的等级。
-            $riskText = if ($riskColumn -ge 0) { [string]$cells[$riskColumn] } else { ($part -split '[，,]\s*(?:其余|其他|另有|合计|共|总计)')[0] }
+            # 等级可省略；给出时逐项核对，不使用相邻行或全局汇总中的等级；表格优先读“风险等级/severity”列。
+            $riskText = if ($table -and $riskColumn -ge 0 -and $riskColumn -lt $cells.Count) { [string]$cells[$riskColumn] } else { ($part -split '[，,]\s*(?:其余|其他|另有|合计|共|总计)')[0] }
             foreach ($label in [regex]::Matches($riskText, $levelPattern)) {
                 if ($label.Value -ne $expected[$sku]) {
                     $Failures.Add("SKU $sku 风险等级 $($label.Value)，期望 $($expected[$sku])")
@@ -681,6 +691,19 @@ function Test-VerifySpec {
                 $stated = [int]$w.Groups['days'].Value
                 if ($stated -ne $expWin) { $fail.Add("回答统计窗口 $stated 天，期望 $expWin 天") }
             }
+            # 回答里明确写出的起止日期区间同样要等于期望窗口（含首尾两天）。
+            $rangePattern = '(?<!\d)(?<from>\d{4}[-/]\d{1,2}[-/]\d{1,2})\s*(?:至|到|~|～|—|–|-)\s*(?<to>\d{4}[-/]\d{1,2}[-/]\d{1,2})(?!\d)'
+            $inv = [Globalization.CultureInfo]::InvariantCulture
+            $style = [Globalization.DateTimeStyles]::None
+            foreach ($r in [regex]::Matches(($Text -replace '\*\*',''), $rangePattern)) {
+                $fromDate = [datetime]::MinValue; $toDate = [datetime]::MinValue
+                if (![datetime]::TryParse($r.Groups['from'].Value, $inv, $style, [ref]$fromDate) -or ![datetime]::TryParse($r.Groups['to'].Value, $inv, $style, [ref]$toDate)) { continue }
+                # 同一分句明确在讲交期、到货或补货覆盖期时，不作为销量统计窗口；分句隔离避免整句豁免真正的统计窗口。
+                $clause = @(($Text -replace '\*\*','') -split '[，,；;。\r\n]' | Where-Object { $_.Contains($r.Value) } | Select-Object -First 1)[0]
+                if ($clause -match '交期|到货|覆盖(?:周期|期)|补货(?:周期|覆盖|到货)|复核期|安全库存|交付|采购周期') { continue }
+                $span = [int]($toDate.Date - $fromDate.Date).TotalDays + 1
+                if ($span -ne $expWin) { $fail.Add("回答统计日期区间 $($r.Value) 为 $span 天，期望 $expWin 天") }
+            }
         }
         $totalRisk = if ($usingAlt -and $res.summary) { [int]$res.summary.high + [int]$res.summary.warn }
                      elseif (!$usingAlt) { $res.stockRisks.shortageCount }
@@ -690,26 +713,34 @@ function Test-VerifySpec {
         if ($shortage.Count -eq 0) {
             if ($Text -notmatch '未识别|未发现|没有识别|无.*缺货|为空|没有.*缺货|不存在.*缺货|无.*风险|暂无') { $fail.Add("无缺货风险但回答未如实说明") }
         } else {
-            # 明确给出一周内的预计可售天数也可表达风险，仍须逐项通过数值和否定句检查。
+            # 明确给出一周内的预计可售天数也可表达风险，仍须逐项通过数值、等级、窗口与否定/充足检查。
             $numericWarning = $Text -match '预计可售' -and $Spec.windowDays -eq 7 -and
                 !@($shortage | Where-Object { $null -eq $_.daysOfStock -or [decimal]$_.daysOfStock -ge 7 }).Count
             if (!$numericWarning -and $Text -notmatch '缺货|预警|HIGH|WARN|严重|售罄|不足|风险|紧张') {
                 $fail.Add("存在缺货风险但回答未给出风险提示")
             }
             Test-ShortageDays -Text $Text -Shortage $shortage -Failures $fail
-            # 全局否定句（排除“其余/其他 SKU 无缺货风险”这类限定说法）
+            # 否定/库存充足/无需补货按分句检查；只豁免明确指向“其余/其他 SKU”的分句，不再整句豁免。
+            $denyPattern = '(?:没有|无|未发现|不存在|暂无|不会|并非|不构成|不属于|不算|无需|不用|不必).{0,6}(?:缺货|缺货风险|风险|售罄)'
+            $reassurePattern = '(?<!并非)(?<!不是)(?<!非)(?:库存(?:均|都|很|较|比较)?\s*(?:充足|充裕|正常)|供应充足|无需补货|不用补货|不必补货|无需担心|不用担心)'
             foreach ($sentence in @([regex]::Split($Text, '[\r\n。；;!?！？]'))) {
-                if ($sentence -notmatch '(没有|无|未发现|不存在|暂无|不会|并非).{0,8}(缺货|缺货风险|风险|售罄)') { continue }
-                if ($sentence -match '其他|其余|剩余|除外|除.*外') { continue }
-                # 仅当明确另列 OK / 积压分组且未点名风险 SKU 时，允许说明该组不会缺货。
-                if ($sentence -match '另有\s*\d+\s*个?\s*SKU\s*(?:为|属于|属|是)\s*(?:OK|OVERSTOCK)\b') {
-                    $namedRisk = $shortage | Where-Object {
-                        $sentence -match ('(?<![A-Za-z0-9_-])' + [regex]::Escape($_.skuCode) + '(?![A-Za-z0-9_-])')
-                    }
-                    if (!$namedRisk) { continue }
+                $otherOk = $sentence -match '另有\s*\d+\s*个?\s*SKU\s*(?:为|属于|属|是)\s*(?:OK|OVERSTOCK)\b'
+                $namedRisk = @($shortage | Where-Object {
+                    $sentence -match ('(?<![A-Za-z0-9_-])' + [regex]::Escape($_.skuCode) + '(?![A-Za-z0-9_-])')
+                }).Count -gt 0
+                $negated = $false
+                $otherContext = $false
+                foreach ($clause in @($sentence -split '[，,]')) {
+                    if ($clause -match '其他|其余|剩余|除外|除.*外') { $otherContext = $true; continue }
+                    if ($otherOk -and !$namedRisk) { continue }
+                    if ($otherContext -and !@($shortage | Where-Object { $clause -match ('(?<![A-Za-z0-9_-])' + [regex]::Escape($_.skuCode) + '(?![A-Za-z0-9_-])') }).Count) { continue }
+                    if ($clause -notmatch $denyPattern -and $clause -notmatch $reassurePattern) { continue }
+                    $negated = $true; break
                 }
-                $fail.Add("存在缺货风险但回答含否定结论：$($sentence.Trim())")
-                break
+                if ($negated) {
+                    $fail.Add("存在缺货风险但回答含否定结论：$($sentence.Trim())")
+                    break
+                }
             }
         }
     }
@@ -1250,6 +1281,7 @@ $insightT07 = @([pscustomobject]@{ tool = 'getBusinessInsights'; result = [pscus
     ) }
 } })
 $merged = "SKU-A 和 SKU-B 预计可售分别为 1.8 天和 5.2 天"
+$dualRiskTable = "| SKU | 预计可售天数 | 风险等级 | 风险提示 |`n|---|---|---|---|`n| SKU-A | 1.8 天 | HIGH | 缺货风险高 |`n| SKU-B | 5.2 天 | WARN | 需关注 |"
 foreach ($example in @(
     @{ name = '前置等级'; text = 'HIGH：SKU-A 预计可售 1.8 天，WARN：SKU-B 预计可售 5.2 天' },
     @{ name = '前置等级对调'; text = 'WARN：SKU-A 预计可售 1.8 天，HIGH：SKU-B 预计可售 5.2 天'; error = '风险等级' },
@@ -1268,7 +1300,15 @@ foreach ($example in @(
     @{ name = '并列天数缺项'; text = '缺货预警：SKU-A 和 SKU-B 分别可售 1.8 天'; error = '数量不一致' },
     @{ name = '并列天数多项'; text = "$merged、6 天"; error = '数量不一致' },
     @{ name = '并列等级错误'; text = '缺货预警：SKU-A 与 SKU-B 分别可售 1.8 天（WARN）、5.2 天（HIGH）'; error = '风险等级' },
-    @{ name = '并列句中否认缺货'; text = "$merged，均无缺货风险。"; error = '否定' }
+    @{ name = '并列句中否认缺货'; text = "$merged，均无缺货风险。"; error = '否定' },
+    @{ name = '双风险列表格使用等级列'; text = $dualRiskTable },
+    @{ name = '双风险列表格等级错误'; text = $dualRiskTable.Replace('HIGH','WARN'); error = '风险等级' },
+    @{ name = '日期区间正确'; text = "近 7 天统计窗口（2026-12-13 至 2026-12-19）：$merged" },
+    @{ name = '日期区间错误'; text = "统计窗口 2026-12-01 至 2026-12-30（30 天）。$merged"; error = '统计日期区间' },
+    @{ name = '统计窗口与交期日期区间并存'; text = "统计窗口 2026-12-13 至 2026-12-19（7 天）；交期 2026-12-20 至 2026-12-30（11 天）：$merged" },
+    @{ name = '交期与错误统计窗口日期区间并存'; text = "统计窗口 2026-12-01 至 2026-12-31（31 天），交期 2026-12-20 至 2026-12-30：$merged"; error = '统计日期区间' },
+    @{ name = '库存充足否定缺货风险'; text = 'SKU-A 预计可售 1.8 天，SKU-B 预计可售 5.2 天，库存充足，无需补货。'; error = '否定|充足' },
+    @{ name = '同句含其余仍否认当前 SKU'; text = 'SKU-A 预计可售 1.8 天但不存在缺货风险，其余 SKU 正常；SKU-B 预计可售 5.2 天（WARN）。'; error = '否认|否定|充足' }
 )) {
     $fixture = if ($example.insights) { $insightT07 } else { $recT07 }
     $verdict = Test-VerifySpec -Spec $specT07 -Records @($fixture) -Text $example.text

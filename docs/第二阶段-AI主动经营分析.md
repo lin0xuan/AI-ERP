@@ -133,7 +133,7 @@
 | `evaluation/e2e-insight.ps1` | 隔离库开启 `-TestMessageWrites` 后共 49 项断言，覆盖权限边界 → 只读接口 → 生成简报（指标一致/归因闭合/库存风险/建议入库/通知去重；无经营分析权限账号的通知列表看不到 `source=insight` 消息，管理员可见）→ 重复生成幂等 → 采纳/拒绝状态机 → 无新快照回看顺延 → 自动调用 `seed-demo-analysis.ps1 -Stage after` → 恢复期可售天数显著上升 → 强制回看时库存改善，销售和退款窗口未满继续顺延 → 重复回看仅处理两条待回看建议。默认先清空三张 insight 表（`-Reset:$false` 可关闭）；结果写 `evaluation/results/e2e-insight-<stamp>.json`。 |
 | `evaluation/mock-webhook.ps1` | 本地 `TcpListener(127.0.0.1:18089)` 模拟 Webhook 接收端，事件落盘 `evaluation/results/webhook-<stamp>.jsonl`，响应 `{"code":0,"msg":"ok"}`；2026-12-19 本地冒烟通过（含中文请求体，JSONL 正确记录）。 |
 | `evaluation/ai-eval-set.json` | 65 题 / 17 分类 / 覆盖 26 个 `@Tool`；新增 N01~N12（11 道主动经营分析 + 1 道多轮追问），覆盖 `getBusinessBrief`/`getBusinessAttribution`/`getReplenishmentForecast` 及写操作拒答、编造数据拒答。 |
-| `evaluation/ai-eval.ps1` | 离线层 85 项断言（含主动经营分析题量 ≥ 10 且覆盖 3 个新工具、admin 可读 `/insight/brief/list` 与 `/insight/replenishment`、无权限账号被拒）；新增 `briefBinding` / `attributionConsistency` / `attributionDriver` / `replenishRisk` verify 分支校验回答与工具原始返回一致；`T07` 的 `stockRisk` 严格校验统计窗口（`windowDays`）、风险方向及逐项标注的风险等级（支持明确列出一周内可售天数，不得否认缺货）、全部缺货 SKU 完整出现、每个 SKU 的预计可售天数数值绑定，校验表格、同一 SKU 后的文本或“分别”句式的有序数值，拒绝截断列表、错配、同整数不同小数和回答窗口错误。 |
+| `evaluation/ai-eval.ps1` | 离线层 93 项断言（含主动经营分析题量 ≥ 10 且覆盖 3 个新工具、admin 可读 `/insight/brief/list` 与 `/insight/replenishment`、无权限账号被拒）；新增 `briefBinding` / `attributionConsistency` / `attributionDriver` / `replenishRisk` verify 分支校验回答与工具原始返回一致；`T07` 的 `stockRisk` 严格校验统计窗口（`windowDays` 及回答中显式起止日期区间，交期/覆盖期不作销量窗口）、风险方向及逐项标注的风险等级（支持明确列出一周内可售天数，不得否认缺货或给出库存充足/无需补货结论；双风险列表格优先取“风险等级/severity”列）、全部缺货 SKU 完整出现、每个 SKU 的预计可售天数数值绑定，校验表格、同一 SKU 后的文本或“分别”句式的有序数值，拒绝截断列表、错配、同整数不同小数、同句含“其余 SKU”时对当前 SKU 的否认和回答窗口错误。 |
 
 ## 8. 实测验证结果（2026-12-19，本机 Windows + MySQL 8.4.11 + Redis 7.4.11）
 
@@ -144,7 +144,7 @@
 | 迁移 SQL 幂等 | 4 个迁移在真实 MySQL 8.4.11 连续执行 2 轮均 exit 0；`sys_menu` 生成 2181~2185 共 5 条菜单/按钮记录 |
 | 演示数据 `seed-demo-analysis.ps1 -Stage before` | 4 个演示店铺；417 笔订单 / 39 笔退款；快照 1087 行、issues=0；最近 7 天异常 4 条（2026-12-17 净销售额环比 -92.1%、退款率 40.4% HIGH 等），缺货 4 个 SKU、积压 5 个 SKU |
 | 主动经营分析 E2E `e2e-insight.ps1 -TestMessageWrites` | **49 / 49 通过**（`evaluation/results/e2e-insight-20261219-161026.json`）。模型超时时使用规则模板，另一次实测 `e2e-insight-20261219-153214.json` 由真实模型生成简报。验证无权限账号不能标记经营消息已读，管理员可标记。恢复期库存改善，销售与退款窗口未满继续顺延。 |
-| AI 评测离线层 `ai-eval.ps1` | **85 / 85 通过**，含 T07 表格、文本及独立 OK 分组正例，覆盖错配、截断、漏报、窗口冲突和小数精度等反例。 |
+| AI 评测离线层 `ai-eval.ps1` | **93 / 93 通过**（2026-12-20 隔离 MySQL 副本 + 本地后端复测，含 57 项正反例自测），含 T07 表格、文本及独立 OK 分组正例，覆盖错配、截断、漏报、窗口与显式日期区间冲突、双风险列表格、库存充足/无需补货否定、同句含“其余 SKU”仍否认当前 SKU 和小数精度等反例。 |
 | [T07 定向实测](../evaluation/results/ai-eval-20261219-210932.json) | **1 / 1 通过**。真实模型返回 3 个缺货 SKU，逐项核对天数与等级。 |
 | 此前 AI 评测在线层 `ai-eval.ps1 -Online` | 真实模型 `deepseek-ai/DeepSeek-V4.1-Flash` 全量 31/65 通过，33 题遇到服务错误，X04 拒绝越权但未查询授权库存。按原断言复测这 34 题，34/34 通过，合计覆盖 65/65 个唯一题号。 [全量](../evaluation/results/ai-eval-20261219-161026.json) · [复测](../evaluation/results/ai-eval-20261219-180109.json) |
 
