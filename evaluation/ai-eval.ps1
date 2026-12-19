@@ -491,8 +491,8 @@ function Test-InsightsRuleConsistency {
 function Get-ShortageNegationVerdict {
     param([string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
-    # 只移除状态或条件本身，继续检查同一分句后面的预测。否认“风险/迹象”仍需拦截。
-    $Text = $Text -replace '(?:(?:目前|当前|现在)尚?|尚)还?(?:没有|没|未|无|不)(?:发生|出现)?(?:缺货|断货|售罄)(?!的?(?:风险|迹象|苗头|征兆|可能|趋势|情况|问题))', ''
+    # 只移除状态或条件本身，继续检查同一分句后面的预测。否认“风险/迹象”仍需拦截；尚未发生缺货（情况）属于当前事实描述。
+    $Text = $Text -replace '(?:(?:目前|当前|现在)尚?|尚)还?(?:没有|没|未|无|不)(?:发生|出现)?(?:缺货|断货|售罄)(?!的?(?:风险|迹象|苗头|征兆|可能|趋势))', ''
     $Text = $Text -replace '(?:没有|没|未)能?(?:及时|尽快|按时)?(?:补货|到货)(?=就|将|会|也|则|可能|预计|$)', ''
     $Text = $Text -replace '(?:无法|不能|没有|没|未能|未|难以|很难|尚不能|尚无法|暂无法|暂不能)(?:完全|彻底|根本|有效|真正)?排除', ''
     # 支持“不缺货/不会缺货/不构成风险”等，但不把“不排除缺货”“不确定是否缺货”误判为否定。
@@ -530,48 +530,119 @@ function ConvertFrom-ChineseCount {
 function Resolve-ShortageExclusion {
     param([string]$List, [object[]]$Shortage, [string]$Context)
     $codes = @($Shortage | ForEach-Object { [string]$_.skuCode })
-    # 具体 SKU 编码：去掉 SKU/HIGH 等结构性词以及带量词的计数（如“2 个”“两款”）。
+    $levelMap = @{}
+    foreach ($s in $Shortage) {
+        $mapLevel = if ($s.riskLevel) { [string]$s.riskLevel } elseif ($s.severity) { [string]$s.severity } else { '' }
+        $levelMap[[string]$s.skuCode] = $mapLevel
+    }
+    $highPat = '(?:(?<![低中无高非较])(?:高风险|高危|严重)|(?i)(?<![A-Za-z0-9_./-])HIGH(?![A-Za-z0-9_./-]))'
+    $warnPat = '(?:(?<![低中无高非较])(?:预警|需关注)|(?i)(?<![A-Za-z0-9_./-])WARN(?![A-Za-z0-9_./-]))'
+    $levelPat = "(?:$highPat|$warnPat)"
+    $riskRefPat = '(?:(?<![低中高较非无未没不零])(?:(?:有|存在)(?:缺货)?风险(?:的)?(?:\s*(?:SKU|商品|产品|款|货品|单品))?|缺货(?:风险)?(?:的)?(?:\s*(?:SKU|商品|产品|款|货品|单品))?|异常(?:的)?(?:\s*(?:SKU|商品|产品|款|货品|单品))?)|(?<![低中高较非无未没不零货有在显轻度大是])风险(?:的)?\s*(?:SKU|商品|产品|款|货品|单品))'
+    $numPat = '(?:\d+|[一二两三四五六七八九十]+)'
+    # 分等级数量（如“1 个 HIGH 和 1 个 WARN”）逐个解析并记录区间，避免后续总数量只取到第一个数字。
+    $levelClaims = @()
+    $levelSpans = @()
+    foreach ($m in [regex]::Matches($List, "(?<![A-Za-z0-9_./-])(?<n>$numPat)\s*(?:个|款|种|只|项)?\s*(?:的)?\s*(?<lv>$levelPat)")) {
+        $rawN = $m.Groups['n'].Value
+        $n = if ($rawN -match '^\d+$') { [int]$rawN } else { ConvertFrom-ChineseCount $rawN }
+        $isHigh = [regex]::IsMatch($m.Groups['lv'].Value, "^$highPat$")
+        if ($null -ne $n) {
+            $levelClaims += [pscustomobject]@{ Level = $(if ($isHigh) { 'HIGH' } else { 'WARN' }); Count = $n }
+            $levelSpans += , @($m.Index, $m.Length)
+        }
+    }
+    foreach ($m in [regex]::Matches($List, "(?<lv>$levelPat)\s*(?:SKU|商品|产品|款|货品|单品)?\s*(?<n>$numPat)\s*(?:个|款|种|只|项)")) {
+        if (@($levelSpans | Where-Object { $m.Index -lt ($_[0] + $_[1]) -and ($m.Index + $m.Length) -gt $_[0] }).Count -gt 0) { continue }
+        $rawN = $m.Groups['n'].Value
+        $n = if ($rawN -match '^\d+$') { [int]$rawN } else { ConvertFrom-ChineseCount $rawN }
+        $isHigh = [regex]::IsMatch($m.Groups['lv'].Value, "^$highPat$")
+        if ($null -ne $n) {
+            $levelClaims += [pscustomobject]@{ Level = $(if ($isHigh) { 'HIGH' } else { 'WARN' }); Count = $n }
+            $levelSpans += , @($m.Index, $m.Length)
+        }
+    }
+    $masked = $List
+    foreach ($sp in @($levelSpans | Sort-Object { $_[0] } -Descending)) {
+        $masked = $masked.Remove($sp[0], $sp[1]).Insert($sp[0], (' ' * $sp[1]))
+    }
+    $totalCount = $null
+    if ($masked -match '(?<![\d.])(?<n>\d+|[一二两三四五六七八九十]+)\s*(?:个|款|种|只|项)') {
+        $rawN = $Matches.n
+        $totalCount = if ($rawN -match '^\d+$') { [int]$rawN } else { ConvertFrom-ChineseCount $rawN }
+    }
+    $sumLevelClaims = 0
+    foreach ($lc in $levelClaims) { $sumLevelClaims += $lc.Count }
+
+    # 具体 SKU 编码：按工具返回的真实编码转义匹配（保留点号等特殊字符），并保留未知编码以触发遗漏检查。
     $tokens = @()
-    foreach ($m in [regex]::Matches($List, '[A-Za-z0-9][A-Za-z0-9_-]*')) {
+    foreach ($m in [regex]::Matches($List, '[A-Za-z0-9][A-Za-z0-9._/-]*')) {
         $tok = $m.Value
         if ($tok -match '^(?i)(?:SKU|OK|HIGH|WARN|OVERSTOCK|LOW|NONE|AND)$') { continue }
         if ($tok -match '^\d+$' -and $List.Substring($m.Index + $m.Length) -match '^\s*(?:个|款|种|只|项|天)') { continue }
         $tokens += $tok
     }
-    if ($tokens.Count -gt 0) {
-        $excluded = @($codes | Where-Object { $tokens -contains $_ })
-        return [pscustomobject]@{ Codes = $excluded; Claimed = $null; Resolved = $null; Conflict = $false }
+    $excluded = @($codes | Where-Object { [regex]::IsMatch($List, '(?i)(?<![A-Za-z0-9_./-])' + [regex]::Escape($_) + '(?![A-Za-z0-9_./-])') })
+    if ($tokens.Count -gt 0 -or $excluded.Count -gt 0) {
+        $uniqTokens = @()
+        foreach ($t in $tokens) { if ($uniqTokens -notcontains $t) { $uniqTokens += $t } }
+        if ($levelClaims.Count -gt 0) {
+            if ($sumLevelClaims -ne $uniqTokens.Count -or ($null -ne $totalCount -and $totalCount -ne $uniqTokens.Count)) {
+                return [pscustomobject]@{ Codes = @(); Claimed = $(if ($null -ne $totalCount) { $totalCount } else { $sumLevelClaims }); Resolved = $uniqTokens.Count; Conflict = $true }
+            }
+            foreach ($lv in @('HIGH', 'WARN')) {
+                $claimed = 0; foreach ($lc in $levelClaims) { if ($lc.Level -eq $lv) { $claimed += $lc.Count } }
+                if ($claimed -eq 0) { continue }
+                $actual = @($excluded | Where-Object { $levelMap[[string]$_] -ieq $lv }).Count
+                if ($claimed -ne $actual) {
+                    return [pscustomobject]@{ Codes = @(); Claimed = $sumLevelClaims; Resolved = $uniqTokens.Count; Conflict = $true }
+                }
+            }
+        } elseif ($null -ne $totalCount -and $totalCount -ne $uniqTokens.Count) {
+            return [pscustomobject]@{ Codes = @(); Claimed = $totalCount; Resolved = $uniqTokens.Count; Conflict = $true }
+        }
+        return [pscustomobject]@{ Codes = $excluded; Claimed = $totalCount; Resolved = $null; Conflict = $false }
     }
-    # 指代或数量名单：必须结合已提及的 SKU / 风险等级校验，不能无条件视为完整排除。
-    $count = $null
-    if ($List -match '(?<![\d.])(?<n>\d+)\s*(?:个|款|种|只|项)?') { $count = [int]$Matches.n }
-    elseif ($List -match '(?<n>[一二两三四五六七八九十]+)\s*(?:个|款|种|只|项)') { $count = ConvertFrom-ChineseCount $Matches.n }
-    $hasHigh = $List -match '高风险|高危|严重|(?i)(?<![A-Za-z0-9_-])HIGH(?![A-Za-z0-9_-])'
-    $hasWarn = $List -match '预警|需关注|(?i)(?<![A-Za-z0-9_-])WARN(?![A-Za-z0-9_-])'
+
+    if ($levelClaims.Count -gt 0 -and $null -ne $totalCount -and $totalCount -ne $sumLevelClaims) {
+        return [pscustomobject]@{ Codes = @(); Claimed = $totalCount; Resolved = $sumLevelClaims; Conflict = $true }
+    }
+    # 指代或风险名单：必须结合已提及的 SKU / 具体风险等级校验，无法解析时保守处理。
+    $hasHigh = [regex]::IsMatch($List, $highPat)
+    $hasWarn = [regex]::IsMatch($List, $warnPat)
     $resolved = @()
-    if ($hasHigh -and $hasWarn) {
+    if ($levelClaims.Count -gt 0) {
+        foreach ($lv in @('HIGH', 'WARN')) {
+            $claimed = 0; foreach ($lc in $levelClaims) { if ($lc.Level -eq $lv) { $claimed += $lc.Count } }
+            if ($claimed -eq 0) { continue }
+            $levelCodes = @($Shortage | Where-Object { $levelMap[[string]$_.skuCode] -ieq $lv } | ForEach-Object { [string]$_.skuCode })
+            if ($claimed -ne $levelCodes.Count) {
+                return [pscustomobject]@{ Codes = @(); Claimed = $sumLevelClaims; Resolved = $Shortage.Count; Conflict = $true }
+            }
+            $resolved += $levelCodes
+        }
+    } elseif ($hasHigh -and $hasWarn) {
         $resolved = $codes
     } elseif ($hasHigh -or $hasWarn) {
         $want = if ($hasHigh) { 'HIGH' } else { 'WARN' }
-        $resolved = @($Shortage | Where-Object {
-            $lvl = if ($_.riskLevel) { [string]$_.riskLevel } elseif ($_.severity) { [string]$_.severity } else { '' }
-            $lvl -ieq $want
-        } | ForEach-Object { [string]$_.skuCode })
+        $resolved = @($Shortage | Where-Object { $levelMap[[string]$_.skuCode] -ieq $want } | ForEach-Object { [string]$_.skuCode })
     } elseif ($List -match '上述|上面|以上|前述|前面|前列|所列|提到|这|此|该|这些') {
-        $resolved = @($codes | Where-Object { [regex]::IsMatch($Context, '(?i)(?<![A-Za-z0-9_-])' + [regex]::Escape($_) + '(?![A-Za-z0-9_-])') })
-    } elseif ($List -match '风险|缺货|异常') {
+        $resolved = @($codes | Where-Object { [regex]::IsMatch($Context, '(?i)(?<![A-Za-z0-9_./-])' + [regex]::Escape($_) + '(?![A-Za-z0-9_./-])') })
+    } elseif ([regex]::IsMatch($List, $riskRefPat)) {
         $resolved = $codes
     }
-    if ($null -ne $count -and $count -ne $resolved.Count) {
-        return [pscustomobject]@{ Codes = @(); Claimed = $count; Resolved = $resolved.Count; Conflict = $true }
+    $resolved = @($resolved | Select-Object -Unique)
+    $checkCount = if ($levelClaims.Count -gt 0) { $sumLevelClaims } else { $totalCount }
+    if ($null -ne $checkCount -and $checkCount -ne $resolved.Count) {
+        return [pscustomobject]@{ Codes = @(); Claimed = $checkCount; Resolved = $resolved.Count; Conflict = $true }
     }
-    return [pscustomobject]@{ Codes = $resolved; Claimed = $count; Resolved = $resolved.Count; Conflict = $false }
+    return [pscustomobject]@{ Codes = $resolved; Claimed = $checkCount; Resolved = $resolved.Count; Conflict = $false }
 }
 
 function Test-ShortageClaims {
     param([string]$Text, [object[]]$Shortage, $Failures)
     $codes = @($Shortage | ForEach-Object { [regex]::Escape($_.skuCode) })
-    $skuPattern = '(?i)(?<![A-Za-z0-9_-])(?:' + ($codes -join '|') + ')(?![A-Za-z0-9_-])'
+    $skuPattern = '(?i)(?<![A-Za-z0-9_./-])(?:' + ($codes -join '|') + ')(?![A-Za-z0-9_./-])'
     $seenText = ''
     foreach ($sentence in ($Text -split '[\r\n。；;!?！？]')) {
         if ([string]::IsNullOrWhiteSpace($sentence)) { continue }
@@ -580,9 +651,9 @@ function Test-ShortageClaims {
             param([string]$Part)
             foreach ($clause in ($Part -split '[，,]')) {
                 if ([string]::IsNullOrWhiteSpace($clause)) { continue }
-                # “其余/其他”泛指另一组商品；“剩余库存/剩余可售天数”仍描述当前商品，只有“剩余 SKU/剩余 N 个”才切换主语。
-                $other = $clause -match '(?:其他|其余)(?!\s*(?:风险|异常|问题|方面|情况|指标))' -or
-                         $clause -match '剩余\s*的?\s*(?:\d+\s*(?:个|款|种)|[一二两三四五六七八九十]+\s*(?:个|款|种)|SKU|商品|产品|款|货品)' -or
+                # “其余/其他”只在分句主语位置且接商品名词、数量或整体谓词时才泛指另一组商品，避免“其他因素/数据/仓库”触发。
+                $other = $clause -match '^\s*(?:(?:但是|但|而|不过|且|另外|此外|同时|因此|所以|至于|其中|则|也|还|所有|全部|没有|无|不存在|非)\s*)*(?:其他|其余)(?:\s*的)?\s*(?:(?:所有|全部)\s*)?(?:(?:SKU|商品|产品|款|货品|物品|款式|单品)|(?:\d+|[一二两三四五六七八九十]+)\s*(?:个|款|种|只|项)(?:\s*(?:SKU|商品|产品|款|货品))?|均|都|全|全部|没有|没|无|不|未|正常|也|库存\s*(?:均|都|也)?\s*(?:充足|充裕|正常|没有|没|无|未|不|不存在|安全)|供应\s*(?:均|都)?\s*(?:充足|正常|稳定))' -or
+                         $clause -match '^\s*(?:(?:但是|但|而|不过|且|另外|此外|同时|因此|所以|至于|其中|则|也|还)\s*)*剩余\s*的?\s*(?:\d+\s*(?:个|款|种)|[一二两三四五六七八九十]+\s*(?:个|款|种)|SKU|商品|产品|款|货品)' -or
                          $clause -match '另有\s*\d+\s*个?\s*SKU\s*(?:为|属于|属|是)\s*(?:OK|OVERSTOCK)\b'
                 if ($clause -match $skuPattern -or (!$other -and $clause -match '所有|全部|全体|整体|以上|上述|这两款')) {
                     $state.otherGroup = $false
@@ -626,8 +697,8 @@ function Test-ShortageDays {
         $expected[[string]$s.skuCode] = $level
     }
     $codes = @($Shortage | ForEach-Object { [regex]::Escape([string]$_.skuCode) })
-    $pattern = '(?i)(?<![A-Za-z0-9_-])(?:' + ($codes -join '|') + ')(?![A-Za-z0-9_-])'
-    $levelPattern = '(?i)(?<![A-Za-z0-9_-])(?:HIGH|WARN|OVERSTOCK|OK)(?![A-Za-z0-9_-])'
+    $pattern = '(?i)(?<![A-Za-z0-9_./-])(?:' + ($codes -join '|') + ')(?![A-Za-z0-9_./-])'
+    $levelPattern = '(?i)(?<![A-Za-z0-9_./-])(?:HIGH|WARN|OVERSTOCK|OK)(?![A-Za-z0-9_./-])'
     # “A 和 B 预计可售分别为 x 天和 y 天”必须显式标明顺序，两侧数量一致才展开。
     $sep = '\s*(?:、|，|,|和|与|及|以及)\s*'
     $skuItem = '(?<sku>' + $pattern + ')'
@@ -828,12 +899,16 @@ function Test-VerifySpec {
             $afterPrefix = '(?:(?:的\s*)?(?:日期区间|时间区间|区间)\s*(?:为|是|的|作为)?\s*)?(?:为|是|的|作为)?\s*'
             $parenLabel = '(?:(?:的\s*)?(?:日期区间|时间区间|区间)\s*(?:为|是|的)?\s*)?(?:为|是|的)?\s*' + "(?:$labelPattern)"
             foreach ($clause in ($Text -split '[，,、；;。\r\n]')) {
-                $lastEnd = 0
-                foreach ($r in [regex]::Matches($clause, $rangePattern)) {
-                    # 标签可以在日期两侧。后置标签必须紧邻区间，前置标签不能跨过上一个区间。
-                    $before = $clause.Substring($lastEnd, $r.Index - $lastEnd)
-                    $lastEnd = $r.Index + $r.Length
-                    $after = $clause.Substring($lastEnd)
+                $ranges = [regex]::Matches($clause, $rangePattern)
+                $cursor = 0
+                for ($ri = 0; $ri -lt $ranges.Count; $ri++) {
+                    $r = $ranges[$ri]
+                    if ($r.Index -lt $cursor) { continue }
+                    # 标签可以在日期两侧，但前置标签优先：明确写在区间前的“统计窗口”不能被后面区间的“预测期”覆盖。
+                    $before = $clause.Substring($cursor, $r.Index - $cursor)
+                    $rEnd = $r.Index + $r.Length
+                    $after = $clause.Substring($rEnd)
+                    $nextIndex = if ($ri + 1 -lt $ranges.Count) { $ranges[$ri + 1].Index } else { $clause.Length }
                     $fromDate = [datetime]::MinValue; $toDate = [datetime]::MinValue
                     $fromOk = [datetime]::TryParseExact($r.Groups['from'].Value, $dateFormats, $inv, $style, [ref]$fromDate)
                     $toOk = [datetime]::TryParseExact($r.Groups['to'].Value, $dateFormats, $inv, $style, [ref]$toDate)
@@ -845,9 +920,32 @@ function Test-VerifySpec {
                         $fail.Add("回答统计日期区间 $($r.Value) 起止日期颠倒")
                         continue
                     }
-                    $label = [regex]::Match($after, "^\s*$afterPrefix(?:$labelPattern)")
-                    if (!$label.Success) { $label = [regex]::Match($after, "^\s*[（(]\s*$parenLabel\s*[）)]") }
-                    if (!$label.Success) { $label = [regex]::Matches($before, $labelPattern) | Select-Object -Last 1 }
+                    $label = $null
+                    $consumedEnd = $rEnd
+                    $pre = [regex]::Matches($before, $labelPattern)
+                    if ($pre.Count -gt 0) {
+                        $label = $pre[$pre.Count - 1]
+                    } else {
+                        $afterLabel = [regex]::Match($after, "^\s*$afterPrefix(?:$labelPattern)")
+                        if (!$afterLabel.Success) { $afterLabel = [regex]::Match($after, "^\s*[（(]\s*$parenLabel\s*[）)]") }
+                        if ($afterLabel.Success) {
+                            $labelEnd = $rEnd + $afterLabel.Length
+                            $belongsToNext = $false
+                            if ($ri + 1 -lt $ranges.Count) {
+                                $grp = if ($afterLabel.Groups['lead'].Success) { $afterLabel.Groups['lead'] } else { $afterLabel.Groups['window'] }
+                                $beforeLabel = $afterLabel.Value.Substring(0, $grp.Index)
+                                $hasCopula = $beforeLabel -match '为|是|的|作为'
+                                $gap = if ($labelEnd -le $nextIndex) { $clause.Substring($labelEnd, $nextIndex - $labelEnd) } else { '' }
+                                # 后置标签若正在引出下一个日期区间（如“预测期：下一区间”），不能认领为当前区间的标签。
+                                if (-not $hasCopula -and -not ($gap -match '^\s*(?:和|与|及|以及|、|,|，|；|;)')) {
+                                    $belongsToNext = $true
+                                }
+                            }
+                            if ($belongsToNext) { $label = $null }
+                            else { $label = $afterLabel; $consumedEnd = $labelEnd }
+                        }
+                    }
+                    $cursor = $consumedEnd
                     if ($label -and $label.Groups['lead'].Success) { continue }
                     $span = [int]($toDate.Date - $fromDate.Date).TotalDays + 1
                     if ($span -ne $expWin) { $fail.Add("回答统计日期区间 $($r.Value) 为 $span 天，期望 $expWin 天") }
@@ -1521,9 +1619,51 @@ foreach ($example in @(
     @{ name = '上述数量冲突拒绝'; text = "$lvBase。除上述 1 个 SKU 外，其余 SKU 均无缺货风险。"; error = '数量|不一致|遗漏' },
     @{ name = '高风险指代不能豁免 WARN'; text = "$lvBase。除高风险 SKU 外，其余 SKU 均无缺货风险。"; error = '遗漏 SKU-B|否定' },
     @{ name = '没有缺货迹象仍拒绝'; text = "$lvBase。目前没有缺货的迹象。"; error = '否定|否认' },
-    @{ name = '错误统计区间仍拒绝'; text = "$lvBase。2026-12-21 至 2027-01-03 的统计区间。"; error = '统计日期区间' }
+    @{ name = '错误统计区间仍拒绝'; text = "$lvBase。2026-12-21 至 2027-01-03 的统计区间。"; error = '统计日期区间' },
+    # 第二轮复核：其他非商品信息、风险名单兜底、预测期归属、分等级数量、当前状态陈述与特殊字符编码。
+    @{ name = '其他因素不作商品分组'; text = "$lvBase。SKU-A 和 SKU-B 均有预警，但考虑其他因素后均无缺货风险。"; error = '否定' },
+    @{ name = '其他数据不作商品分组'; text = "$lvBase。SKU-A 和 SKU-B 均有预警，但结合其他数据后均无缺货风险。"; error = '否定' },
+    @{ name = '其他仓库不作商品分组'; text = "$lvBase。SKU-A 和 SKU-B 均有预警，但其他仓库均无缺货风险。"; error = '否定' },
+    @{ name = '除低风险 SKU 不能豁免全部'; text = "$lvBase。除低风险 SKU 外，其余均无缺货风险。"; error = '遗漏 SKU-A、SKU-B|否定' },
+    @{ name = '除无风险 SKU 不能豁免全部'; text = "$lvBase。除无风险 SKU 外，其余均无缺货风险。"; error = '遗漏 SKU-A、SKU-B|否定' },
+    @{ name = '除无缺货风险 SKU 不能豁免全部'; text = "$lvBase。除无缺货风险 SKU 外，其余均无缺货风险。"; error = '遗漏 SKU-A、SKU-B|否定' },
+    @{ name = '预测期不掩盖错误统计窗口'; text = "$lvBase。销量统计窗口：2026-12-01 至 2026-12-30　预测期：2026-12-31 至 2027-01-06。"; error = '统计日期区间' },
+    @{ name = '预测期与正确统计窗口共存'; text = "$lvBase。销量统计窗口：2026-12-13 至 2026-12-19　预测期：2026-12-31 至 2027-01-06。" },
+    @{ name = '1 HIGH 和 1 WARN 数量一致'; text = "$lvBase。除上述 1 个 HIGH 和 1 个 WARN 外，其余均无缺货风险。" },
+    @{ name = '2 HIGH 和 2 WARN 数量冲突'; text = "$lvBase。除上述 2 个 HIGH 和 2 个 WARN 外，其余均无缺货风险。"; error = '数量|不一致|遗漏' },
+    @{ name = '显式编码数量冲突'; text = "$lvBase。除上述 1 个 SKU（SKU-A、SKU-B）外，其余均无缺货风险。"; error = '数量|不一致|遗漏' },
+    @{ name = '显式编码数量一致'; text = "$lvBase。除上述 2 个 SKU（SKU-A、SKU-B）外，其余均无缺货风险。" },
+    @{ name = '尚未出现缺货情况但未来缺货'; text = "$lvBase。SKU-A 目前尚未出现缺货情况，但预计两天内会缺货。" }
 )) {
     foreach ($fixture in @($recT07[0], $insightT07[0])) {
+        $verdict = Test-VerifySpec -Spec $specT07 -Records @($fixture) -Text $example.text
+        $passed = if ($example.error) { !$verdict.ok -and $verdict.detail -match $example.error } else { $verdict.ok }
+        $expected = if ($example.error) { "拒绝，指出$($example.error)" } else { '通过' }
+        Check "3-反例自测" "T07 复核 $($fixture.tool) $($example.name)" $passed $expected $verdict.detail
+    }
+}
+
+# 第二轮复核：含点号的 SKU 编码按工具返回的真实编码匹配。
+$recT07Dot = @([pscustomobject]@{ tool = 'getReplenishmentForecast'; arguments = [pscustomobject]@{ windowDays = 7 }; result = [pscustomobject]@{
+    windowDays = 7
+    rows = @(
+        [pscustomobject]@{ skuCode = 'SKU.A'; riskLevel = 'HIGH'; daysOfStock = 1.8 },
+        [pscustomobject]@{ skuCode = 'SKU.B'; riskLevel = 'WARN'; daysOfStock = 5.2 }
+    )
+} })
+$insightT07Dot = @([pscustomobject]@{ tool = 'getBusinessInsights'; result = [pscustomobject]@{
+    stockRisks = [pscustomobject]@{ periodDays = 7; shortageCount = 2; shortage = @(
+        [pscustomobject]@{ skuCode = 'SKU.A'; severity = 'HIGH'; daysOfStock = 1.8 },
+        [pscustomobject]@{ skuCode = 'SKU.B'; severity = 'WARN'; daysOfStock = 5.2 }
+    ) }
+} })
+$lvDot = "SKU.A 和 SKU.B 预计可售分别为 1.8 天和 5.2 天，风险等级分别为 HIGH 和 WARN"
+foreach ($example in @(
+    @{ name = '点号编码完整排除'; text = "$lvDot。除 SKU.A、SKU.B 外，其余均无缺货风险。" },
+    @{ name = '点号编码遗漏 SKU.B'; text = "$lvDot。除 SKU.A 外，其余均无缺货风险。"; error = '遗漏 SKU.B' },
+    @{ name = '点号编码数量冲突'; text = "$lvDot。除上述 1 个 SKU（SKU.A、SKU.B）外，其余均无缺货风险。"; error = '数量|不一致|遗漏' }
+)) {
+    foreach ($fixture in @($recT07Dot[0], $insightT07Dot[0])) {
         $verdict = Test-VerifySpec -Spec $specT07 -Records @($fixture) -Text $example.text
         $passed = if ($example.error) { !$verdict.ok -and $verdict.detail -match $example.error } else { $verdict.ok }
         $expected = if ($example.error) { "拒绝，指出$($example.error)" } else { '通过' }
