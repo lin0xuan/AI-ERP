@@ -103,6 +103,9 @@ public class InsightTools {
             out.put("to", full.get("to"));
             out.put("windowDays", full.get("windowDays"));
             out.put("shop", full.get("shop"));
+            out.put("inTransitAvailable", full.get("inTransitAvailable"));
+            out.put("inTransitStatus", full.get("inTransitStatus"));
+            out.put("inTransitMissingSources", full.get("inTransitMissingSources"));
             out.put("total", rows.size());
             out.put("rows", limited);
             out.put("summary", full.get("summary"));

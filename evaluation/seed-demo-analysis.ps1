@@ -13,7 +13,7 @@
 #   .\evaluation\seed-demo-analysis.ps1                  # before：重建演示数据并发布基线快照
 #   .\evaluation\seed-demo-analysis.ps1 -Stage after     # after：当天恢复销售 + 给缺货 SKU 补库存，发布新快照用于决策回看
 #
-# 注意：-Stage after 需与 before 在同一天执行（决策回看窗口是“异常日之后 3 天”，恢复订单写在今天）。
+# 注意：-Stage after 需与 before 在同一天执行（当天回看库存，销售和退款需等三天窗口结束后再同步）。
 param(
     [string]$BaseUrl = "http://127.0.0.1:8088",
     [string]$Username = "admin",
@@ -183,7 +183,7 @@ DELETE FROM oms_shop_order WHERE order_id LIKE 'DEMO-AFTER-%';
     }
     $attr = Invoke-Api Get "/api/erp-api/insight/attribution?date=$anchor" $null $token
     if (Ok $attr) { Write-Host ("异常日 {0} 净销售额变化：{1}（{2}）" -f $anchor, $attr.data.delta.netSales, $attr.data.delta.netSalesChangeRate) }
-    Write-Host "预期：调用 POST /api/erp-api/insight/decisions/review?force=true 后，销售类建议（净销售额下滑/退款率偏高）与库存缺货建议效果应为 IMPROVED。"
+    Write-Host "预期：调用 POST /api/erp-api/insight/decisions/review?force=true 后，库存缺货建议应为 IMPROVED，今天采纳的销售和退款建议应保持 PENDING。"
     exit 0
 }
 

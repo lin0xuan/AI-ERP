@@ -140,10 +140,10 @@ jobs:
       - name: 全链路 E2E 闭环（48 项断言，含游标分页与增量迟到退款）
         run: pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
 
-      - name: AI 主动经营分析演示数据（基线）与端到端 E2E（44 项断言）
+      - name: AI 主动经营分析演示数据（基线）与端到端 E2E（49 项断言）
         run: |
           pwsh -NoProfile -File evaluation/seed-demo-analysis.ps1 -Stage before -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
-          pwsh -NoProfile -File evaluation/e2e-insight.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+          pwsh -NoProfile -File evaluation/e2e-insight.ps1 -TestMessageWrites -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
 
       - name: 健康检查与监控脚本冒烟
         run: pwsh -NoProfile -File ops/monitor/monitor.ps1 -BaseUrl http://127.0.0.1:8088 -Count 1 -MaxHeapPercent 95 -OutputDir logs
@@ -153,7 +153,7 @@ jobs:
           MYSQL_PASSWORD: ""
         run: pwsh -NoProfile -File ops/backup/backup-restore-drill.ps1 -MysqldumpPath mysqldump -MysqlPath mysql -MysqlPort 23316 -MysqlUser root -Database qihang-erp -VerifyTables o_order,sys_user,dc_job,dc_fact
 
-      - name: AI 评测离线层、口径一致性、反例自测与权限边界（52 项断言）
+      - name: AI 评测离线层、口径一致性、反例自测与权限边界（67 项断言）
         run: pwsh -NoProfile -File evaluation/ai-eval.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
 
       - name: 写路径并发压测与读路径基准（23 项断言）

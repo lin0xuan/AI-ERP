@@ -1,5 +1,6 @@
 package com.aierp.erp.serviceImpl;
 
+import com.aierp.erp.insight.InsightAccess;
 import com.aierp.mapper.SysMessageMapper;
 import com.aierp.model.entity.SysMessage;
 import com.aierp.service.ISysMessageService;
@@ -47,12 +48,7 @@ public class SysMessageServiceImpl implements ISysMessageService {
 
     @Override
     public void markRead(Long id) {
-        SysMessage m = mapper.selectById(id);
-        if (m != null) {
-            m.setIsRead(1);
-            m.setReadTime(LocalDateTime.now());
-            mapper.updateById(m);
-        }
+        if (id != null) updateUnread(id);
     }
 
     @Override
@@ -77,8 +73,16 @@ public class SysMessageServiceImpl implements ISysMessageService {
 
     @Override
     public void markAllRead() {
+        updateUnread(null);
+    }
+
+    private void updateUnread(Long id) {
         LambdaQueryWrapper<SysMessage> w = new LambdaQueryWrapper<>();
         w.eq(SysMessage::getIsRead, 0);
+        if (id != null) w.eq(SysMessage::getId, id);
+        if (!InsightAccess.allowed("brief:read")) {
+            w.and(q -> q.isNull(SysMessage::getSource).or().ne(SysMessage::getSource, "insight"));
+        }
         SysMessage update = new SysMessage();
         update.setIsRead(1);
         update.setReadTime(LocalDateTime.now());

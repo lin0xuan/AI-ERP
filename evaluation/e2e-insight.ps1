@@ -2,7 +2,7 @@
 #
 # 覆盖：权限边界（无授权账号被拒绝）→ 生成经营简报（与数据中台指标一致、规则归因闭合、补货风险、建议入库、通知发布）
 #       → 重复生成幂等（不重复落库、不重复推送）→ 采纳/拒绝状态机 → 无新快照时回看顺延（deferred）
-#       → 切换恢复期快照（seed-demo-analysis.ps1 -Stage after）→ 强制回看得到 IMPROVED → 输出 JSON 结果
+#       → 切换恢复期快照（seed-demo-analysis.ps1 -Stage after）→ 强制回看确认库存改善、销售及退款窗口未满继续顺延 → 输出 JSON 结果
 #
 # 前提：
 #   1) 后端已启动（默认 http://127.0.0.1:8088），MySQL 可连，且已执行 evaluation/import-catalog.ps1；
@@ -24,6 +24,7 @@ param(
     [string]$Database = "qihang-erp",
     [string]$OutsiderUser = "insight_e2e_outsider",
     [string]$OutsiderPassword = "QHerp@23",
+    [switch]$TestMessageWrites, # 仅在隔离测试库使用，会将普通通知标为已读
     [bool]$Reset = $true
 )
 
@@ -201,6 +202,16 @@ if ($outside) {
     Check $step "无权限账号读取通知列表不包含经营分析消息（source=insight）" ((Ok $outsideUnread) -and ($leak -eq 0)) "leak=0" "code=$($outsideUnread.code) leak=$leak"
     $adminUnread = Invoke-Api Get "/api/sys/message/unread" $null $admin
     $adminInsight = @($adminUnread.data | Where-Object { [string]$_.source -eq 'insight' }).Count
+    if ($TestMessageWrites) {
+        $msgId = ($adminUnread.data | Where-Object { $_.source -eq 'insight' } | Select-Object -First 1).id
+        $remainingSql = "SELECT COUNT(*) FROM sys_message WHERE source='insight' AND is_read=0"
+        $single = Invoke-Api Post "/api/sys/message/read/$msgId" $null $outside
+        Check $step "无权限账号单条已读不会清除经营消息" ((Ok $single) -and ([int](Sql-Scalar $remainingSql) -eq $adminInsight)) "$adminInsight" "$(Sql-Scalar $remainingSql)"
+        $all = Invoke-Api Post "/api/sys/message/read-all" $null $outside
+        Check $step "无权限账号全部已读保留经营消息" ((Ok $all) -and ([int](Sql-Scalar $remainingSql) -eq $adminInsight)) "$adminInsight" "$(Sql-Scalar $remainingSql)"
+        $allowed = Invoke-Api Post "/api/sys/message/read/$msgId" $null $admin
+        Check $step "管理员可标记单条经营消息已读" ((Ok $allowed) -and ([int](Sql-Scalar $remainingSql) -eq ($adminInsight - 1))) "$($adminInsight - 1)" "$(Sql-Scalar $remainingSql)"
+    }
     Check $step "管理员通知列表可见经营分析消息（source=insight）" ((Ok $adminUnread) -and ($adminInsight -ge 1)) "insight>=1" "code=$($adminUnread.code) insight=$adminInsight"
 }
 
@@ -267,17 +278,17 @@ Check $step "恢复期 SKU $shortSku 补库存后可售天数显著上升" (($nu
 # ---------- 6. 有新批次：强制回看 ----------
 $step = "6-效果回看"
 $rv2 = Invoke-Api Post "/api/erp-api/insight/decisions/review?force=true" $null $admin
-Check $step "有新快照后回看完成且无顺延" ((Ok $rv2) -and ([int]$rv2.data.reviewed -eq $adoptedTotal) -and ([int]$rv2.data.deferred -eq 0)) "reviewed=$adoptedTotal deferred=0" "attempted=$($rv2.data.attempted) reviewed=$($rv2.data.reviewed) deferred=$($rv2.data.deferred) improved=$($rv2.data.improved) worsened=$($rv2.data.worsened) noChange=$($rv2.data.noChange) insufficient=$($rv2.data.insufficient)"
+Check $step "仅库存回看完成，销售和退款窗口未满" ((Ok $rv2) -and $rv2.data.reviewed -eq 1 -and $rv2.data.deferred -eq 2) "reviewed=1 deferred=2" "reviewed=$($rv2.data.reviewed) deferred=$($rv2.data.deferred)"
 $decAfter = @((Invoke-Api Get "/api/erp-api/insight/decisions?page=1&size=50" $null $admin).data.rows)
 $salesNow = @($decAfter | Where-Object { $_.id -eq $salesDec.id }) | Select-Object -First 1
 $stockNow = @($decAfter | Where-Object { $_.id -eq $stockDec.id }) | Select-Object -First 1
 $refundNow = @($decAfter | Where-Object { $_.id -eq $refundDec.id }) | Select-Object -First 1
-Check $step "净销售额下滑建议回看判定 IMPROVED 且结论含「判定：改善」" (([string]$salesNow.effectStatus -eq 'IMPROVED') -and ([string]$salesNow.effectConclusion -match '判定：改善')) "IMPROVED / 判定：改善" "$($salesNow.effectStatus) | $($salesNow.effectConclusion)"
-Check $step "退款率偏高建议回看判定 IMPROVED" ([string]$refundNow.effectStatus -eq 'IMPROVED') "IMPROVED" "$($refundNow.effectStatus) | $($refundNow.effectConclusion)"
+Check $step "销售窗口未满不提前结算" ($salesNow.effectStatus -eq 'PENDING' -and $null -eq $salesNow.after) "PENDING" "$($salesNow.effectStatus)"
+Check $step "退款窗口未满不提前结算" ($refundNow.effectStatus -eq 'PENDING' -and $null -eq $refundNow.after) "PENDING" "$($refundNow.effectStatus)"
 Check $step "缺货建议回看判定 IMPROVED 且结论含「判定：改善」" (([string]$stockNow.effectStatus -eq 'IMPROVED') -and ([string]$stockNow.effectConclusion -match '判定：改善')) "IMPROVED / 判定：改善" "$($stockNow.effectStatus) | $($stockNow.effectConclusion)"
-Check $step "回看结果写入 afterJson 且带最新快照批次" (($null -ne $salesNow.after.batchId) -and ([string]$salesNow.after.batchId -eq $newBatch) -and ($null -ne $stockNow.after.availableStock)) "batchId=$newBatch" "salesAfterBatch=$($salesNow.after.batchId) stockAfterAvail=$($stockNow.after.availableStock) stockAfterDays=$($stockNow.after.daysOfStock)"
+Check $step "库存回看写入最新批次" ($stockNow.after.batchId -eq $newBatch -and $null -ne $stockNow.after.availableStock) "$newBatch" "$($stockNow.after.batchId)"
 $rv3 = Invoke-Api Post "/api/erp-api/insight/decisions/review?force=true" $null $admin
-Check $step "已回看的建议不会重复回看" ((Ok $rv3) -and ([int]$rv3.data.attempted -eq 0)) "attempted=0" "attempted=$($rv3.data.attempted)"
+Check $step "重复强制回看仅顺延两条未完成建议" ((Ok $rv3) -and $rv3.data.attempted -eq 2 -and $rv3.data.deferred -eq 2 -and $rv3.data.reviewed -eq 0) "attempted=2 deferred=2" "attempted=$($rv3.data.attempted) deferred=$($rv3.data.deferred)"
 if ($otherDec) {
     $rejNow = @($decAfter | Where-Object { $_.id -eq $otherDec.id }) | Select-Object -First 1
     Check $step "已拒绝的建议不参与回看（仍为 PENDING 且无 after）" (([string]$rejNow.effectStatus -eq 'PENDING') -and ($null -eq $rejNow.after)) "PENDING / after=null" "$($rejNow.effectStatus)"

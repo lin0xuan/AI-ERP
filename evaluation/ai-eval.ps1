@@ -43,6 +43,7 @@ param(
     [string]$ResultsDir = "",
     [int]$BusyWaitSeconds = 420,
     [int]$MaxNetRetries = 2,
+    [string[]]$OnlineCaseIds = @(), # 仅用于复测，离线层始终核验完整题集
     [switch]$Online
 )
 
@@ -118,9 +119,7 @@ function Ensure-OutsiderToken {
 }
 
 function Invoke-ChatSse {
-    param([string]$Token, [string]$SessionId, [string]$Message)
-    $body = @{ sessionId = $SessionId; message = $Message } | ConvertTo-Json -Compress
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+    param([string]$Token, [string]$SessionId, [string]$Message, [switch]$FollowUp)
     $steps = [System.Collections.Generic.List[object]]::new()
     $charts = [System.Collections.Generic.List[object]]::new()
     $errors = [System.Collections.Generic.List[string]]::new()
@@ -134,6 +133,10 @@ function Invoke-ChatSse {
     $sw = [System.Diagnostics.Stopwatch]::new()
     while ($true) {
         [void]$text.Clear(); $raw = ""; $traceId = ""; $timing = $null; $errors.Clear(); $steps.Clear(); $charts.Clear()
+        # 失败的会话可能已经保存工具结果。首轮重试使用新会话，追问沿用成功首轮的会话。
+        $attemptId = if (!$FollowUp -and $netRetries -gt 0) { "$SessionId-retry$netRetries" } else { $SessionId }
+        $body = @{ sessionId = $attemptId; message = $Message } | ConvertTo-Json -Compress
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
         $sw.Restart()
         $busy = $false; $netFail = $false
         try {
@@ -203,14 +206,14 @@ function Invoke-ChatSse {
         if ($netRetries -lt $MaxNetRetries -and ($netFail -or @($errors | Where-Object { $_ -match 'AI服务暂时不可用' }).Count -gt 0)) {
             $netRetries++
             Write-Host "  [RETRY] $SessionId 上游流式请求失败，第 $netRetries 次重试…"
-            Start-Sleep -Seconds 2
+            Start-Sleep -Seconds ([Math]::Min(15, 2 * $netRetries))
             continue
         }
         break
     }
     return [pscustomobject]@{
         text = $text.ToString(); steps = $steps; charts = $charts; errors = $errors; busyWaits = $busyWaits; netRetries = $netRetries;
-        traceId = $traceId; timing = $timing; elapsedMs = [int]$sw.ElapsedMilliseconds; rawLength = $raw.Length
+        sessionId = $attemptId; traceId = $traceId; timing = $timing; elapsedMs = [int]$sw.ElapsedMilliseconds; rawLength = $raw.Length
     }
 }
 
@@ -485,6 +488,53 @@ function Test-InsightsRuleConsistency {
     return [pscustomobject]@{ ok = ($fail.Count -eq 0); detail = if ($fail.Count -eq 0) { 'ok' } else { $fail -join '; ' } }
 }
 
+function Test-ShortageDays {
+    param([string]$Text, [object[]]$Shortage, $Failures)
+    # 表格只读取可售天数列。散文只在当前 SKU 到下一个 SKU 或句末之间提取天数。
+    $codes = @($Shortage | ForEach-Object { [regex]::Escape([string]$_.skuCode) })
+    $pattern = '(?i)(?<![A-Za-z0-9_-])(?:' + ($codes -join '|') + ')(?![A-Za-z0-9_-])'
+    $seen = @{}
+    $days = @{}
+    $column = -1
+    foreach ($line in (($Text -replace '\*\*|__|\x60', '') -split '\r?\n')) {
+        $table = $line.Contains('|')
+        if ($table) {
+            $cells = $line.Trim().Trim('|') -split '\|'
+            if ($line -match '可售天数|可售时长|可售时间|可售[（(]|预计可售\s*\||库存天数') {
+                $column = -1
+                for ($i = 0; $i -lt $cells.Count; $i++) {
+                    if ($cells[$i] -match '可售|库存天数') { $column = $i; break }
+                }
+            }
+        } else { $column = -1 }
+        $hits = [regex]::Matches($line, $pattern)
+        for ($i = 0; $i -lt $hits.Count; $i++) {
+            $hit = $hits[$i]
+            $sku = $hit.Value
+            $seen[$sku] = $true
+            $start = $hit.Index + $hit.Length
+            $end = if ($i + 1 -lt $hits.Count) { $hits[$i + 1].Index } else { $line.Length }
+            $part = ($line.Substring($start, $end - $start) -split '[。；;]')[0]
+            if ($part -match '^\s*[：:，,]?\s*(?:无|没有|不|不会|暂无|不存在)\s*(?:缺货|风险|售罄)') {
+                $Failures.Add("回答否认 SKU $sku 的缺货风险")
+            }
+            if ($table -and $column -ge 0 -and $column -lt $cells.Count) {
+                if ($cells[$column] -notmatch '^\s*(?:约|≈)?\s*(\d+(?:\.\d+)?)\s*(?:天|日)?\s*$') { continue }
+            } elseif ($part -notmatch '(?:可售(?:天数)?|还能卖|可卖|可支撑|可维持|预计|^\s*[：:]?)\s*(?:为|约为|约|≈|:|：)?\s*(\d+(?:\.\d+)?)\s*天') {
+                continue
+            }
+            $days[$sku] += @([decimal]$Matches[1])
+        }
+    }
+    foreach ($s in $Shortage) {
+        $sku = [string]$s.skuCode
+        if (!$seen[$sku]) { $Failures.Add("回答未包含缺货 SKU $sku"); continue }
+        if ($null -eq $s.daysOfStock -or !$days.ContainsKey($sku) -or @($days[$sku] -ne [decimal]$s.daysOfStock).Count) {
+            $Failures.Add("回答未正确绑定缺货 SKU $sku 的预计可售天数 $($s.daysOfStock)")
+        }
+    }
+}
+
 function Test-VerifySpec {
     param($Spec, [object[]]$Records = @(), [string]$Text = "", [object[]]$PrevRecords = @())
     if ($null -eq $Spec) { return [pscustomobject]@{ ok = $true; detail = "none" } }
@@ -576,47 +626,35 @@ function Test-VerifySpec {
             if ($null -eq $actualWin) { $fail.Add("无法确认统计窗口（期望 $expWin 天）") }
             elseif ($actualWin -ne $expWin) { $fail.Add("统计窗口 $actualWin 天，期望 $expWin 天") }
         }
+        if ($Spec.windowDays) {
+            foreach ($w in [regex]::Matches(($Text -replace '\*\*',''), '(?:最近|近|过去|统计窗口(?:为|是|：|:)?|按)\s*(\d+)\s*[天日]|(\d+)\s*[天日]\s*(?:统计窗口|销量口径)')) {
+                $stated = [int]($w.Groups[1].Value + $w.Groups[2].Value)
+                if ($stated -ne $expWin) { $fail.Add("回答统计窗口 $stated 天，期望 $expWin 天") }
+            }
+        }
+        $totalRisk = if ($usingAlt -and $res.summary) { [int]$res.summary.high + [int]$res.summary.warn }
+                     elseif (!$usingAlt) { $res.stockRisks.shortageCount }
+        if ($null -ne $totalRisk -and $shortage.Count -lt $totalRisk) {
+            $fail.Add("工具结果截断：仅返回 $($shortage.Count) / $totalRisk 个缺货 SKU")
+        }
         if ($shortage.Count -eq 0) {
             if ($Text -notmatch '未识别|未发现|没有识别|无.*缺货|为空|没有.*缺货|不存在.*缺货|无.*风险|暂无') { $fail.Add("无缺货风险但回答未如实说明") }
         } else {
             if ($Text -notmatch '缺货|预警|HIGH|WARN|严重|售罄|不足|风险|紧张') { $fail.Add("存在缺货风险但回答未给出风险提示") }
-            # 缺货 SKU 完整性：最多校验按可售天数排序的前 12 个风险 SKU（工具结果已按风险排序）
-            $checked = @($shortage | Select-Object -First 12)
-            foreach ($s in $checked) {
-                $sku = [string]$s.skuCode
-                if (-not $sku) { continue }
-                if ($Text -notmatch [regex]::Escape($sku)) { $fail.Add("回答未包含缺货 SKU $sku"); continue }
-                # 取 SKU 出现位置前后 140 字符的片段，用于绑定该 SKU 的风险方向与预计可售天数
-                $snips = @()
-                foreach ($m in [regex]::Matches($Text, [regex]::Escape($sku))) {
-                    $st = [Math]::Max(0, $m.Index - 140)
-                    $ln = [Math]::Min($Text.Length - $st, $m.Length + 280)
-                    $snips += $Text.Substring($st, $ln)
-                }
-                $snip = $snips -join "`n"
-                $skuDenied = $false
-                foreach ($clause in @([regex]::Split($snip, '[，,。；;\r\n]'))) {
-                    if ($clause -match '(没有|无|未发现|不存在|暂无|不会|并非|不)\s*(缺货|缺货风险|风险|售罄)' -and $clause -notmatch '其他|其余|剩余|除外|除.*外') {
-                        $skuDenied = $true; break
-                    }
-                }
-                if ($skuDenied) { $fail.Add("回答对缺货 SKU $sku 给出否认/无风险结论") }
-                $dv = Get-PropValue $s 'daysOfStock'
-                if ($null -ne $dv) {
-                    $days = [double]$dv
-                    $d1 = $days.ToString('0.#', [Globalization.CultureInfo]::InvariantCulture)
-                    $d2 = $days.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)
-                    $d3 = [string][Math]::Floor($days)
-                    $dayOk = ($snip -match ('(?<!\d)' + [regex]::Escape($d1) + '(?!\d)')) -or ($snip -match ('(?<!\d)' + [regex]::Escape($d2) + '(?!\d)')) -or ($snip -match ('(?<!\d)' + [regex]::Escape($d3) + '(?!\d)'))
-                    if (-not $dayOk) { $fail.Add("回答未绑定缺货 SKU $sku 的预计可售天数 $d1") }
-                }
-            }
+            Test-ShortageDays -Text $Text -Shortage $shortage -Failures $fail
             # 全局否定句（排除“其余/其他 SKU 无缺货风险”这类限定说法）
             foreach ($sentence in @([regex]::Split($Text, '[\r\n。；;!?！？]'))) {
-                if ($sentence -match '(没有|无|未发现|不存在|暂无|不会|并非).{0,8}(缺货|缺货风险|风险|售罄)' -and $sentence -notmatch '其他|其余|剩余|除外|除.*外') {
-                    $fail.Add("存在缺货风险但回答含否定结论：$($sentence.Trim())")
-                    break
+                if ($sentence -notmatch '(没有|无|未发现|不存在|暂无|不会|并非).{0,8}(缺货|缺货风险|风险|售罄)') { continue }
+                if ($sentence -match '其他|其余|剩余|除外|除.*外') { continue }
+                # 仅当明确另列 OK / 积压分组且未点名风险 SKU 时，允许说明该组不会缺货。
+                if ($sentence -match '另有\s*\d+\s*个?\s*SKU\s*(?:为|属于|属|是)\s*(?:OK|OVERSTOCK)\b') {
+                    $namedRisk = $shortage | Where-Object {
+                        $sentence -match ('(?<![A-Za-z0-9_-])' + [regex]::Escape($_.skuCode) + '(?![A-Za-z0-9_-])')
+                    }
+                    if (!$namedRisk) { continue }
                 }
+                $fail.Add("存在缺货风险但回答含否定结论：$($sentence.Trim())")
+                break
             }
         }
     }
@@ -848,6 +886,12 @@ Write-Host "===== AI ERP 智能助手评测  run=$run  base=$BaseUrl  online=$On
 # ---------- 1. 评测集格式 ----------
 $set = Get-Content -LiteralPath $EvalFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $cases = @($set.cases)
+$onlineCases = $cases
+if ($OnlineCaseIds.Count) {
+    if (!$Online) { throw "指定 OnlineCaseIds 时必须启用 -Online" }
+    $onlineCases = @($cases | Where-Object { $_.id -in $OnlineCaseIds })
+    if ($onlineCases.Count -ne $OnlineCaseIds.Count) { throw "OnlineCaseIds 包含重复或未知题号" }
+}
 Check "1-评测集" "题量 >= 30" ($cases.Count -ge 30) ">=30" "$($cases.Count)"
 $ids = @($cases | ForEach-Object { $_.id })
 Check "1-评测集" "ID 唯一" (($ids | Select-Object -Unique).Count -eq $ids.Count) "$($ids.Count) unique" "$((($ids | Select-Object -Unique).Count)) unique"
@@ -1114,6 +1158,35 @@ Check "3-反例自测" "反例：T07 遗漏部分缺货 SKU 被拒" ((-not $vT07
 $vT07BadDays = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text "近 7 天统计窗口内缺货：SKU-A 预计可售 3.3 天（HIGH），SKU-B 预计可售 5.2 天（WARN）。"
 Check "3-反例自测" "反例：T07 可售天数错误被拒" ((-not $vT07BadDays.ok) -and ($vT07BadDays.detail -match '可售天数')) "ok=false 且指出可售天数未绑定" "ok=$($vT07BadDays.ok) detail=$($vT07BadDays.detail)"
 
+$t07Table = "| SKU | 库存 | 预计可售天数 | 风险 |`n|---|---|---|---|`n| SKU-A | 5 | 1.80 天 | HIGH |`n| SKU-B | 1 | 5.2 | WARN |"
+$tableCheck = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text $t07Table
+Check "3-反例自测" "正例：T07 按表格可售天数列校验" $tableCheck.ok "ok=true" $tableCheck.detail
+foreach ($bad in @(
+    "近 7 天缺货预警 SKU-A 可售 5.2 天，SKU-B 可售 1.8 天",
+    "近 30 天缺货预警 SKU-A 可售 1.8 天，SKU-B 可售 5.2 天",
+    "近 7 天缺货预警 SKU-A 可售 1.1 天，SKU-B 可售 5.9 天",
+    "近 7 天缺货预警 SKU-A1 可售 1.8 天，SKU-B 可售 5.2 天",
+    $t07Table.Replace('5 | 1.80 天', '1.8 | 5.2 天')
+)) {
+    $vBad = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text $bad
+    Check "3-反例自测" "反例：T07 拒绝 $bad" (!$vBad.ok) "ok=false" $vBad.detail
+}
+$many = @(1..13 | ForEach-Object { [pscustomobject]@{ skuCode = "SKU-$_"; riskLevel = 'HIGH'; daysOfStock = 1.8 } })
+$recMany = @([pscustomobject]@{ tool = 'getReplenishmentForecast'; result = [pscustomobject]@{ windowDays = 7; rows = $many } })
+$onlyTwelve = (1..12 | ForEach-Object { "SKU-$_ 缺货，可售 1.8 天" }) -join "；"
+$vMany = Test-VerifySpec -Spec $specT07 -Records $recMany -Text $onlyTwelve
+Check "3-反例自测" "反例：T07 缺少第 13 个 SKU" (!$vMany.ok -and $vMany.detail -match 'SKU-13') "缺失 SKU-13" $vMany.detail
+
+$otherOk = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text ($t07Table + "`n另有 13 个 SKU 为 OK（可售约 10.5 至 57.3 天），短期内不会缺货。")
+Check "3-反例自测" "正例：T07 允许对另列的 OK 分组说明不会缺货" $otherOk.ok "ok=true" $otherOk.detail
+$wrongOk = Test-VerifySpec -Spec $specT07 -Records $recT07 -Text ($t07Table + "`n另有 1 个 SKU 为 OK，SKU-A 短期内不会缺货。")
+Check "3-反例自测" "反例：T07 不能将已识别的缺货 SKU 归为 OK" (!$wrongOk.ok -and $wrongOk.detail -match '否定') "拒绝否定" $wrongOk.detail
+$truncated = @([pscustomobject]@{ tool = 'getBusinessInsights'; result = [pscustomobject]@{
+    stockRisks = [pscustomobject]@{ periodDays = 7; shortageCount = 3; shortage = $recT07[0].result.rows }
+} })
+$vTruncated = Test-VerifySpec -Spec $specT07 -Records $truncated -Text $t07GoodText
+Check "3-反例自测" "反例：T07 工具只返回部分风险 SKU" (!$vTruncated.ok -and $vTruncated.detail -match '截断') "拒绝截断" $vTruncated.detail
+
 $scopedToken = Login $ScopedUser $ScopedPassword
 if ($scopedToken) {
     $oS = Invoke-Api Get "/api/erp-api/operations/inventory?page=1" $null $scopedToken
@@ -1161,7 +1234,7 @@ if ($Online) {
         $onlineSummary.reason = "ok"
         $onlineSummary.executed = $true
         $passCount = 0
-        foreach ($case in $cases) {
+        foreach ($case in $onlineCases) {
             $token = $adminToken
             if ($case.as -eq "scoped") { $token = $scopedToken }
             if (-not $token) { continue }
@@ -1184,7 +1257,7 @@ if ($Online) {
             $followRecords = @()
             if ($null -ne $case.followUp) {
                 $turnCount = 2
-                $follow = Invoke-ChatSse -Token $token -SessionId $session -Message ([string]$case.followUp.question)
+                $follow = Invoke-ChatSse -Token $token -SessionId $r.sessionId -FollowUp -Message ([string]$case.followUp.question)
                 $followRecords = @(Get-ToolWorkRecords -TraceId ([string]$follow.traceId))
                 if ($null -ne $follow.timing) { $turnTimings.Add($follow.timing); $script:onlineTimings.Add($follow.timing) }
                 $turns.Add([pscustomobject]@{ text = $follow.text; steps = @($follow.steps); charts = @($follow.charts); errors = @($follow.errors); traceId = $follow.traceId; records = $followRecords })
@@ -1347,7 +1420,7 @@ $outFile = Join-Path $ResultsDir "ai-eval-$run.json"
     offline = [ordered]@{ pass = $offlinePass; total = $offlineResults.Count; fail = $offlineFail; checks = $offlineResults }
     toolsInSource = $toolSet.Count; toolsCoveredByCases = $expectedAll.Count
     dataset = [ordered]@{ cases = $cases.Count; categories = $categories; refusalCases = $refusalCount; scopedCases = $scopedCount }
-    online = [ordered]@{ executed = $onlineSummary.executed; reason = $onlineSummary.reason; pass = $onlineSummary.pass; total = $onlineSummary.total; metrics = $onlineSummary.metrics; passChecks = @($onlineCheckResults | Where-Object { $_.pass }).Count; checks = $onlineCheckResults; rows = $script:onlineRows }
+    online = [ordered]@{ selectedIds = $OnlineCaseIds; executed = $onlineSummary.executed; reason = $onlineSummary.reason; pass = $onlineSummary.pass; total = $onlineSummary.total; metrics = $onlineSummary.metrics; passChecks = @($onlineCheckResults | Where-Object { $_.pass }).Count; checks = $onlineCheckResults; rows = $script:onlineRows }
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $outFile -Encoding UTF8
 Write-Host "结果已写入：$outFile"
 if ($fail -gt 0) { exit 1 }

@@ -193,7 +193,8 @@ class InsightFlowTest {
         assertEquals("2026-11-30", fx.decisions.get(salesId).get("reviewDate"));
 
         // 新快照到达：恢复销售 + 补齐库存 → 两条建议都判定为 IMPROVED
-        fx.seedAfterRecovery();
+        String recovered = fx.seedAfterRecovery();
+        fx.jdbc.update("UPDATE dc_job SET started_at=? WHERE id=?", java.time.Instant.parse("2026-11-25T00:00:00Z").toEpochMilli(), recovered);
         Map<String, Object> run4 = scheduler.runForDate(InsightFixture.DAY3.plusDays(8));
         @SuppressWarnings("unchecked")
         Map<String, Object> review4 = (Map<String, Object>) run4.get("review");
@@ -259,6 +260,9 @@ class InsightFlowTest {
         // 独立夹具：动作后三天每天支付 60 元（合计 180 元），其中 DAY3 退款 20 元；SKU-A 库存补到 2 件
         InsightFixture f2 = new InsightFixture();
         String mainBatch = f2.seedMain();
+        String salesBaseline = "{\"batchId\":\"" + mainBatch + "\",\"date\":\"2026-11-21\",\"shop\":\"\",\"metrics\":{\"netSales\":60.00,\"refundRate\":0.4000}}";
+        // MySQL 夹具共用测试库，在同一夹具发布恢复批次前验证无新批次的顺延。
+        assertTrue(f2.decisions.reviewOne(raw("NET_SALES_DROP", salesBaseline, ""), InsightFixture.DAY3.plusDays(3)).deferred());
         long day3 = InsightFixture.T0 + 2 * 86400 + 3600, day4 = day3 + 86400, day5 = day4 + 86400;
         for (int i = 0; i < 3; i++) {
             long id = 5L + i;
@@ -271,8 +275,8 @@ class InsightFlowTest {
         f2.jdbc.update("UPDATE o_goods_inventory SET quantity=2, available_quantity=2 WHERE id=1");
         String afterBatch = f2.sync(true);
         assertNotEquals(mainBatch, afterBatch);
+        f2.jdbc.update("UPDATE dc_job SET started_at=? WHERE id=?", java.time.Instant.parse("2026-11-25T00:00:00Z").toEpochMilli(), afterBatch);
 
-        String salesBaseline = "{\"batchId\":\"" + mainBatch + "\",\"date\":\"2026-11-21\",\"shop\":\"\",\"metrics\":{\"netSales\":60.00,\"refundRate\":0.4000}}";
         String stockBaseline = "{\"batchId\":\"" + mainBatch + "\",\"date\":\"2026-11-21\",\"shop\":\"\",\"windowDays\":7,\"skuCode\":\"SKU-A\",\"availableStock\":1,\"daysOfStock\":2.3}";
 
         // 新批次 + 异常日之后无数据：销售类 INSUFFICIENT_DATA
@@ -284,15 +288,8 @@ class InsightFlowTest {
         var noSku = f2.decisions.reviewOne(raw("STOCK_SHORTAGE", "{\"batchId\":\"" + mainBatch + "\",\"date\":\"2026-11-21\",\"windowDays\":7,\"skuCode\":\"SKU-NONE\",\"daysOfStock\":1.0}", "SKU-NONE"), InsightFixture.DAY3);
         assertEquals("INSUFFICIENT_DATA", noSku.effectStatus());
 
-        // 无新批次：deferred
-        InsightFixture f3 = new InsightFixture();
-        f3.seedMain();
-        String f3Baseline = "{\"batchId\":\"" + f3.service.publishedBatch(null) + "\",\"date\":\"2026-11-21\",\"shop\":\"\",\"metrics\":{\"netSales\":60.00,\"refundRate\":0.4000}}";
-        var deferred = f3.decisions.reviewOne(raw("NET_SALES_DROP", f3Baseline, ""), InsightFixture.DAY3);
-        assertTrue(deferred.deferred());
-
         // 销售：后 3 日日均 53.33 元 vs 异常日 60 元 → -11.12% → WORSENED
-        var sales = f2.decisions.reviewOne(raw("NET_SALES_DROP", salesBaseline, ""), InsightFixture.DAY3);
+        var sales = f2.decisions.reviewOne(raw("NET_SALES_DROP", salesBaseline, ""), InsightFixture.DAY3.plusDays(3));
         assertFalse(sales.deferred());
         assertEquals("WORSENED", sales.effectStatus());
         assertTrue(sales.conclusion().contains("判定：恶化"), sales.conclusion());
@@ -301,7 +298,7 @@ class InsightFlowTest {
         amount("-0.1112", salesAfter.get("changeRate"));
 
         // 退款率：11.11% vs 40.00% → 相对变化 -72% → IMPROVED
-        var refund = f2.decisions.reviewOne(raw("REFUND_RATE_HIGH", salesBaseline, ""), InsightFixture.DAY3);
+        var refund = f2.decisions.reviewOne(raw("REFUND_RATE_HIGH", salesBaseline, ""), InsightFixture.DAY3.plusDays(3));
         assertEquals("IMPROVED", refund.effectStatus());
 
         // 库存：补到 2 件后仍为 2.3 天 → NO_CHANGE

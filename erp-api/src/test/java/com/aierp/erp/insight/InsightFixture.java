@@ -52,12 +52,13 @@ class InsightFixture {
         if (url != null && !url.matches("jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/datacenter_test[a-zA-Z0-9_]*.*"))
             throw new IllegalStateException("测试仅允许独立 datacenter_test 数据库");
         var ds = new DriverManagerDataSource(url == null
-                ? "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1" : url, "root", "");
+                ? "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1" : url, "root",
+                url == null ? "" : System.getenv().getOrDefault("DATA_CENTER_TEST_JDBC_PASSWORD", ""));
         jdbc = new JdbcTemplate(ds);
         if (url != null) {
             for (var source : DataSources.ALL) jdbc.execute("DROP TABLE IF EXISTS " + source.table());
             for (String table : List.of("dc_issue", "dc_fact", "dc_job", "dc_mapping_history", "dc_mapping", "dc_state",
-                    "insight_brief", "insight_alert_log", "insight_decision"))
+                    "insight_brief", "insight_alert_log", "insight_decision", "ef_reorder", "ef_document", "erp_purchase_order_item"))
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
         }
         service = new DataCenterService(jdbc, new DataSourceTransactionManager(ds));

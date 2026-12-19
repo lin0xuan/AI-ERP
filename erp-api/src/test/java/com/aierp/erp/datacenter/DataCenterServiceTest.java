@@ -28,7 +28,8 @@ class DataCenterServiceTest {
         String url=System.getenv("DATA_CENTER_TEST_JDBC_URL");
         if(url!=null && !url.matches("jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/datacenter_test[a-zA-Z0-9_]*.*"))
             throw new IllegalStateException("测试仅允许独立 datacenter_test 数据库");
-        var ds=new DriverManagerDataSource(url==null?"jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1":url,"root","");
+        var ds=new DriverManagerDataSource(url==null?"jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1": url, "root",
+                url == null ? "" : System.getenv().getOrDefault("DATA_CENTER_TEST_JDBC_PASSWORD", ""));
         jdbc=new JdbcTemplate(ds);
         if(url!=null) {
             for(var source:DataSources.ALL) jdbc.execute("DROP TABLE IF EXISTS "+source.table());

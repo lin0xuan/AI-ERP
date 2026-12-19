@@ -393,12 +393,14 @@ public class DataCenterAnalyticsService {
             return cmp != 0 ? cmp : Long.compare(number(b.get("soldQty")), number(a.get("soldQty")));
         });
         overstock.sort((a, b) -> decimal(b.get("daysOfStock")).compareTo(decimal(a.get("daysOfStock"))));
+        int shortageCount = shortage.size();
         if (shortage.size() > 5) shortage = new ArrayList<>(shortage.subList(0, 5));
         if (overstock.size() > 5) overstock = new ArrayList<>(overstock.subList(0, 5));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("periodDays", days);
         result.put("unitsSold", totalSold);
+        result.put("shortageCount", shortageCount);
         result.put("shortage", shortage);
         result.put("overstock", overstock);
         result.put("notes", List.of("预计可售天数 = 快照可用库存 × 查询天数 / 区间销量；仅统计查询区间内有销量的 SKU，阈值：缺货<7天（<3天为HIGH），积压>60天。"));

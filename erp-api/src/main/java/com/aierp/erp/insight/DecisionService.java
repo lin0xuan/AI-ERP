@@ -3,7 +3,7 @@ package com.aierp.erp.insight;
 import com.aierp.erp.datacenter.DataCenterService;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -125,7 +125,7 @@ public class DecisionService {
             }
             String key = suggestionKey(sourceType, targetKey, rowShop, date);
             // 旧数据兼容：升级前按旧键保存的店铺建议优先原地改键复用，避免同一店铺建议出现新旧两条记录。
-            if (!rowShop.isEmpty() && adoptLegacyScopedRow(rowShop, sourceType, targetKey, date, key, now)) {
+            if (adoptLegacyScopedRow(rowShop, sourceType, targetKey, date, now)) {
                 created++;
                 continue;
             }
@@ -138,12 +138,8 @@ public class DecisionService {
                         InsightStore.truncate(str(suggestion.get("suggestedAction")), 400),
                         JSON.toJSONString(suggestion.get("baseline")), "PENDING", "OPEN", date.toString(), now, null, now);
                 created++;
-            } catch (DataIntegrityViolationException ex) {
-                if (!rowShop.isEmpty() && adoptLegacyScopedRow(rowShop, sourceType, targetKey, date, key, now)) {
-                    created++;
-                } else {
-                    skipped++;
-                }
+            } catch (DuplicateKeyException ex) {
+                skipped++;
             }
         }
         Map<String, Object> result = new LinkedHashMap<>();
@@ -153,23 +149,20 @@ public class DecisionService {
     }
 
     /**
-     * 兼容旧数据：旧版店铺建议使用未含店铺的旧键。若该旧键记录基线中的 shop 与当前店铺一致，则把其键迁移为新键，
-     * 避免同一店铺建议重复入库；若旧键记录属于全域或其他店铺，则不做迁移（保留原记录）。
+     * 兼容旧数据：旧版店铺建议使用未含店铺的旧键。全域先生成时也要为历史店铺记录改键，释放全域键。
+     * 返回 true 仅表示当前店铺已复用旧记录，全域仍需继续插入。
      */
-    private boolean adoptLegacyScopedRow(String shop, String sourceType, String targetKey, LocalDate date, String newKey, long now) {
+    private boolean adoptLegacyScopedRow(String shop, String sourceType, String targetKey, LocalDate date, long now) {
         String legacyKey = legacySuggestionKey(sourceType, targetKey, date);
-        if (legacyKey.equals(newKey)) return false;
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id,baseline_json FROM insight_decision WHERE suggestion_key=?", legacyKey);
         for (Map<String, Object> row : rows) {
-            if (!shop.equals(baselineShop(row.get("baseline_json")))) continue;
-            try {
-                int moved = jdbc.update("UPDATE insight_decision SET suggestion_key=?, updated_time=? WHERE suggestion_key=? AND id=?",
-                        newKey, now, legacyKey, ((Number) row.get("id")).longValue());
-                if (moved == 1) return true;
-            } catch (DataIntegrityViolationException ignored) {
-                return false;
-            }
+            String owner = baselineShop(row.get("baseline_json"));
+            if (owner.isEmpty() || (!shop.isEmpty() && !owner.equals(shop))) continue;
+            String newKey = suggestionKey(sourceType, targetKey, owner, date);
+            int moved = jdbc.update("UPDATE insight_decision SET suggestion_key=?, updated_time=? WHERE suggestion_key=? AND id=?",
+                    newKey, now, legacyKey, ((Number) row.get("id")).longValue());
+            return moved == 1 && owner.equals(shop);
         }
         return false;
     }
@@ -464,12 +457,20 @@ public class DecisionService {
         LocalDate afterFrom = anchor.plusDays(1);
         if (adoptionDate != null && adoptionDate.isAfter(afterFrom)) afterFrom = adoptionDate;
         LocalDate afterTo = afterFrom.plusDays(AFTER_WINDOW_DAYS - 1L);
+        // 快照同步开始时必须已经跨过窗口最后一天，零销量日也计入完整窗口。
+        long cutoff = afterTo.plusDays(1).atStartOfDay(DataCenterService.ZONE).toInstant().toEpochMilli();
+        if (!today.isAfter(afterTo)) return new ReviewOutcome(true, "PENDING", null, null);
         Map<String, Object> afterMetrics;
         try {
             afterMetrics = dataCenterService.metrics(afterFrom, afterTo, shop, latestBatch);
         } catch (RuntimeException ex) {
             return new ReviewOutcome(false, "INSUFFICIENT_DATA", JSON.toJSONString(Map.of("batchId", latestBatch)),
                     "最新快照无法计算回看窗口指标。");
+        }
+        Object snapshot = afterMetrics.get("snapshot");
+        if (!(snapshot instanceof Map<?, ?> meta) || !(meta.get("started_at") instanceof Number started)
+                || started.longValue() < cutoff) {
+            return new ReviewOutcome(true, "PENDING", null, null);
         }
         BigDecimal afterOrders = dec(afterMetrics.get("paidOrders"));
         BigDecimal afterRefund = dec(afterMetrics.get("refundAmount"));

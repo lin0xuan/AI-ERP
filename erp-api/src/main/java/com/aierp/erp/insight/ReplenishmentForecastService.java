@@ -45,7 +45,13 @@ public class ReplenishmentForecastService {
 
     private record RuleBook(Map<String, Rule> scoped, Map<String, List<Rule>> bySku, boolean available) {}
 
-    private record InTransit(Map<String, Long> bySku, boolean available) {}
+    private record InTransit(Map<String, Long> bySku, List<String> missing) {
+        boolean available() { return missing.isEmpty(); }
+        String status() { return available() ? "COMPLETE" : missing.size() == 2 ? "UNAVAILABLE" : "PARTIAL"; }
+        String warning() {
+            return available() ? "" : "（缺少 " + String.join("、", missing) + "，仅扣减已知在途量，请人工核对）";
+        }
+    }
 
     public Map<String, Object> forecast(Integer windowDays, String shop, String requestedBatch, LocalDate endDate) {
         int window = windowDays == null || windowDays <= 0 ? settings.replenishWindowDays() : Math.min(windowDays, 90);
@@ -102,7 +108,7 @@ public class ReplenishmentForecastService {
                 packSize = Math.max(1, rule.packSize());
                 minOrder = Math.max(1, rule.minOrder());
             }
-            long inTransit = inTransitData.available() ? Math.max(0L, inTransitData.bySku().getOrDefault(sku, 0L)) : 0L;
+            long inTransit = inTransitData.bySku().getOrDefault(sku, 0L);
             BigDecimal target = avgDaily.multiply(BigDecimal.valueOf((long) leadDays + reviewDays + safetyDays))
                     .setScale(0, RoundingMode.CEILING);
             long targetQty = target.longValueExact();
@@ -120,7 +126,7 @@ public class ReplenishmentForecastService {
             reasons.add("近 " + window + " 天销量 " + soldQty + " 件，日均 " + avgDaily.setScale(2, RoundingMode.HALF_UP).toPlainString() + " 件");
             reasons.add("快照可用库存 " + available + " 件，预计可售 " + daysOfStock.toPlainString() + " 天（风险 " + riskLevel + "）");
             reasons.add("按交期 " + leadDays + " 天 + 覆盖 " + reviewDays + " 天 + 安全 " + safetyDays + " 天，目标库存 " + targetQty + " 件");
-            reasons.add("在途采购 " + inTransit + " 件" + (inTransitData.available() ? "" : "（在途数据不可用，按 0 计）"));
+            reasons.add("在途采购 " + inTransit + " 件" + inTransitData.warning());
             if (suggestedQty > 0) {
                 reasons.add("建议补货 " + suggestedQty + " 件（" + ruleSource + "，箱规 " + packSize + "，最小起订 " + minOrder + "）");
             } else {
@@ -161,9 +167,7 @@ public class ReplenishmentForecastService {
         notes.add("仅统计近窗口期内有销量的 SKU；日均销量 = 窗口期已支付订单商品明细数量 ÷ 窗口天数；可售天数 = 快照可用库存 ÷ 日均销量（保留 1 位小数）。");
         notes.add("风险分级：可售 <" + criticalDays + " 天为 HIGH（严重缺货），<" + shortageDays + " 天为 WARN，>" + overstockDays + " 天为 OVERSTOCK（积压），其余 OK。");
         notes.add("建议补货量 = ceil(日均销量 × (交期 + 覆盖周期 + 安全天数)) − 可用库存 − 在途；缺口为正时先满足最小起订量，再按箱规向上取整（ceil(max(最小起订量, 缺口) / 箱规) × 箱规）；只读建议，不会创建采购单或修改库存。");
-        notes.add(inTransitData.available()
-                ? "在途采购按未完成采购单明细（erp_purchase_order 状态非 3/99）与工作台尚未转采购单的 PURCHASE 单据（ef_document）剩余数量汇总，按 SKU（及店铺）扣减。"
-                : "当前环境未取到在途采购数据表，inTransit 置 0，请人工核对在途采购。");
+        notes.add("在途采购 inTransit 按未完成采购单明细与已审批且未转采购单的工作台采购单据的剩余量汇总。" + inTransitData.warning());
         notes.add("交期/箱规/最小起订量优先取 ef_reorder 规则（按 SKU + 店铺匹配库存行；全域口径下同 SKU 多店铺规则不一致时回退默认参数），否则使用默认参数。");
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -174,6 +178,8 @@ public class ReplenishmentForecastService {
         result.put("to", anchor.toString());
         result.put("windowDays", window);
         result.put("shop", shopCode);
+        result.put("inTransitStatus", inTransitData.status());
+        result.put("inTransitMissingSources", inTransitData.missing());
         result.put("inTransitAvailable", inTransitData.available());
         result.put("rows", rows);
         result.put("summary", summary);
@@ -269,7 +275,7 @@ public class ReplenishmentForecastService {
     /**
      * 汇总在途采购数量：旧采购单明细（未完成且非取消）+ 工作台尚未生成采购单的 PURCHASE 单据。
      * 工作台单据一旦 post 会创建 erp_purchase_order 并回填 purchase_id，因此这里只统计 purchase_id IS NULL 的，
-     * 避免与采购单明细重复计算。环境缺少相关表时整体标记不可用，由调用方按 0 处理并在 notes 标注。
+     * 避免与采购单明细重复计算。部分来源不可用时保留已知数量，并列出缺失来源。
      */
     private InTransit loadInTransit(String shopCode) {
         Map<String, Long> bySku = new HashMap<>();
@@ -319,7 +325,7 @@ public class ReplenishmentForecastService {
                     + "SUM(CASE WHEN COALESCE(d.quantity,0)>COALESCE(d.received_quantity,0) THEN COALESCE(d.quantity,0)-COALESCE(d.received_quantity,0) ELSE 0 END) AS qty "
                     + "FROM ef_document d JOIN o_goods_inventory i ON i.id=d.inventory_id "
                     + "WHERE d.kind='PURCHASE' AND d.purchase_id IS NULL "
-                    + "AND d.state IN ('DRAFT','PENDING','PENDING_SECOND','APPROVED') "
+                    + "AND d.state='APPROVED' "
                     + "AND COALESCE(i.is_delete,0)=0 AND i.sku_code IS NOT NULL AND i.sku_code<>''" + docScopeSql
                     + " GROUP BY i.sku_code";
             for (Map<String, Object> row : jdbc.queryForList(sql, docArgs.toArray())) {
@@ -329,7 +335,10 @@ public class ReplenishmentForecastService {
         } catch (DataAccessException ex) {
             LOG.debug("读取工作台在途采购单据不可用: {}", ex.getClass().getSimpleName());
         }
-        return new InTransit(bySku, legacyOk || docOk);
+        List<String> missing = new ArrayList<>();
+        if (!legacyOk) missing.add("erp_purchase_order_item");
+        if (!docOk) missing.add("ef_document");
+        return new InTransit(bySku, missing);
     }
 
     private static String[] parseShopScope(String shopCode) {

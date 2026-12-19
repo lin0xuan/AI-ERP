@@ -217,7 +217,13 @@ class InsightRegressionTest {
                 + "\"metrics\":{\"netSales\":60.00,\"refundRate\":0.4000}}";
         Map<String, Object> raw = raw("NET_SALES_DROP", baseline, "");
         raw.put("decidedTime", decidedMillis);
-        var outcome = f.decisions.reviewOne(raw, LocalDate.of(2026, 11, 27));
+        LocalDate complete = LocalDate.of(2026, 11, 27);
+        long cutoff = complete.atStartOfDay(DataCenterService.ZONE).toInstant().toEpochMilli();
+        f.jdbc.update("UPDATE dc_job SET started_at=? WHERE id=?", cutoff - 1, afterBatch);
+        assertTrue(f.decisions.reviewOne(raw, complete).deferred(), "快照开始时间早于窗口结束");
+        f.jdbc.update("UPDATE dc_job SET started_at=? WHERE id=?", cutoff, afterBatch);
+        assertTrue(f.decisions.reviewOne(raw, complete.minusDays(1)).deferred(), "窗口最后一天尚未结束");
+        var outcome = f.decisions.reviewOne(raw, complete);
         assertFalse(outcome.deferred());
         assertEquals("IMPROVED", outcome.effectStatus(), outcome.conclusion());
         JSONObject after = JSON.parseObject(outcome.afterJson());
@@ -270,7 +276,47 @@ class InsightRegressionTest {
     }
 
     @Test
-    void forecastDeductsInTransitPurchaseAndWorkbenchPendingDocuments() {
+    void globalFirstMigratesLegacyShopAndCreatesIndependentDecision() {
+        LocalDate date = InsightFixture.DAY2;
+        Map<String, Object> scoped = Map.of("sourceType", "STOCK_SHORTAGE", "targetKey", "SKU-A",
+                "baseline", Map.of("shop", "1:1"), "title", "补货");
+        fx.decisions.recordSuggestions(date, "1:1", List.of(scoped));
+        long id = fx.jdbc.queryForObject("SELECT id FROM insight_decision", Long.class);
+        fx.decisions.adopt(id, 1L, "保留", InsightFixture.DAY3);
+        String legacy = DecisionService.legacySuggestionKey("STOCK_SHORTAGE", "SKU-A", date);
+        fx.jdbc.update("UPDATE insight_decision SET suggestion_key=?", legacy);
+        Map<String, Object> global = new LinkedHashMap<>(scoped);
+        global.put("baseline", Map.of("shop", ""));
+        assertEquals(1, fx.decisions.recordSuggestions(date, "", List.of(global)).get("created"));
+        assertEquals("ADOPTED", fx.decisions.get(id).get("status"));
+        assertEquals(DecisionService.suggestionKey("STOCK_SHORTAGE", "SKU-A", "1:1", date),
+                fx.decisions.get(id).get("suggestionKey"));
+        assertEquals("OPEN", fx.jdbc.queryForObject("SELECT status FROM insight_decision WHERE suggestion_key=?", String.class, legacy));
+        assertEquals(0, fx.decisions.recordSuggestions(date, "1:1", List.of(scoped)).get("created"));
+        assertEquals(0, fx.decisions.recordSuggestions(date, "", List.of(global)).get("created"));
+        assertEquals(2, fx.jdbc.queryForObject("SELECT COUNT(*) FROM insight_decision", Integer.class));
+    }
+
+    private JSONObject transitForecast() {
+        return JSON.parseObject(JSON.toJSONString(fx.forecast.forecast(null, null, null, InsightFixture.DAY2)));
+    }
+
+    @Test
+    void missingSourcesKeepKnownQuantitiesAndWarn() {
+        assertEquals("UNAVAILABLE", transitForecast().getString("inTransitStatus"));
+        fx.jdbc.execute("CREATE TABLE ef_document(id BIGINT PRIMARY KEY, kind VARCHAR(50), state VARCHAR(50), purchase_id BIGINT, "
+                + "inventory_id BIGINT, quantity BIGINT, received_quantity BIGINT)");
+        fx.jdbc.update("INSERT INTO ef_document VALUES(1,'PURCHASE','APPROVED',NULL,1,5,2)");
+        JSONObject partial = transitForecast();
+        assertFalse(partial.getBooleanValue("inTransitAvailable"));
+        assertEquals("PARTIAL", partial.getString("inTransitStatus"));
+        assertTrue(partial.getJSONArray("inTransitMissingSources").contains("erp_purchase_order_item"));
+        assertEquals(3, rowBySku(partial, "SKU-A").getIntValue("inTransit"));
+        assertTrue(partial.getString("notes").contains("erp_purchase_order_item"));
+    }
+
+    @Test
+    void forecastDeductsInTransitPurchaseAndApprovedDocumentsOnly() {
         // 采购单明细在途 3−1=2（SKU-A，店铺1）；工作台未转采购单的 PURCHASE 单据在途 5−2=3 → 合计 5
         fx.jdbc.execute("CREATE TABLE erp_purchase_order_item(id BIGINT PRIMARY KEY, order_id BIGINT, spec_num VARCHAR(100), "
                 + "quantity BIGINT, inQty BIGINT, is_delete INT, trans_type VARCHAR(20), status INT)");
@@ -278,6 +324,10 @@ class InsightRegressionTest {
                 + "inventory_id BIGINT, quantity BIGINT, received_quantity BIGINT)");
         fx.jdbc.update("INSERT INTO erp_purchase_order_item VALUES(1,1,'SKU-A',3,1,0,'0',0)");
         fx.jdbc.update("INSERT INTO ef_document VALUES(1,'PURCHASE','APPROVED',NULL,1,5,2)");
+        int id = 3;
+        for (String state : List.of("DRAFT", "PENDING", "PENDING_SECOND", "REJECTED", "CANCELLED")) {
+            fx.jdbc.update("INSERT INTO ef_document VALUES(?,'PURCHASE',?,NULL,1,100,0)", id++, state);
+        }
         // 已入库采购单(status=3)与已转采购单的 POSTED 单据不应重复计入在途
         fx.jdbc.update("INSERT INTO erp_purchase_order(id,merchant_id,shop_id,order_num,order_time,order_amount,status) "
                 + "VALUES(99,1,1,'P99',1,'1','3')");
@@ -286,12 +336,18 @@ class InsightRegressionTest {
 
         JSONObject result = JSON.parseObject(JSON.toJSONString(fx.forecast.forecast(null, null, null, InsightFixture.DAY2)));
         assertTrue(result.getBooleanValue("inTransitAvailable"));
+        assertEquals("COMPLETE", result.getString("inTransitStatus"));
         JSONObject skuA = rowBySku(result, "SKU-A");
         assertEquals(5, skuA.getIntValue("inTransit"));
         // 默认参数：目标 ceil(3/7 × 17)=8；8 − 可用 1 − 在途 5 = 2
         assertEquals(2, skuA.getIntValue("suggestedQty"));
         JSONObject skuC = rowBySku(result, "SKU-C");
         assertEquals(0, skuC.getIntValue("inTransit"));
+        fx.jdbc.execute("DROP TABLE ef_document");
+        JSONObject partial = transitForecast();
+        assertFalse(partial.getBooleanValue("inTransitAvailable"));
+        assertEquals(2, rowBySku(partial, "SKU-A").getIntValue("inTransit"));
+        assertTrue(partial.getString("notes").contains("ef_document"));
     }
 
     @Test
