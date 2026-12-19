@@ -148,7 +148,7 @@ public class DataCenterService {
         return value;
     }
     /** 业务键精确等值条件（列与列）：普通等值用于索引定位（字符排序规则下是二进制相等的超集），二进制条件负责最终精确判断。与参数比较请使用 {@link #exactKeyParam}。 */
-    String exactKeyEquals(String left, String right) {
+    public String exactKeyEquals(String left, String right) {
         if (!usesBinaryKeyComparison()) return left + "=" + right;
         return "(" + left + "=" + right + " AND CONVERT(" + left + " USING binary)=CONVERT(" + right + " USING binary))";
     }

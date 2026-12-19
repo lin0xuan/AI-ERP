@@ -141,7 +141,10 @@ function getTypeName(type: string) {
     refund_excess: '退款过多',
     stock_low: '库存不足',
     order_timeout: '订单超时',
-    ai_analysis: 'AI分析'
+    ai_analysis: 'AI分析',
+    business_brief: '经营简报',
+    sales_anomaly: '销售异常预警',
+    stock_forecast_alert: '库存预警'
   }
   return typeMap[type] || '系统通知'
 }
