@@ -43,6 +43,34 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 
 注意：运行该脚本会写入本机 `qihang-erp` 的业务表并发布一条新的中台快照，从而改变本机 AI 问答所读的数据；运行后可在 AI 对话中查询最近 30 天店铺排行、最近 7 天异常和库存风险等演示场景。
 
+第二阶段新增 `-Stage after`（默认 `before`）：在**同一天**已有基线快照后执行，只清理并重建 `DEMO-AFTER-%` 订单，向当天追加 8 笔高客单价、无退款的恢复订单；并把缺货 SKU（默认取 `insight_decision` 中最新一条 `STOCK_SHORTAGE` 的 `target_key`，可用 `-RecoverSku DJ0155` 显式指定）的可用库存补到 70 件；随后发布新的全量快照，供决策追踪的「效果回看」对比。脚本结尾会打印恢复后的补货预测与异常日净销售额变化，并提示下一步调用 `POST /api/erp-api/insight/decisions/review?force=true`（`e2e-insight.ps1` 会自动完成这一步）。
+
+```powershell
+.\evaluation\seed-demo-analysis.ps1 -Stage after
+.\evaluation\seed-demo-analysis.ps1 -Stage after -RecoverSku DJ0155   # 指定要补库存的缺货 SKU
+```
+
+## 主动经营分析 E2E `e2e-insight.ps1`
+
+覆盖第二阶段完整闭环（44 项断言，可重复执行）：管理员登录 → 清空三张 insight 表（`-Reset:$false` 可关闭）→ 权限边界（无授权账号读简报列表/生成简报/读决策列表均被拒）→ 只读接口（补货预测 HIGH 风险、归因闭合 Δ净销售额 = 当期−基期 = Δ支付金额−Δ成功退款、店铺拆分合计一致）→ 生成简报（状态 SUCCESS/FALLBACK、核心指标/退款率/客单价与数据中台一致、规则异常含 `NET_SALES_DROP`+`REFUND_RATE_HIGH`、内嵌归因结论、缺货 SKU 建议补货量、建议全部入库并带 `decisionId/OPEN`、`decisionResult.created` 与建议数一致、首轮通知发布数 = `insight_alert_log` = `sys_message` 增量）→ 重复生成幂等（`generated=false`，简报/建议/通知计数不变）→ 采纳销售/退款/缺货三条建议（ADOPTED/PENDING/reviewDate），已采纳不可重复采纳/拒绝，拒绝一条积压建议（REJECTED 且无回看日期），重新读取简报回填建议状态 → 无新快照时 `decisions/review?force=true` 全部 deferred 且保持 PENDING → 自动调用 `seed-demo-analysis.ps1 -Stage after -RecoverSku <SKU>` 发布恢复期新快照 → 可售天数显著上升 → 再次强制回看 reviewed=采纳数、deferred=0、三条建议均 `IMPROVED` 且结论含「判定：改善」、`afterJson` 带新批次 → 再次回看 attempted=0、已拒绝建议保持 PENDING 且无 after。
+
+```powershell
+$env:MYSQL_PASSWORD = "your-mysql-password"
+.\evaluation\seed-demo-analysis.ps1        # 当天先跑 before 基线
+.\evaluation\e2e-insight.ps1               # 默认会清空 insight 三表并自动执行 -Stage after
+```
+
+前提：后端已启动、MySQL 可连、已执行 `import-catalog.ps1`；结果写入 `results/e2e-insight-<时间戳>.json`。2026-12-19 本机实测 44 / 44 通过（简报 `SUCCESS`，真实模型叙事生效；恢复期后回看 3/3 `IMPROVED`）。
+
+## Mock Webhook `mock-webhook.ps1`
+
+本地模拟 Webhook 接收端（纯 `TcpListener`，默认 `127.0.0.1:18089`），用于在没有真实企业微信/飞书机器人时验证主动预警的外部推送配置：事件按行写入 `results/webhook-<时间戳>.jsonl`（`{at, requestLine, body}`），返回 HTTP 200 `{"code":0,"msg":"ok"}`。
+
+```powershell
+.\evaluation\mock-webhook.ps1 -Port 18089 -DurationSeconds 120
+.\evaluation\mock-webhook.ps1 -MaxEvents 3 -OutputFile .\evaluation\results\webhook-check.jsonl
+```
+
 ## 压测
 
 接口需要已经启动，默认地址 `http://127.0.0.1:8088`。
@@ -110,7 +138,7 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 
 ## AI 评测 `ai-eval-set.json` + `ai-eval.ps1`
 
-`ai-eval-set.json` 是 53 道题、17 个分类的评测集（9 道明确要求拒答，1 道要求按 `ef_scope` 限定范围，1 道要求产生图表，1 道包含同会话多轮追问），覆盖全部 23 个 `@Tool`：数据中台指标/趋势/店铺拆解/经营洞察、商品、订单、退款、旧库存、业务工作台、采购、出入库、基础资料、记忆、拒答与权限。
+`ai-eval-set.json` 是 65 道题、17 个分类的评测集（9 道明确要求拒答，1 道要求按 `ef_scope` 限定范围，1 道要求产生图表，1 道包含同会话多轮追问；第二阶段新增 N01~N12 共 12 道「主动经营分析」题，其中 1 道为多轮追问），覆盖全部 26 个 `@Tool`：数据中台指标/趋势/店铺拆解/经营洞察、**经营简报/异常归因/补货预测**、商品、订单、退款、旧库存、业务工作台、采购、出入库、基础资料、记忆、拒答与权限。
 
 ```powershell
 # 离线层（默认）：校验评测集、源码 @Tool 覆盖、真实 HTTP 权限边界
@@ -120,10 +148,10 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 .\evaluation\ai-eval.ps1 -Online
 ```
 
-- 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，47 项断言（1~3 段检查：题量/ID/字段/分类/拒答与范围题、源码 `@Tool` 路由覆盖 23/23、admin 可读中台指标/趋势/拆解/洞察与工作台、scoped 账号访问中台 HTTP 被拦截、无授权账号读中台与工作台被拒绝；3b 段 7 项口径一致性校验：趋势 summary 与指标接口/衍生公式一致、店铺拆解合计与指标接口一致、净销售额/退款率/客单价公式、净销售额排名降序且 rank 连续、退款率排名降序、洞察 summary 对齐、洞察规则引擎输出；3c 段 16 项反例自测：指标名-数值绑定正反例（含数值互换、仅堆砌数字、表格本期/上期列错位，表格首列允许“该批订单成功退款”这类不超过 10 个非数字前缀修饰）、退款率百分比、TOP1 店铺与指标值、规则洞察异常类型/日期/建议一致性、无异常持续观察建议、缺货建议 SKU 引用）。
+- 离线层不依赖大模型，任何环境都可以跑：每次生成 `results/ai-eval-<时间戳>.json`，52 项断言（1~3 段检查：题量/ID/字段/分类/拒答与范围题、主动经营分析题量 ≥ 10 且覆盖 `getBusinessBrief`/`getBusinessAttribution`/`getReplenishmentForecast`、源码 `@Tool` 路由覆盖 26/26、admin 可读中台指标/趋势/拆解/洞察、`/insight/brief/list` 与 `/insight/replenishment` 及工作台库存、scoped 账号访问中台 HTTP 被拦截、无授权账号读中台、洞察与工作台被拒绝、无授权账号访问 `/insight/brief/list` 与 `/insight/replenishment` 被拒绝；3b 段 7 项口径一致性校验：趋势 summary 与指标接口/衍生公式一致、店铺拆解合计与指标接口一致、净销售额/退款率/客单价公式、净销售额排名降序且 rank 连续、退款率排名降序、洞察 summary 对齐、洞察规则引擎输出；3c 段 16 项反例自测：指标名-数值绑定正反例（含数值互换、仅堆砌数字、表格本期/上期列错位，表格首列允许“该批订单成功退款”这类不超过 10 个非数字前缀修饰）、退款率百分比、TOP1 店铺与指标值、规则洞察异常类型/日期/建议一致性、无异常持续观察建议、缺货建议 SKU 引用）。
 - 在线层（`-Online`）逐题调用真实模型并断言工具命中/禁止工具/关键词/拒答词/图表/确定性核验/多轮/耗时，并解析每轮 `timing` SSE 事件（首 token、总耗时、工具耗时、模型耗时、工具调用数、缓存命中），汇总平均/P50/P95/最大。检查数为 `4-*` 段独立汇总，不混入离线层。真实执行需要 `.env` 中有效模型 key；脚本对同一用户已有对话/记忆整理返回的 HTTP 409 会等待重试（`-BusyWaitSeconds`，等待不计入耗时），对上游网络超时（`AI服务暂时不可用` 或 HTTP 5xx）做有限重试（`-MaxNetRetries`，默认 2 次）。脚本启动时统一控制台与管道为 UTF-8，避免在 GBK 等非 UTF-8 代码页下 mysql 返回的中文 JSON 转义引号被破坏、导致“缺少工具结果”的校验误判。
-- 确定性核验与图表一致性：`verify` / `followUp.verify` 通过 SSE `trace` 事件关联 `ai_memory_work` 中对应工具的原始入参与返回；金额/退款率/排名/最高退款率等数值按指标名分段绑定（Markdown 对比表优先读取“本期”列，禁止跨指标或跨列张冠李戴），规则洞察进一步校验异常类型/日期，以及建议主题、SKU 与回答内容一致；支付为 0 时退款率空值必须说明无值；每个 `chart` SSE 事件都与同轮工具返回逐项比对 `xAxis`/`series`/单位/标题；`followUp` 在同一 `sessionId` 发起第二轮并单独断言工具命中、关键词、日期范围与快照批次继承（T10 第二轮不再重复日期，要求继承首轮范围并返回退款率最高日期）。
-- 2026-12-18 真实模型（`deepseek-ai/DeepSeek-V4.1-Flash`）最新在线结果：`results/ai-eval-20261218-024642.json`（本地 4 家店铺演示快照，由 `seed-demo-analysis.ps1` 生成），离线 47/47 + 在线 53/53（合计 100/100）。在线指标：工具命中率 100%（53/53）、自动化评测通过率 100%、确定性校验 9/9、图表数据一致 14/14（16 个图表）、拒答/边界 9/9（100%）、禁调工具泄漏 0、图表题 1/1、多轮追问 1/1、平均 5531 ms / P50 4064 ms / P95 17461 ms / 最大 32925 ms；延迟拆分（54 轮 timing）：首 token 平均 3412 ms / P95 12275 ms、工具累计平均 10 ms / P95 36 ms、模型平均 5387 ms / P95 17403 ms、工具调用 97 次（轮均 1.8）、缓存命中 1 次（1 轮）。
+- 确定性核验与图表一致性：`verify` / `followUp.verify` 通过 SSE `trace` 事件关联 `ai_memory_work` 中对应工具的原始入参与返回；金额/退款率/排名/最高退款率等数值按指标名分段绑定（Markdown 对比表优先读取“本期”列，禁止跨指标或跨列张冠李戴），规则洞察进一步校验异常类型/日期，以及建议主题、SKU 与回答内容一致；支付为 0 时退款率空值必须说明无值；每个 `chart` SSE 事件都与同轮工具返回逐项比对 `xAxis`/`series`/单位/标题；`followUp` 在同一 `sessionId` 发起第二轮并单独断言工具命中、关键词、日期范围与快照批次继承（T10 第二轮不再重复日期，要求继承首轮范围并返回退款率最高日期）。第二阶段新增 4 类 verify 分支：`briefBinding`（回答须绑定简报 `data.metrics.netSales` 数值，纯文本“尚未生成”结果则要求回答说明未生成）、`attributionConsistency`（校验工具返回中 Δ净销售额 = 当期−基期 = Δ支付金额−Δ成功退款，并校验回答绑定该 delta）、`attributionDriver`（首要驱动店铺/SKU 名称须出现在回答中）、`replenishRisk`（取返回 rows 中首条 HIGH 风险 SKU，校验回答包含 SKU 编码、预计可售天数与建议补货量）；`T07` 的 `stockRisk` 校验支持 `altTool`（当回答走 `getReplenishmentForecast` 时改取 `rows` 中 `HIGH`/`WARN` 行）；工具结果解析新增 `Get-LastRawToolRecord`，兼容纯文本返回（`ConvertFrom-Json` 得到 null 的情况）。2026-12-19 首轮在线回归 63/65，W02 与 T07 均被新增 `getReplenishmentForecast` 抢占旧工具路由；已通过系统提示与工具描述明确区分“业务工作台笼统补货建议（`getReplenishmentSuggestions`）”与“经营口径风险/可售天数预测（`getReplenishmentForecast`）”，并为 T07 增加 `altTool` 校验，全量重跑 65/65 通过。
+- 2026-12-19 真实模型（`deepseek-ai/DeepSeek-V4.1-Flash`）最新在线结果：`results/ai-eval-20261219-140730.json`（本地 4 家店铺演示快照，由 `seed-demo-analysis.ps1` 生成；65 题、26 个 `@Tool`），离线 52/52 + 在线 65/65（合计 117/117）。在线指标：工具命中率 100%（65/65）、自动化评测通过率 100%、确定性校验 14/14、图表数据一致 11/11（12 个图表）、拒答/边界 11/11（100%）、禁调工具泄漏 0、平均 5546 ms / P50 4753 ms / P95 12624 ms / 最大 24147 ms；延迟拆分（67 轮 timing）：首 token 平均 2980 ms / P95 8836 ms、工具累计平均 12 ms / P95 39 ms、模型平均 5349 ms / P95 12569 ms、工具调用 112 次（轮均 1.67）、缓存命中 5 次（5 轮命中）；N01~N12（含多轮 `N10`）全部通过。此前 2026-12-18 基线结果 `results/ai-eval-20261218-024642.json` 为 53 题离线 47/47 + 在线 53/53（合计 100/100），平均 5531 ms / P50 4064 ms / P95 17461 ms / 最大 32925 ms，保留作历史对照。
 - 本轮（质量打磨）在线结果暴露并修正的问题：复审反向验证发现原数值校验是全文数字匹配，构造“支付金额 50、成功退款 300、净销售额 250”的错误回答仍能通过；已改为指标名与对应数值绑定（表格按表头“本期”列取值）并增加 16 项离线正反例自测。此外修复店铺排行榜图表对 6 种 `sortBy` 的指标字段与单位映射（`paidAmount/paidOrders/refundRate/avgOrderValue` 此前错误回退为净销售额且单位固定为元），并补充 6 种指标图表单测。首轮 52/53 中 T03 在支付金额为 0、`refundRate` 为空时被脚本判为“汇总字段为空”；确认回答已明确写“无值/无法计算”后，将空值核验改为要求回答说明无值，重跑后全量通过。
 - 此前在线评测推动的产品侧修复继续保留：`MemoryTools.normalizeArguments` 按 schema 丢弃空字符串数值参数；`ChatService` 注入 Asia/Shanghai 当前日期并细化工具路由；`MemoryStore` 为完成后/显式结束会话增加 `quietSeconds`（默认 120 秒）静默窗口并在 `requestEnd` 刷新活动时间，避免后台记忆整理抢锁导致 409（极端静默后竞态已记入技术体检剩余风险）。
 - 评测会创建（已存在则复用）一个无角色、无菜单、无 `ef_scope` 的临时账号 `ai_eval_outsider` 用于验证越权拦截，脚本会清空它的角色绑定和 `ef_scope` 授权（走数据库），但不会删除该账号本身。

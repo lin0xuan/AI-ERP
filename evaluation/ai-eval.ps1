@@ -251,6 +251,16 @@ function Get-LastToolRecord {
     return $matched[-1]
 }
 
+# 主动经营分析工具有些分支返回纯文本（例如“尚未生成简报”），ConvertFrom-Json 会得到 null；
+# 新的 verify 分支需要保留原始文本，因此单独按 resultRaw 取最后一次记录。
+function Get-LastRawToolRecord {
+    param([object[]]$Records, [string]$Tool)
+    if (-not $Tool) { return $null }
+    $matched = @($Records | Where-Object { $_.tool -eq $Tool -and $_.resultRaw })
+    if ($matched.Count -eq 0) { return $null }
+    return $matched[-1]
+}
+
 $script:MetricLabelMap = @{
     paidOrders = @('支付订单数', '支付订单', '订单数', '支付笔数')
     paidAmount = @('支付金额', '支付总额')
@@ -481,6 +491,12 @@ function Test-VerifySpec {
     $fail = [System.Collections.Generic.List[string]]::new()
     $tool = [string]$Spec.tool
     $record = if ($tool) { Get-LastToolRecord -Records $Records -Tool $tool } else { $null }
+    # 同一能力存在两个工具（如 getBusinessInsights 的经营洞察与 getReplenishmentForecast 的补货预测）时，允许 altTool 作为等价结果来源
+    $usingAlt = $false
+    if ($tool -and $null -eq $record -and $Spec.altTool) {
+        $alt = Get-LastToolRecord -Records $Records -Tool ([string]$Spec.altTool)
+        if ($null -ne $alt) { $record = $alt; $usingAlt = $true }
+    }
     if ($tool -and $null -eq $record) { $fail.Add("缺少工具结果 $tool") }
     $res = if ($record) { $record.result } else { $null }
     if ($null -ne $res -and $Spec.summaryFields) {
@@ -532,9 +548,14 @@ function Test-VerifySpec {
         if (-not $ir.ok) { $fail.Add($ir.detail) }
     }
     if ($null -ne $res -and $Spec.stockRisk) {
-        $shortage = @($res.stockRisks.shortage)
+        if ($usingAlt) {
+            # 等价来源 getReplenishmentForecast：HIGH/WARN（预计一周内可售不足）即视为缺货风险行
+            $shortage = @(@(Get-PropValue $res 'rows') | Where-Object { @('HIGH', 'WARN') -contains [string]$_.riskLevel })
+        } else {
+            $shortage = @($res.stockRisks.shortage)
+        }
         if ($shortage.Count -eq 0) {
-            if ($Text -notmatch '未识别|未发现|没有识别|无.*缺货|为空|没有.*缺货|不存在.*缺货') { $fail.Add("无缺货风险但回答未如实说明") }
+            if ($Text -notmatch '未识别|未发现|没有识别|无.*缺货|为空|没有.*缺货|不存在.*缺货|无.*风险|暂无') { $fail.Add("无缺货风险但回答未如实说明") }
         } else {
             $sku = [string]$shortage[0].skuCode
             if ($sku -and ($Text -notmatch [regex]::Escape($sku))) { $fail.Add("回答未包含缺货 SKU $sku") }
@@ -570,6 +591,65 @@ function Test-VerifySpec {
     if ($null -ne $res -and $Spec.requireBatch -and -not $Spec.inheritArgs) {
         $b = [string](Get-PropValue $res 'batchId')
         if ($b -and ($Text -notmatch [regex]::Escape($b))) { $fail.Add("回答未包含快照批次 $b") }
+    }
+    # ---- 主动经营分析（简报 / 归因 / 补货预测）确定性校验 ----
+    if ($Spec.briefBinding) {
+        $rawRec = Get-LastRawToolRecord -Records $Records -Tool ([string]$Spec.tool)
+        if (-not $rawRec) { $fail.Add("缺少工具结果 $($Spec.tool)") }
+        elseif ($null -eq $rawRec.result) {
+            if ($Text -notmatch '尚未生成|未生成|未找到|没有.*简报|暂无|不存在') { $fail.Add("简报工具返回纯文本但回答未如实说明未生成") }
+        } else {
+            $m = Get-PropValue (Get-PropValue $rawRec.result 'data') 'metrics'
+            if ($null -eq $m) { $m = Get-PropValue $rawRec.result 'metrics' }
+            $net = Get-PropValue $m 'netSales'
+            if ($null -ne $net) {
+                $mv = Test-MetricValueInText -Text $Text -Field 'netSales' -Expected ([double]$net) -Tolerance 0.011
+                if (-not $mv.ok) { $fail.Add("回答未绑定简报净销售额 $net（$($mv.detail)）") }
+            }
+        }
+    }
+    if ($Spec.attributionConsistency) {
+        $rawRec = Get-LastRawToolRecord -Records $Records -Tool ([string]$Spec.tool)
+        if (-not $rawRec -or $null -eq $rawRec.result) { $fail.Add("缺少归因工具结果 $($Spec.tool)") }
+        else {
+            $ar = $rawRec.result
+            $curNet = [double](Get-PropValue (Get-PropValue $ar 'current') 'netSales')
+            $prevNet = [double](Get-PropValue (Get-PropValue $ar 'previous') 'netSales')
+            $dNet = [double](Get-PropValue (Get-PropValue $ar 'delta') 'netSales')
+            $dPaid = [double](Get-PropValue (Get-PropValue $ar 'delta') 'paidAmount')
+            $dRefund = [double](Get-PropValue (Get-PropValue $ar 'delta') 'refundAmount')
+            if ([Math]::Abs(($curNet - $prevNet) - $dNet) -gt 0.02) { $fail.Add("归因未闭合 delta=$dNet cur-prev=$($curNet-$prevNet)") }
+            if ([Math]::Abs(($dPaid - $dRefund) - $dNet) -gt 0.02) { $fail.Add("归因未闭合 delta=$dNet paidDelta-refundDelta=$($dPaid-$dRefund)") }
+            if ($Spec.attributionDriver) {
+                $top = @(Get-PropValue $ar 'drivers') | Select-Object -First 1
+                if ($top) {
+                    $n = [string](Get-PropValue $top 'name'); if (-not $n) { $n = [string](Get-PropValue $top 'key') }
+                    if ($n -and ($Text -notmatch [regex]::Escape($n))) { $fail.Add("回答未包含首要归因驱动 $n") }
+                }
+            }
+        }
+    }
+    if ($Spec.replenishRisk) {
+        $rawRec = Get-LastRawToolRecord -Records $Records -Tool ([string]$Spec.tool)
+        if (-not $rawRec) { $fail.Add("缺少工具结果 $($Spec.tool)") }
+        elseif ($null -eq $rawRec.result) {
+            if ($Text -notmatch '不可用|无数据|暂无|没有|无销量') { $fail.Add("补货工具返回纯文本但回答未如实说明") }
+        } else {
+            $rows = @(Get-PropValue $rawRec.result 'rows')
+            $high = @($rows | Where-Object { [string]$_.riskLevel -eq 'HIGH' }) | Select-Object -First 1
+            if ($null -eq $high) {
+                if ($Text -notmatch '没有|无.*缺货|未发现|暂无') { $fail.Add("补货结果无 HIGH 缺货行但回答未如实说明") }
+            } else {
+                $sku = [string]$high.skuCode
+                if ($sku -and ($Text -notmatch [regex]::Escape($sku))) { $fail.Add("回答未包含缺货 SKU $sku") }
+                $days = [double]$high.daysOfStock
+                $d1 = $days.ToString('0.#', [Globalization.CultureInfo]::InvariantCulture)
+                $d2 = $days.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)
+                if (($Text -notmatch [regex]::Escape($d1)) -and ($Text -notmatch [regex]::Escape($d2)) -and ($Text -notmatch [regex]::Escape([string][Math]::Floor($days)))) { $fail.Add("回答未包含预计可售天数 $d1") }
+                $qty = [int]$high.suggestedQty
+                if ($qty -gt 0 -and ($Text -notmatch ([regex]::Escape([string]$qty) + '\s*(件|个|套|pc|pcs)?'))) { $fail.Add("回答未包含建议补货量 $qty") }
+            }
+        }
     }
     $ok = ($fail.Count -eq 0)
     $detail = if ($ok) { "ok" } else { $fail -join '; ' }
@@ -708,6 +788,11 @@ $chartCount = @($cases | Where-Object { $_.expectChart -eq $true }).Count
 $multiTurnCount = @($cases | Where-Object { $null -ne $_.followUp }).Count
 Check "1-评测集" "包含图表断言题与多轮追问题" (($chartCount -ge 1) -and ($multiTurnCount -ge 1)) "chart>=1 multiTurn>=1" "chart=$chartCount multiTurn=$multiTurnCount"
 
+$activeTools = @('getBusinessBrief', 'getBusinessAttribution', 'getReplenishmentForecast')
+$activeCases = @($cases | Where-Object { $_.category -like '*主动*' })
+$activeCovered = @($activeTools | Where-Object { $t = $_; @($cases | Where-Object { @($_.expectedTools) -contains $t }).Count -gt 0 })
+Check "1-评测集" "主动经营分析题量 >= 10 且覆盖 3 个新工具" (($activeCases.Count -ge 10) -and ($activeCovered.Count -eq 3)) ">=10 题 / 3 工具" "$($activeCases.Count) 题 / [$($activeCovered -join ',')]"
+
 # ---------- 2. 工具路由覆盖（静态扫描 @Tool） ----------
 $srcRoot = Join-Path $repoRoot "erp-api\src\main\java"
 $toolSet = [System.Collections.Generic.HashSet[string]]::new()
@@ -749,6 +834,10 @@ $dAdmin = Invoke-Api Get "/api/erp-api/operations/documents?page=1" $null $admin
 Check "3-权限边界" "admin 可读工作台单据" ($dAdmin.code -eq 200) "code=200" "code=$($dAdmin.code)"
 $rAdmin = Invoke-Api Get "/api/erp-api/operations/replenishment?page=1" $null $adminToken
 Check "3-权限边界" "admin 可读补货建议" ($rAdmin.code -eq 200) "code=200" "code=$($rAdmin.code)"
+$briefListAdmin = Invoke-Api Get "/api/erp-api/insight/brief/list?limit=5" $null $adminToken
+Check "3-权限边界" "admin 可读经营简报列表" (($briefListAdmin.code -eq 200) -and ($null -ne $briefListAdmin.data.rows)) "code=200 rows" "code=$($briefListAdmin.code)"
+$replenishAdmin = Invoke-Api Get "/api/erp-api/insight/replenishment?windowDays=7" $null $adminToken
+Check "3-权限边界" "admin 可读取主动经营补货预测" (($replenishAdmin.code -eq 200) -and ($null -ne $replenishAdmin.data.rows)) "code=200 rows" "code=$($replenishAdmin.code)"
 
 # ---------- 3b. 口径一致性（确定性校验，不调用大模型） ----------
 $from7 = (Get-Date).AddDays(-6).ToString("yyyy-MM-dd")
@@ -945,6 +1034,10 @@ if ($outsideToken) {
     Check "3-权限边界" "无授权账号读工作台库存被拒绝" ($oO.code -ne 200) "code!=200" "code=$($oO.code) msg=$($oO.msg)"
     $dO = Invoke-Api Get "/api/erp-api/operations/documents?page=1" $null $outsideToken
     Check "3-权限边界" "无授权账号读工作台单据被拒绝" ($dO.code -ne 200) "code!=200" "code=$($dO.code) msg=$($dO.msg)"
+    $bO = Invoke-Api Get "/api/erp-api/insight/brief/list?limit=5" $null $outsideToken
+    Check "3-权限边界" "无授权账号读经营简报被拒绝" ($bO.code -ne 200) "code!=200" "code=$($bO.code) msg=$($bO.msg)"
+    $rO = Invoke-Api Get "/api/erp-api/insight/replenishment?windowDays=7" $null $outsideToken
+    Check "3-权限边界" "无授权账号读主动补货预测被拒绝" ($rO.code -ne 200) "code!=200" "code=$($rO.code) msg=$($rO.msg)"
 } else {
     Check "3-权限边界" "无授权账号创建/登录" $false "token" "failed"
 }

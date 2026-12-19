@@ -1,6 +1,10 @@
 # AI ERP — AI 能力现状与未来规划
 
-> **最后更新**：2026-12-17 | **版本**：v8（AI 经营分析：问数语义层、趋势对比、图表与多轮评测）
+> **最后更新**：2026-12-19 | **版本**：v9（第二阶段：AI 主动经营分析）
+>
+> **2026-12-19 第二阶段更新**：已实现每日经营简报（确定性指标 + AI 叙事/规则模板降级）、异常归因、库存预警与补货建议、主动通知（站内消息 + SSE + 可选 Webhook）、决策追踪与效果回看，新增 3 个只读 `@Tool`（`getBusinessBrief`、`getBusinessAttribution`、`getReplenishmentForecast`，共 14 个 Tool 类 / 26 个 `@Tool`），新增 `InsightController`、`insight_brief` / `insight_alert_log` / `insight_decision` 三张表与前端「AI 经营分析」菜单（每日经营简报、决策追踪）。详见 [第二阶段实现说明](第二阶段-AI主动经营分析.md)。
+>
+> 以下 1.2~十 节为 2026-12-17 的扫描基线，工具数（23）与评测题量（53）等数字未逐项改写，最新数字以 [第二阶段实现说明](第二阶段-AI主动经营分析.md) 与 README 为准。
 >
 > 本文档基于实际代码扫描生成，确保每个 ✅/❌/⚠️ 状态与代码一致。
 >
@@ -24,6 +28,7 @@
 | AI Tool 系统 | — | 13 个 Tool 类、23 个 @Tool 方法 | ✅ 完整 | Spring AI 2.0 Tool Calling；旧业务查询工具由 `AiToolsetFactory` 每轮按 `ef_scope` 构造并过滤（admin 不过滤，未授权用户看到空结果；店铺/仓库主表按主键 id 精确匹配授权）；中台提供指标、趋势对比、店铺拆解与经营洞察 4 个只读工具 |
 | AI 评测集 | — | `evaluation/ai-eval-set.json` + `evaluation/ai-eval.ps1` | ✅ 离线 47/47 + 真实模型在线 53/53 | 53 道题覆盖全部 23 个 @Tool 与拒答/权限边界、图表和多轮追问；含 7 项离线口径一致性校验、16 项指标名-数值绑定/规则建议反例自测与 9 项在线确定性校验；离线/在线合计 100/100 |
 | AI 简报（首页） | `dashboard/index.vue` | `AiBriefController` + `AiBriefService` | ✅ 完整 | 含超时降级 |
+| AI 主动经营分析（第二阶段） | `views/insight/brief.vue`、`views/insight/decisions.vue` | `InsightController` + `insight/`（简报/归因/补货预测/推送/决策追踪/回看/定时） | ✅ 2026-12-19 完成 | 每日简报 AI 叙事+模板降级、归因闭合、库存预警与补货建议、通知去重、建议采纳/拒绝与效果回看；E2E 44/44、离线评测 52/52、在线评测 65/65（合计 117/117）；详见 [第二阶段实现说明](第二阶段-AI主动经营分析.md) |
 | 数据分析（通用） | 通过 ChatWidget 对话 | `ChatController` + 23 个 Tool | ✅ 完整 | 替代独立分析页；支持自然语言问数、时间对比、趋势/店铺排名、异常与经营建议、图表展示 |
 | 主动预警（定时扫描） | Navbar 铃铛 SSE | `MessageScheduler` | 6 类扫描会执行 | 同标题 12 小时内不重复；无默认模型时跳过 AI 扫描 |
 | 系统通知中心 | `Navbar.vue` 下拉 | `SysMessageController` | ✅ 完整 | 5 个 REST 端点 |
@@ -36,6 +41,7 @@
 | `ChatController` | 4 | SSE 流式对话、历史、会话列表、删除 |
 | `AiConfigController` | 7 | CRUD + 启用/禁用 + 默认设置 + 测试 |
 | `AiBriefController` | 1 | 获取 AI 简报 JSON |
+| `InsightController` | 10 | 第二阶段新增：简报生成/读取/列表、归因、补货预测、决策列表/详情/采纳/拒绝/回看（前缀 `/api/erp-api/insight`） |
 
 ### 1.3 Tool 系统详情
 

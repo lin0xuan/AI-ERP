@@ -4,21 +4,22 @@
 
 本项目当前基于 `qihang-erp-open 4.1.0` 继续开发，可以按下面的步骤在本地跑起来。平台拉取需要各平台自己的开放接口凭证。AI 对话里的工具目前只查询数据，不会直接改单据。
 
-## 量化结果（2026-12-18 收尾验证）
+## 量化结果（2026-12-19 收尾验证）
 
 | 验证项 | 结果 | 复现方式 |
 | --- | --- | --- |
-| 后端自动化测试 | **136 / 136 通过**（21 个测试类，含 3 组独立 MySQL 集成测试：`OperationsTest` 20、`DataCenterServiceTest` 19、`MemoryStoreIntegrationTest` 10） | `mvn -B test`，并配置 `OPERATIONS_TEST_JDBC_URL` / `DATA_CENTER_TEST_JDBC_URL` / `AI_MEMORY_TEST_JDBC_URL` |
-| 前端单测与构建 | 25 / 25 通过，生产构建通过 | `cd vue3 && npm run test:unit && npm run build` |
+| 后端自动化测试 | **178 / 178 通过**（25 个测试类，12 skipped 为既有跳过；含 3 组独立 MySQL 集成测试：`OperationsTest` 20、`DataCenterServiceTest` 19、`MemoryStoreIntegrationTest` 10；第二阶段新增 4 个 insight 测试类 20 项：`AttributionServiceTest`、`BusinessBriefServiceTest`、`BriefNarrativeServiceTest`、`InsightFlowTest`） | `mvn -B test`，并配置 `OPERATIONS_TEST_JDBC_URL` / `DATA_CENTER_TEST_JDBC_URL` / `AI_MEMORY_TEST_JDBC_URL` |
+| 前端单测与构建 | 31 / 31 通过（新增 6 项 `insightFormat.test.ts`），生产构建通过 | `cd vue3 && npm run test:unit && npm run build` |
 | 全链路业务闭环 E2E | **48 / 48 通过**（商品 → 采购审批入库 → 重复入库幂等 → 出库/取消/超量审批 → 中台同步与迟到退款增量重算 → 订单游标分页 2500 单 125 页无重复无遗漏 → 全局库存不变量） | `evaluation/e2e-closure.ps1`，结果见 `evaluation/results/e2e-closure-20261218-023510.json` |
+| 主动经营分析 E2E | **44 / 44 通过**（权限边界 → 只读简报/归因/补货预测 → 生成简报与 AI 叙事、指标/归因/库存风险一致 → 重复生成幂等 → 建议采纳/拒绝状态机 → 无新快照回看顺延 → 自动写入恢复期数据并强制回看 3/3 `IMPROVED`）；4 个迁移在真实 MySQL 幂等执行 2 轮通过；`mock-webhook.ps1` 本地冒烟通过 | `evaluation/seed-demo-analysis.ps1` + `evaluation/e2e-insight.ps1`，结果见 `evaluation/results/e2e-insight-20261219-134827.json` |
 | 写路径并发压测 | **23 / 23 通过**（2026-12-17 实测，5 个场景，响应分 200 / 2001 业务拒绝 / 其他异常三类严格断言）：同一出库单 100 并发仅 1 成功、99 业务拒绝、0 异常（P99 48.6 ms）；同一采购单 100 并发仅 1 成功、99 业务拒绝、0 异常（P99 40.7 ms）；100 张出库单抢 10 件库存 10 成功、90 业务拒绝、0 异常（P99 44.7 ms），无超卖无负库存；同一 requestKey 100 并发 100 成功、库中 1 行（P99 30.2 ms）；订单分页 200 次 P99 26.4 ms | `evaluation/concurrency-stress.ps1`，报告见 `evaluation/results/concurrency-report-*.md` |
 | 百万级订单分页基准 | **1,000,000 单**：OFFSET 随机页 200/200 成功，平均 960.7 ms、P50 935.0 ms、P95 1697.8 ms、P99 1878.0 ms、最大 2098.0 ms；深分页（页号 ≥ 90000，20 次）OFFSET 平均 2000.9 ms / P95 2238.7 ms，游标 `(create_time, id)` 平均 7.7 ms / P95 8.4 ms（约 259.9 倍），同页 ID 5/5 一致；游标首页含 total 162.3 ms | `evaluation/pagination-benchmark.ps1`，在独立测试库（127.0.0.1:23316 / `ci_qihang`）执行，报告见 `evaluation/results/pagination-benchmark-20261218-030454.md` |
-| AI 评测集（离线 + 真实模型在线） | **100 / 100 通过**：离线层 47 / 47（53 题覆盖全部 23 个 `@Tool`、17 个分类、9 道拒答题、1 道 scoped 题、1 道图表题、1 道多轮追问 + HTTP 权限边界 + 7 项中台口径一致性校验 + 16 项指标名-数值绑定与规则建议反例自测）；在线层（DeepSeek-V4.1-Flash）**53 / 53 通过**，工具命中率 100%、自动化评测通过率 100%、确定性校验 9 / 9、图表数据一致性 14 / 14（16 个图表）、拒答/边界 9 / 9、禁调工具泄漏 0、图表题 1 / 1、多轮追问 1 / 1、平均 5531 ms / P50 4064 ms / P95 17461 ms / 最大 32925 ms；延迟拆分（54 轮 timing）：首 token 平均 3412 ms / P95 12275 ms、工具累计平均 10 ms / P95 36 ms、模型平均 5387 ms / P95 17403 ms、工具调用 97 次（轮均 1.8）、缓存命中 1 次（1 轮） | `evaluation/ai-eval.ps1`；加 `-Online` 跑真实问答，结果见 `evaluation/results/ai-eval-20261218-024642.json` |
+| AI 评测集（离线 + 真实模型在线） | **117 / 117 通过**：离线层 52 / 52（65 题覆盖全部 26 个 `@Tool`、17 个分类、9 道拒答题、1 道 scoped 题、1 道图表题、1 道多轮追问；第二阶段新增 N01~N12 共 12 道“主动经营分析”题及对应权限/覆盖检查 + 4 类新 verify 分支 + 16 项指标名-数值绑定与规则建议反例自测）；在线层（DeepSeek-V4.1-Flash）**65 / 65 通过**，工具命中率 100%、自动化评测通过率 100%、确定性校验 14 / 14、图表数据一致 11 / 11（12 个图表）、拒答/边界 11 / 11（100%）、禁调工具泄漏 0；平均 5546 ms / P50 4753 ms / P95 12624 ms / 最大 24147 ms；延迟拆分（67 轮 timing）：首 token 平均 2980 ms / P95 8836 ms、工具累计平均 12 ms / P95 39 ms、模型平均 5349 ms / P95 12569 ms、工具调用 112 次（轮均 1.67）、缓存命中 5 次（5 轮） | `evaluation/ai-eval.ps1`；加 `-Online` 跑真实问答，结果见 `evaluation/results/ai-eval-20261219-140730.json` |
 | 数仓 DQ 告警通道 | 自测通过：飞书 / 钉钉加签 / 企微三种请求体 + 失败推送 | `python warehouse/dq/alert.py --selftest` |
 | 备份、监控与故障恢复 | 备份成功（约 9.8 MB，SHA256 校验）、恢复演练成功（临时库逐表行数一致：`o_order=2500 / sys_user=4 / dc_job=35 / dc_fact=7461`）、`monitor.ps1` 单轮健康探针通过并写 JSONL；方案与 4.1–4.8 恢复场景见运维手册；CI 已加入真实 MySQL 备份恢复演练与监控冒烟 | `ops/backup/backup-mysql.ps1`、`ops/backup/backup-restore-drill.ps1`、`ops/monitor/monitor.ps1`、`docs/运维手册-备份监控与故障恢复.md` |
-| CI | `.github/workflows/ci.yml` 四个 job：后端（MySQL 8.4 服务容器 + 集成测试 136 项）/ 端到端（MySQL + Redis 容器：导库建表 → 启后端 → 导入 2500 单 → E2E 48 项 + 健康检查与监控冒烟 + 备份恢复演练 + AI 离线 47 项 + 并发 23 项）/ 前端（单测 + 构建）/ 数仓（编译 + 规则文件 + 告警自测） | 已在 GitHub Actions 跑通，四个 job 全绿（2026-12-18，含健康检查与备份恢复演练） |
+| CI | `.github/workflows/ci.yml` 四个 job：后端（MySQL 8.4 服务容器 + 集成测试 178 项）/ 端到端（MySQL + Redis 容器：导库建表 → 启后端 → 导入 2500 单 → E2E 48 项 + 主动经营分析演示数据与 E2E 44 项 + 健康检查与监控冒烟 + 备份恢复演练 + AI 离线 52 项 + 并发 23 项）/ 前端（单测 + 构建）/ 数仓（编译 + 规则文件 + 告警自测） | 2026-12-18 已在 GitHub Actions 跑通四个 job；2026-12-19 已更新 CI 配置并在本地逐项实测通过（新增 insight 迁移挂载与演示数据/E2E、AI 离线 52 项） |
 
-体检与复审发现并修复的真实缺陷：MySQL `tinyint(1)` 被 Connector/J 映射为 `Boolean` 导致数据中台同步与采购入库在真实 MySQL 上必然失败（`DataCenterService` / `StockLedgerService` 数值解析已兼容）；`docker-compose.yml` 漏挂系统配置菜单迁移。AI 旧业务查询工具全部接入 `ef_scope` 行级数据范围，其中店铺主表（`o_shop`）与仓库主表（`erp_warehouse`）按主键 `id` 匹配授权，单店铺/单仓库授权不会看到同商户的其它店铺/仓库。在线评测阶段又修复 3 处问题：模型给可选数值参数传空字符串导致工具调用转换失败（`MemoryTools.normalizeArguments` 按工具 schema 丢弃空串数值参数）、系统提示缺少当前日期且工具路由易误选（补充路由规则并注入 Asia/Shanghai 当前日期）、评测脚本对 SSE step 事件二次解析失败。另修复后台记忆整理在用户下一轮提问时抢锁导致 409：完成后/显式结束的会话增加 `quietSeconds`（默认 120 秒）静默窗口，并在结束信号时刷新活动时间。2026-12-17 经营分析扩展新增趋势/周期对比、店铺拆解、确定性异常与库存风险洞察 3 个中台只读接口与 4 个 AI 工具（含原指标工具），AI 回复支持 SSE 图表事件与 ECharts 折线/柱状图展示。本轮质量打磨修复店铺排行榜图表对 6 种排序指标的数据字段与单位映射（退款率图表按百分比保留两位展示、空值保留为空），并补齐 6 种指标图表单测；评测脚本增加离线口径一致性校验与在线确定性校验（回答数值、排名、规则建议、图表数据与工具返回一致、多轮日期与快照批次继承），并将“回答正确率”统一改称为“自动化评测通过率”。详见 [技术体检报告](docs/技术体检-20261217.md)、[数据口径边界](docs/数据口径边界-数据中台与数仓.md)、[数据中台](docs/数据中台.md)。2026-12-18 后续计划收尾：数据中台同步默认按支付日分区增量并处理迟到退款重算（支持 `?mode=full` 全量对账）；订单新增 `/order/cursor` 游标分页（`(create_time, id)` 复合索引），保留 `/order/list` 的 OFFSET 基准；AI 链路新增每轮 `timing` 首 token/工具/模型耗时拆分、`ai_trace_run` 延迟列与同轮/短 TTL 工具结果缓存；新增 `/api/ops/health` 健康检查、备份/恢复演练/监控脚本与 [运维手册](docs/运维手册-备份监控与故障恢复.md)，并补齐三份幂等数据库迁移。本轮还修复游标 SQL 在无过滤条件时缺少 `WHERE` 的 500 错误、健康检查被 JWT 过滤器拦截返回 401 的问题，以及评测脚本在非 UTF-8 控制台下解析 mysql 中文结果是确定性校验误判的问题。
+体检与复审发现并修复的真实缺陷：MySQL `tinyint(1)` 被 Connector/J 映射为 `Boolean` 导致数据中台同步与采购入库在真实 MySQL 上必然失败（`DataCenterService` / `StockLedgerService` 数值解析已兼容）；`docker-compose.yml` 漏挂系统配置菜单迁移。AI 旧业务查询工具全部接入 `ef_scope` 行级数据范围，其中店铺主表（`o_shop`）与仓库主表（`erp_warehouse`）按主键 `id` 匹配授权，单店铺/单仓库授权不会看到同商户的其它店铺/仓库。在线评测阶段又修复 3 处问题：模型给可选数值参数传空字符串导致工具调用转换失败（`MemoryTools.normalizeArguments` 按工具 schema 丢弃空串数值参数）、系统提示缺少当前日期且工具路由易误选（补充路由规则并注入 Asia/Shanghai 当前日期）、评测脚本对 SSE step 事件二次解析失败。另修复后台记忆整理在用户下一轮提问时抢锁导致 409：完成后/显式结束的会话增加 `quietSeconds`（默认 120 秒）静默窗口，并在结束信号时刷新活动时间。2026-12-17 经营分析扩展新增趋势/周期对比、店铺拆解、确定性异常与库存风险洞察 3 个中台只读接口与 4 个 AI 工具（含原指标工具），AI 回复支持 SSE 图表事件与 ECharts 折线/柱状图展示。本轮质量打磨修复店铺排行榜图表对 6 种排序指标的数据字段与单位映射（退款率图表按百分比保留两位展示、空值保留为空），并补齐 6 种指标图表单测；评测脚本增加离线口径一致性校验与在线确定性校验（回答数值、排名、规则建议、图表数据与工具返回一致、多轮日期与快照批次继承），并将“回答正确率”统一改称为“自动化评测通过率”。详见 [技术体检报告](docs/技术体检-20261217.md)、[数据口径边界](docs/数据口径边界-数据中台与数仓.md)、[数据中台](docs/数据中台.md)。2026-12-18 后续计划收尾：数据中台同步默认按支付日分区增量并处理迟到退款重算（支持 `?mode=full` 全量对账）；订单新增 `/order/cursor` 游标分页（`(create_time, id)` 复合索引），保留 `/order/list` 的 OFFSET 基准；AI 链路新增每轮 `timing` 首 token/工具/模型耗时拆分、`ai_trace_run` 延迟列与同轮/短 TTL 工具结果缓存；新增 `/api/ops/health` 健康检查、备份/恢复演练/监控脚本与 [运维手册](docs/运维手册-备份监控与故障恢复.md)，并补齐三份幂等数据库迁移。本轮还修复游标 SQL 在无过滤条件时缺少 `WHERE` 的 500 错误、健康检查被 JWT 过滤器拦截返回 401 的问题，以及评测脚本在非 UTF-8 控制台下解析 mysql 中文结果是确定性校验误判的问题。2026-12-19 完成第二阶段「AI 主动经营分析」：新增每日经营简报（确定性指标 + 异常 + 归因 + 库存风险 + 规则建议，AI 叙事带数字校验与降级）、异常归因（Δ净销售额 = Δ支付金额 − Δ成功退款，店铺/SKU/退款量效应与分母效应）、补货预测（可售天数、HIGH/WARN/OVERSTOCK 风险与建议补货量）、站内/Webhook 预警推送、决策追踪（建议采纳/拒绝、7 天回看、IMPROVED/NO_CHANGE/WORSENED/INSUFFICIENT_DATA 效果判定），并接入 3 个 AI 只读工具（`getBusinessBrief`、`getBusinessAttribution`、`getReplenishmentForecast`）、2 个前端页面（每日经营简报、决策追踪）与 5 条菜单权限（2181~2185）。本轮在线评测首轮 63/65 暴露新增工具抢占旧路由（W02/T07），已通过系统提示与工具描述区分两种补货口径，并给 T07 增加 `altTool` 校验后全量重跑 65/65 通过。详见 [第二阶段-AI主动经营分析](docs/第二阶段-AI主动经营分析.md)。
 
 ## 项目状态
 
@@ -49,7 +50,8 @@
 
 - 使用自然语言查询订单、商品、库存、售后和采购数据
 - AI 智能经营分析：自然语言问数（趋势、周期对比、店铺排名、异常与经营建议）、同会话多轮追问、SSE 图表事件与 ECharts 折线/柱状图展示；利润/成本/毛利不在口径内，回答需明确说明不可用
-- 基于 Spring AI `@Tool` 的查询工具（23 个只读工具）。对话不会直接创建或修改单据
+- AI 主动经营分析（第二阶段）：每日经营简报自动生成（指标卡、环比、店铺柱状图、异常与店铺/SKU/退款结构归因、缺货/积压风险、行动建议采纳/拒绝）、决策追踪与效果回看、站内通知与 Webhook 预警；支持按日期/店铺/批次查询，AI 叙事失败自动降级规则模板；只给建议不写业务单据。[详细说明](docs/第二阶段-AI主动经营分析.md)
+- 基于 Spring AI `@Tool` 的查询工具（26 个只读工具）。对话不会直接创建或修改单据
 - SSE 流式对话与浏览器实时通知
 - 多轮历史恢复、用户隔离、短期摘要、长期事实与工作记录；支持记忆更新、版本追溯、空闲整理和遗忘。部署、向量检索配置与验证见 [AI 对话记忆](docs/AI对话记忆.md)
 - 定时扫描销售额为零、发货积压、退款过多、库存不足和发货超时。阈值可在系统参数里用 `alert.ship.pending.min`、`alert.refund.excess.min`、`alert.ship.timeout.hours`、`alert.stock.max.per.run` 覆盖
@@ -291,6 +293,10 @@ cd vue3 && npm run build
 
 ## 后续计划
 
+已完成（2026-12-19）：
+
+- AI 主动经营分析：每日经营简报（AI 叙事 + 确定性指标/异常/归因/补货预测）、站内与 Webhook 预警、决策追踪与效果回看、前端简报/决策页、5 条菜单权限、演示数据与 44 项 E2E、3 个 AI 只读工具与 N01~N12 评测题；详见 [第二阶段-AI主动经营分析](docs/第二阶段-AI主动经营分析.md)
+
 已完成（2026-12-18）：
 
 - 数据中台按支付日分区增量同步，并处理迟到退款重算（支持 `?mode=full` 全量对账）
@@ -300,9 +306,10 @@ cd vue3 && npm run build
 
 暂缓：
 
+- 真实店铺授权与第三方电商平台正式接入（保留 Mock、接口与配置扩展能力）
+- 生产环境部署、容量验收与高可用基础设施（备份、监控与故障恢复基础设施见 [运维手册](docs/运维手册-备份监控与故障恢复.md)）
 - 补充 AI 在线评测的人工抽样 / 语义评估，与自动化断言互补
 - 接入 Shopify 公开应用 OAuth
-- 完善生产部署（备份、监控与故障恢复基础设施见 [运维手册](docs/运维手册-备份监控与故障恢复.md)）
 
 ## 上游项目与修改说明
 

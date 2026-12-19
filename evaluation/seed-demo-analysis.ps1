@@ -10,7 +10,10 @@
 #
 # 用法：
 #   $env:MYSQL_PASSWORD = "your-mysql-password"
-#   .\evaluation\seed-demo-analysis.ps1
+#   .\evaluation\seed-demo-analysis.ps1                  # before：重建演示数据并发布基线快照
+#   .\evaluation\seed-demo-analysis.ps1 -Stage after     # after：当天恢复销售 + 给缺货 SKU 补库存，发布新快照用于决策回看
+#
+# 注意：-Stage after 需与 before 在同一天执行（决策回看窗口是“异常日之后 3 天”，恢复订单写在今天）。
 param(
     [string]$BaseUrl = "http://127.0.0.1:8088",
     [string]$Username = "admin",
@@ -22,11 +25,14 @@ param(
     [string]$MysqlPassword = $env:MYSQL_PASSWORD,
     [string]$Database = "qihang-erp",
     [int]$Days = 33,
+    [ValidateSet("before", "after")]
+    [string]$Stage = "before",
+    [string]$RecoverSku = "",
     [switch]$NoSync
 )
 
 $ErrorActionPreference = "Stop"
-if (-not $MysqlPassword) { throw "请先设置环境变量 MYSQL_PASSWORD" }
+if (-not $MysqlPassword -and -not $PSBoundParameters.ContainsKey('MysqlPassword')) { throw "请先设置环境变量 MYSQL_PASSWORD，或显式传入 -MysqlPassword（空密码测试库传 -MysqlPassword `"`"）" }
 if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -ErrorAction SilentlyContinue)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
 
 function Invoke-Sql {
@@ -69,6 +75,117 @@ function Invoke-Api {
 }
 
 function Ok([object]$r) { return ($null -ne $r) -and ($r.code -eq 200) }
+
+# ============================================================================
+# Stage=after：决策回看用的“恢复期”数据（不重建基线，只在当天追加恢复订单并补库存）
+#   - 恢复销售：当天追加 8 笔较高客单价订单（无退款），抬高异常日之后 3 天窗口的日均净销售额；
+#   - 恢复库存：把基线简报中缺货风险 SKU（来自 insight_decision）的可用库存补到 70 件左右；
+#   - 发布新的全量快照，供 POST /api/erp-api/insight/decisions/review?force=true 回看效果。
+# ============================================================================
+if ($Stage -eq "after") {
+    $todayLocal = [DateTime]::UtcNow.AddHours(8).Date
+    $today = $todayLocal.ToString("yyyy-MM-dd")
+    $anchor = $todayLocal.AddDays(-2).ToString("yyyy-MM-dd")
+
+    $shortageSkuCode = $RecoverSku
+    if (-not $shortageSkuCode) {
+        $shortageSkuCode = Sql-Scalar "SELECT target_key FROM insight_decision WHERE source_type='STOCK_SHORTAGE' AND target_key<>'' ORDER BY id DESC LIMIT 1"
+    }
+    if (-not $shortageSkuCode) {
+        $shortageSkuCode = Sql-Scalar "SELECT sku_code FROM o_goods_inventory WHERE is_delete=0 AND sku_code LIKE 'DJ%' AND quantity>0 ORDER BY quantity ASC LIMIT 1"
+    }
+    if (-not $shortageSkuCode) { throw "找不到缺货演示 SKU，请先执行 -Stage before（默认阶段）" }
+
+    Write-Host ("after 阶段：清理旧的 DEMO-AFTER- 恢复数据…（缺货恢复 SKU {0}，异常日 {1}）" -f $shortageSkuCode, $anchor)
+    [void](Invoke-Sql @"
+DELETE FROM oms_shop_order_item WHERE order_id LIKE 'DEMO-AFTER-%';
+DELETE FROM oms_shop_refund WHERE after_id LIKE 'DEMO-AFTER-%' OR order_id LIKE 'DEMO-AFTER-%';
+DELETE FROM oms_shop_order WHERE order_id LIKE 'DEMO-AFTER-%';
+"@)
+
+    $shops = @(Invoke-Sql "SELECT id, type FROM o_shop WHERE remark='demo-seed' ORDER BY id")
+    $shopDefs = @()
+    foreach ($line in $shops) {
+        $p = [string]$line -split "`t", 2
+        if ($p.Count -eq 2) { $shopDefs += [pscustomobject]@{ id = [long]$p[0]; shopType = [int]$p[1] } }
+    }
+    if ($shopDefs.Count -eq 0) { throw "找不到演示店铺（remark='demo-seed'），请先执行 -Stage before" }
+
+    $goods = @(Invoke-Sql "SELECT i.sku_code, REPLACE(i.goods_name, '\t', ' '), COALESCE(g.retail_price, 29.90), i.quantity FROM o_goods_inventory i LEFT JOIN o_goods g ON g.id=i.goods_id WHERE i.is_delete=0 AND i.sku_code LIKE 'DJ%' AND i.quantity>0 AND i.sku_code<>'$shortageSkuCode' AND COALESCE(g.retail_price,0) BETWEEN 5 AND 120 ORDER BY COALESCE(g.retail_price,0) DESC, i.sku_code LIMIT 40")
+    $skuRows = foreach ($line in $goods) {
+        $p = [string]$line -split "`t", 4
+        if ($p.Count -lt 4) { continue }
+        [pscustomobject]@{ sku = $p[0]; name = $p[1]; price = [double]$p[2]; stock = [int]$p[3] }
+    }
+    $skuRows = @($skuRows)
+    if ($skuRows.Count -lt 3) { throw "可用高价演示 SKU 不足，请先执行 evaluation/import-catalog.ps1" }
+
+    # 当天 08:00~20:59 之间写入 8 笔恢复订单（每笔 1 个高价 SKU × 3~5 件，无退款）
+    $rng = [System.Random]::new(20261219)
+    $orders = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt 8; $i++) {
+        $sku = $skuRows[$i % [Math]::Min(8, $skuRows.Count)]
+        $qty = 3 + $rng.Next(0, 3)
+        $unitCents = [int][Math]::Round([double]$sku.price * 100)
+        $epoch = [DateTimeOffset]::new($todayLocal.Year, $todayLocal.Month, $todayLocal.Day, 8 + $i, 15, 0, [TimeSpan]::FromHours(8)).ToUnixTimeSeconds()
+        $orders.Add([pscustomobject]@{
+            orderId = ("DEMO-AFTER-{0}-{1:D3}" -f $todayLocal.ToString("yyyyMMdd"), ($i + 1))
+            shop = $shopDefs[$i % $shopDefs.Count]; sku = $sku; qty = $qty; epoch = $epoch; amount = $unitCents * $qty
+        })
+    }
+
+    $orderRows = New-Object System.Collections.Generic.List[string]
+    $itemRows = New-Object System.Collections.Generic.List[string]
+    foreach ($o in $orders) {
+        $s = $o.shop
+        $amount = [int]$o.amount
+        $orderRows.Add(("({0},0,{1},{2},{3},3,{4},{4},{4},0)" -f (Sql-Quote $o.orderId), $s.id, $s.shopType, $o.epoch, $amount))
+        $salePrice = [int]($amount / $o.qty)
+        $itemRows.Add(("(0,{0},{1},{2},0,{3},{4},{5},{6},{7},{8},{9},{10},3,NOW())" -f $s.id, $s.shopType, (Sql-Quote $o.orderId), (Sql-Quote ("SKU-" + $o.sku.sku)), (Sql-Quote ("SPU-" + $o.sku.sku)), (Sql-Quote $o.sku.sku), (Sql-Quote $o.sku.name), $o.qty, $salePrice, $amount, $o.epoch))
+    }
+    $sql = New-Object System.Text.StringBuilder
+    [void]$sql.AppendLine("SET NAMES utf8mb4;")
+    [void]$sql.AppendLine("INSERT INTO oms_shop_order (order_id, merchant_id, shop_id, shop_type, pay_time, order_status, goods_amount, order_amount, payment_amount, order_mode) VALUES " + ($orderRows -join ",") + ";")
+    [void]$sql.AppendLine("INSERT INTO oms_shop_order_item (merchant_id, shop_id, shop_type, order_id, shop_order_id, sku_id, product_id, sku_code, title, quantity, sale_price, item_amount, order_time, order_status, create_on) VALUES " + ($itemRows -join ",") + ";")
+
+    # 给缺货 SKU 补库存：合计可用库存补到 70 件（按“可用 + 增量”写到库存最小的一行，保持 available=quantity-locked）
+    $skuLiteral = Sql-Quote $shortageSkuCode
+    $totalStock = [int](Sql-Scalar "SELECT COALESCE(SUM(available_quantity),0) FROM o_goods_inventory WHERE is_delete=0 AND sku_code=$skuLiteral")
+    $targetRow = [long](Sql-Scalar "SELECT id FROM o_goods_inventory WHERE is_delete=0 AND sku_code=$skuLiteral ORDER BY available_quantity ASC, id ASC LIMIT 1")
+    $delta = [Math]::Max(0, 70 - $totalStock)
+    if ($targetRow -gt 0 -and $delta -gt 0) {
+        [void]$sql.AppendLine(("UPDATE o_goods_inventory SET quantity=quantity+{0}, available_quantity=available_quantity+{0} WHERE id={1};" -f $delta, $targetRow))
+    }
+
+    $sqlTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ai-erp-demo-after-{0}.sql" -f [Guid]::NewGuid().ToString("N"))
+    [System.IO.File]::WriteAllText($sqlTmp, $sql.ToString(), (New-Object System.Text.UTF8Encoding $false))
+    try {
+        Get-Content -LiteralPath $sqlTmp -Raw -Encoding UTF8 | & $MysqlPath "--host=$MysqlHost" "--port=$MysqlPort" "--user=$MysqlUser" "--password=$MysqlPassword" "--protocol=TCP" "--default-character-set=utf8mb4" $Database 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "恢复期演示数据写入失败（退出码 $LASTEXITCODE）" }
+    } finally {
+        Remove-Item -LiteralPath $sqlTmp -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host ("已写入恢复期数据：今天 {0} 追加 {1} 笔订单（无退款）；SKU {2} 可用库存 {3} → {4} 件" -f $today, $orders.Count, $shortageSkuCode, $totalStock, ($totalStock + $delta))
+    if ($NoSync) { Write-Host "已跳过数据中台同步（-NoSync）"; exit 0 }
+
+    $login = Invoke-Api Post "/api/sys-api/login" @{ username = $Username; password = $Password; code = ""; uuid = "" }
+    if (-not $login.token) { throw "管理员登录失败：$($login.msg)" }
+    $token = [string]$login.token
+    $sync = Invoke-Api Post "/api/erp-api/data-center/sync?mode=full" $null $token
+    if (-not (Ok $sync) -or "$($sync.data.status)" -ne "SUCCESS") { throw "数据中台同步失败：$($sync.msg) status=$($sync.data.status)" }
+    Write-Host ("恢复期快照已发布：batch={0} rows={1} issues={2}" -f $sync.data.id, $sync.data.row_count, $sync.data.issue_count)
+
+    # 输出预期效果，便于人工/脚本对照
+    $replenish = Invoke-Api Get "/api/erp-api/insight/replenishment?windowDays=7" $null $token
+    if (Ok $replenish) {
+        $hit = @($replenish.data.rows | Where-Object { $_.skuCode -eq $shortageSkuCode }) | Select-Object -First 1
+        if ($hit) { Write-Host ("恢复后补货预测：SKU {0} 可用库存 {1} 件，预计可售 {2} 天，风险 {3}" -f $hit.skuCode, $hit.availableStock, $hit.daysOfStock, $hit.riskLevel) }
+    }
+    $attr = Invoke-Api Get "/api/erp-api/insight/attribution?date=$anchor" $null $token
+    if (Ok $attr) { Write-Host ("异常日 {0} 净销售额变化：{1}（{2}）" -f $anchor, $attr.data.delta.netSales, $attr.data.delta.netSalesChangeRate) }
+    Write-Host "预期：调用 POST /api/erp-api/insight/decisions/review?force=true 后，销售类建议（净销售额下滑/退款率偏高）与库存缺货建议效果应为 IMPROVED。"
+    exit 0
+}
 
 # ---------- 1. 基础检查：商品与库存 ----------
 $goods = @(Invoke-Sql "SELECT i.sku_code, REPLACE(i.goods_name, '\t', ' '), COALESCE(g.retail_price, 29.90), i.quantity FROM o_goods_inventory i LEFT JOIN o_goods g ON g.id=i.goods_id WHERE i.is_delete=0 AND i.sku_code LIKE 'DJ%' AND i.quantity>0 AND COALESCE(g.retail_price,0) BETWEEN 5 AND 120 ORDER BY i.sku_code")
