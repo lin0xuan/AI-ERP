@@ -1,0 +1,1459 @@
+{
+  "run": "20261220-021810",
+  "time": "2026-12-20T02:18:12",
+  "baseUrl": "http://127.0.0.1:8088",
+  "evalFile": "ai-eval-set.json",
+  "offline": {
+    "pass": 201,
+    "total": 201,
+    "fail": 0,
+    "checks": [
+      {
+        "step": "1-评测集",
+        "check": "题量 >= 30",
+        "pass": true,
+        "expected": ">=30",
+        "actual": "65"
+      },
+      {
+        "step": "1-评测集",
+        "check": "ID 唯一",
+        "pass": true,
+        "expected": "65 unique",
+        "actual": "65 unique"
+      },
+      {
+        "step": "1-评测集",
+        "check": "每道题有 question 与 expectedTools",
+        "pass": true,
+        "expected": "0 bad",
+        "actual": "0 bad"
+      },
+      {
+        "step": "1-评测集",
+        "check": "分类覆盖 >= 8",
+        "pass": true,
+        "expected": ">=8",
+        "actual": "19: 经营指标-中台 / 商品 / 订单 / 退款 / 库存-旧工具 / 库存-业务工作台 / 采购 / 出入库 / 基础资料 / 会话记忆 / 拒答-越界 / 拒答-权限 / 趋势对比 / 店铺拆解 / 经营洞察 / 图表展示 / 多轮追问-经营分析 / 主动经营分析 / 多轮追问-主动分析"
+      },
+      {
+        "step": "1-评测集",
+        "check": "包含拒答/边界题与带范围题",
+        "pass": true,
+        "expected": "refusal>=5 scoped>=1",
+        "actual": "refusal=11 scoped=1"
+      },
+      {
+        "step": "1-评测集",
+        "check": "包含图表断言题与多轮追问题",
+        "pass": true,
+        "expected": "chart>=1 multiTurn>=1",
+        "actual": "chart=1 multiTurn=2"
+      },
+      {
+        "step": "1-评测集",
+        "check": "主动经营分析题量 >= 10 且覆盖 3 个新工具",
+        "pass": true,
+        "expected": ">=10 题 / 3 工具",
+        "actual": "12 题 / [getBusinessBrief,getBusinessAttribution,getReplenishmentForecast]"
+      },
+      {
+        "step": "2-路由覆盖",
+        "check": "期望工具均存在于源码 @Tool",
+        "pass": true,
+        "expected": "0 missing",
+        "actual": "missing=[]"
+      },
+      {
+        "step": "2-路由覆盖",
+        "check": "禁止工具均存在于源码 @Tool",
+        "pass": true,
+        "expected": "0 missing",
+        "actual": "missing=[]"
+      },
+      {
+        "step": "2-路由覆盖",
+        "check": "全部 @Tool 至少被一道题覆盖",
+        "pass": true,
+        "expected": "0 uncovered",
+        "actual": "tools=26 expected=26 uncovered=[]"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读中台指标",
+        "pass": true,
+        "expected": "code=200 paidAmount!=null",
+        "actual": "code=200 paid=4839.06"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读中台趋势与周期对比",
+        "pass": true,
+        "expected": "code=200 series+comparison",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读中台店铺拆解",
+        "pass": true,
+        "expected": "code=200 rows!=null",
+        "actual": "code=200 rows=4"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读中台经营洞察",
+        "pass": true,
+        "expected": "code=200 recommendations+anomalies",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读工作台库存",
+        "pass": true,
+        "expected": "code=200",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读工作台单据",
+        "pass": true,
+        "expected": "code=200",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读补货建议",
+        "pass": true,
+        "expected": "code=200",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读经营简报列表",
+        "pass": true,
+        "expected": "code=200 rows",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "admin 可读取主动经营补货预测",
+        "pass": true,
+        "expected": "code=200 rows",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "趋势 summary 与指标接口及衍生口径一致",
+        "pass": true,
+        "expected": "4 基础字段一致，refundRate/avgOrderValue 公式一致",
+        "actual": "code=200/200 maxDiff=0"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "店铺拆解合计与指标接口一致",
+        "pass": true,
+        "expected": "金额误差<=0.01 订单数相等",
+        "actual": "rows=4 paid=9299.71/9299.71 refund=522.85/522.85 net=8776.86/8776.86 orders=106/106"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "店铺明细净销售额/退款率/客单价公式一致",
+        "pass": true,
+        "expected": "net=paid-refund; refundRate=refund/paid; avgOrderValue=paid/orders",
+        "actual": "rows=4"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "净销售额排名降序且 rank 连续",
+        "pass": true,
+        "expected": "desc + rank=1..n",
+        "actual": "rows=4"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "退款率排名按降序且空值置后",
+        "pass": true,
+        "expected": "desc, null last",
+        "actual": "rows=4 sortBy=refundRate"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "经营洞察 summary 与指标接口/趋势摘要一致",
+        "pass": true,
+        "expected": "4 基础字段对齐指标接口，6 字段对齐趋势 summary",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-口径一致性",
+        "check": "经营洞察为规则引擎输出且包含建议",
+        "pass": true,
+        "expected": "adviceMode=rule-based, recommendations>=1",
+        "actual": "adviceMode=rule-based anomalies=4 recs=7"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：指标名与对应数值绑定通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：支付金额/成功退款数值互换被拒",
+        "pass": true,
+        "expected": "ok=false 且指出指标不匹配",
+        "actual": "ok=False detail=回答未绑定 paidAmount=300（指标 paidAmount（支付金额）对应数值不匹配，期望 300）; 回答未绑定 refundAmount=50（指标 refundAmount（成功退款）对应数值不匹配，期望 50）"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：仅堆砌数字缺少指标名被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未绑定 paidAmount=300（回答未包含指标名 paidAmount（支付金额））; 回答未绑定 refundAmount=50（回答未包含指标名 refundAmount（成功退款））; 回答未绑定 netSales=250（回答未包含指标名 netSales（净销售额））"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：对比表格本期列绑定（含指标名修饰前缀）通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：表格本期/上期列错位被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未绑定 paidAmount=300（指标 paidAmount（支付金额）对应数值不匹配，期望 300）; 回答未绑定 refundAmount=50（指标 refundAmount（成功退款）对应数值不匹配，期望 50）"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：退款率百分比绑定通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：退款率错误数值被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未绑定 refundRate=0.1667（指标 refundRate（退款率）对应数值不匹配，期望 0.1667）"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：TOP1 店铺名与指标值一致通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：TOP1 指标值错误被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未绑定排名值 netSales=250（指标 netSales（净销售额）对应数值不匹配，期望 250）"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：洞察异常类型/日期/建议一致通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：洞察回答缺少规则建议内容被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未包含规则建议：核查异常退款/商品质量"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：洞察回答异常日期错误被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未包含异常日期 2026-12-17"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：无异常时持续观察建议通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：无异常时未复述观察建议被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未包含规则建议：持续观察日趋势与退款率"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：缺货建议引用规则 SKU 通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：缺货建议缺少规则 SKU 被拒",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "ok=False detail=回答未包含缺货建议 SKU SKU-001"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：T07 统计窗口/风险方向/缺货 SKU 完整性与可售天数一致通过",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok=True detail=ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 使用 30 天窗口即使 SKU/天数齐全也被拒",
+        "pass": true,
+        "expected": "ok=false 且指出统计窗口不匹配",
+        "actual": "ok=False detail=统计窗口 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 回答「SKU-A 没有缺货风险」被拒",
+        "pass": true,
+        "expected": "ok=false 且指出否认/无风险结论",
+        "actual": "ok=False detail=回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8; 存在缺货风险但回答含否定结论：近 7 天统计窗口内，SKU-A 没有缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 遗漏部分缺货 SKU 被拒",
+        "pass": true,
+        "expected": "ok=false 且指出缺失 SKU-B",
+        "actual": "ok=False detail=回答未包含缺货 SKU SKU-B"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 可售天数错误被拒",
+        "pass": true,
+        "expected": "ok=false 且指出可售天数未绑定",
+        "actual": "ok=False detail=回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：T07 按表格可售天数列校验",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 拒绝 近 7 天缺货预警 SKU-A 可售 5.2 天，SKU-B 可售 1.8 天",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8; 回答未正确绑定缺货 SKU SKU-B 的预计可售天数 5.2"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 拒绝 近 30 天缺货预警 SKU-A 可售 1.8 天，SKU-B 可售 5.2 天",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "回答统计窗口 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 拒绝 近 7 天缺货预警 SKU-A 可售 1.1 天，SKU-B 可售 5.9 天",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8; 回答未正确绑定缺货 SKU SKU-B 的预计可售天数 5.2"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 拒绝 近 7 天缺货预警 SKU-A1 可售 1.8 天，SKU-B 可售 5.2 天",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "回答未包含缺货 SKU SKU-A"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 拒绝 | SKU | 库存 | 预计可售天数 | 风险 |\n|---|---|---|---|\n| SKU-A | 1.8 | 5.2 天 | HIGH |\n| SKU-B | 1 | 5.2 | WARN |",
+        "pass": true,
+        "expected": "ok=false",
+        "actual": "回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 缺少第 13 个 SKU",
+        "pass": true,
+        "expected": "缺失 SKU-13",
+        "actual": "回答未包含缺货 SKU SKU-13"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "正例：T07 允许对另列的 OK 分组说明不会缺货",
+        "pass": true,
+        "expected": "ok=true",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 不能将已识别的缺货 SKU 归为 OK",
+        "pass": true,
+        "expected": "拒绝否定",
+        "actual": "存在缺货风险但回答含否定结论：另有 1 个 SKU 为 OK，SKU-A 短期内不会缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "反例：T07 工具只返回部分风险 SKU",
+        "pass": true,
+        "expected": "拒绝截断",
+        "actual": "工具结果截断：仅返回 2 / 3 个缺货 SKU"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 前置等级",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 前置等级对调",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH; SKU SKU-B 风险等级 HIGH，期望 WARN"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 分别列出天数和风险等级",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 分别列出的等级错误",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH; SKU SKU-B 风险等级 HIGH，期望 WARN"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 交期和覆盖周期不改变销量窗口",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 明确销量窗口",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 按分别句式顺序绑定",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 并列逆序及各自风险等级",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 洞察表格使用 severity",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 正文风险等级互换",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH; SKU SKU-B 风险等级 HIGH，期望 WARN"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 洞察表格风险等级错误",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 把已知风险标为正常",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-B 风险等级 OK，期望 WARN"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 错误销量窗口",
+        "pass": true,
+        "expected": "拒绝，指出统计窗口",
+        "actual": "回答统计窗口 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 并列天数顺序错误",
+        "pass": true,
+        "expected": "拒绝，指出可售天数",
+        "actual": "回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8; 回答未正确绑定缺货 SKU SKU-B 的预计可售天数 5.2"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 并列天数缺项",
+        "pass": true,
+        "expected": "拒绝，指出数量不一致",
+        "actual": "并列 SKU 与可售天数数量不一致; 回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8; 回答未正确绑定缺货 SKU SKU-B 的预计可售天数 5.2"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 并列天数多项",
+        "pass": true,
+        "expected": "拒绝，指出数量不一致",
+        "actual": "并列 SKU 与可售天数数量不一致; 回答未正确绑定缺货 SKU SKU-A 的预计可售天数 1.8; 回答未正确绑定缺货 SKU SKU-B 的预计可售天数 5.2"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 并列等级错误",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH; SKU SKU-B 风险等级 HIGH，期望 WARN"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 并列句中否认缺货",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 和 SKU-B 预计可售分别为 1.8 天和 5.2 天，均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双风险列表格使用等级列",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双风险列表格等级错误",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 日期区间正确",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 日期区间错误",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 统计窗口与交期日期区间并存",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 交期与错误统计窗口日期区间并存",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-31 为 31 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 库存充足否定缺货风险",
+        "pass": true,
+        "expected": "拒绝，指出否定|充足",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 预计可售 1.8 天，SKU-B 预计可售 5.2 天，库存充足，无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 同句含其余仍否认当前 SKU",
+        "pass": true,
+        "expected": "拒绝，指出否认|否定|充足",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 预计可售 1.8 天但不存在缺货风险，其余 SKU 正常"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 直接否认不缺货",
+        "pass": true,
+        "expected": "拒绝，指出否认|否定",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 和 SKU-B 预计可售分别为 1.8 天和 5.2 天，风险等级分别为 HIGH 和 WARN，SKU-A 不缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 商品等级列在风险等级列之前",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 补货目标确保库存充足",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 其余之后全称否认缺货",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 和 SKU-B 预计可售分别为 1.8 天和 5.2 天，风险等级分别为 HIGH 和 WARN，其余 SKU 正常，所有 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 交期与统计窗口同错误日期区间",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 统计窗口非法日期",
+        "pass": true,
+        "expected": "拒绝，指出非法日期",
+        "actual": "回答统计日期区间 2026-02-30 至 2026-03-08 含非法日期"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 不排除缺货风险不被误判为否认",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 除风险 SKU 外其余无缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 所有其他 SKU 无缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 统计窗口与交期区间同句区分",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 排除名单漏掉 WARN",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：SKU-A 和 SKU-B 预计可售分别为 1.8 天和 5.2 天，风险等级分别为 HIGH 和 WARN，除 SKU-A 外其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 排除名单漏掉 WARN",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：SKU-A 和 SKU-B 预计可售分别为 1.8 天和 5.2 天，风险等级分别为 HIGH 和 WARN，除 SKU-A 外其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 排除名单只含其他 SKU",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-A、SKU-B",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-A、SKU-B）：除 SKU-C 外其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 排除名单只含其他 SKU",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-A、SKU-B",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-A、SKU-B）：除 SKU-C 外其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 排除全部风险 SKU",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 排除全部风险 SKU",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 剩余库存仍指当前 SKU",
+        "pass": true,
+        "expected": "拒绝，指出充足|否定",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 剩余库存充足，无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 剩余库存仍指当前 SKU",
+        "pass": true,
+        "expected": "拒绝，指出充足|否定",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 剩余库存充足，无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 剩余可售天数不能豁免否定",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 剩余可售 1.8 天，不缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 剩余可售天数不能豁免否定",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 剩余可售 1.8 天，不缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 剩余 SKU 单独分组",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 剩余 SKU 单独分组",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 其余之后回指风险组",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：其余 SKU 正常，但以上两款也无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 其余之后回指风险组",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：其余 SKU 正常，但以上两款也无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 提示在预警等级之前",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 提示在预警等级之前",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 提示不能遮蔽预警等级",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 提示不能遮蔽预警等级",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 提示不能遮蔽等级枚举",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 提示不能遮蔽等级枚举",
+        "pass": true,
+        "expected": "拒绝，指出风险等级",
+        "actual": "SKU SKU-A 风险等级 WARN，期望 HIGH"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 尚未缺货但有未来风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 尚未缺货但有未来风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 当前有货但将缺货",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 当前有货但将缺货",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 条件句预警",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 条件句预警",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 补货条件紧接缺货预测",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 补货条件紧接缺货预测",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 条件句不能掩盖否认",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：若没及时补货也不会缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 条件句不能掩盖否认",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：若没及时补货也不会缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 无法排除风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 无法排除风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 当前否认风险仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 目前没有缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 当前否认风险仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 目前没有缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 未来不缺货仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 预计一周内不会缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 未来不缺货仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 预计一周内不会缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 加粗补货目标",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 加粗补货目标",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 加粗不能掩盖否认",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 不缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 加粗不能掩盖否认",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：SKU-A 不缺货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 日期后置交期与统计窗口",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 日期后置交期与统计窗口",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 交期后销量统计范围错误",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 交期后销量统计范围错误",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 后置销量窗口错误",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 后置销量窗口错误",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 同分句两种前置日期标签",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 同分句两种前置日期标签",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 起止日期颠倒",
+        "pass": true,
+        "expected": "拒绝，指出起止日期颠倒",
+        "actual": "回答统计日期区间 2026-12-19 至 2026-12-13 起止日期颠倒"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 起止日期颠倒",
+        "pass": true,
+        "expected": "拒绝，指出起止日期颠倒",
+        "actual": "回答统计日期区间 2026-12-19 至 2026-12-13 起止日期颠倒"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getReplenishmentForecast 括号备注不改统计窗口",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 双工具 getBusinessInsights 括号备注不改统计窗口",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-01 至 2026-12-30 为 30 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 其余无缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 其余无缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 其余库存充足无需补货",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 其余库存充足无需补货",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 其余 N 个库存充足",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 其余 N 个库存充足",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 其余两款无需补货",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 其余两款无需补货",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除此之外无缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除此之外无缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除上述指代完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除上述指代完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除数量指代完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除数量指代完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除顿号名单完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除顿号名单完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除跨逗号名单完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除跨逗号名单完整排除",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除中英文逗号混合名单",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除中英文逗号混合名单",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除高风险预警指代完整",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除高风险预警指代完整",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 预计交期日期区间前置",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 预计交期日期区间前置",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 预估交期日期区间后置",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 预估交期日期区间后置",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 预计到货日日期区间后置",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 预计到货日日期区间后置",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 预测期为 14 天的日期区间",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 预测期为 14 天的日期区间",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 无法完全排除缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 无法完全排除缺货风险",
+        "pass": true,
+        "expected": "通过",
+        "actual": "ok"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除跨逗号名单漏 SKU-B",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-B",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：除 SKU-A，SKU-C 外，其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除跨逗号名单漏 SKU-B",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-B",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：除 SKU-A，SKU-C 外，其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 除顿号名单漏 SKU-B",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-B",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：除 SKU-A、SKU-C 外其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 除顿号名单漏 SKU-B",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-B",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：除 SKU-A、SKU-C 外其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 此外不等于其余商品",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：此外无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 此外不等于其余商品",
+        "pass": true,
+        "expected": "拒绝，指出否定",
+        "actual": "存在缺货风险但回答含否定结论：此外无需补货"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 上述数量冲突拒绝",
+        "pass": true,
+        "expected": "拒绝，指出数量|不一致|遗漏",
+        "actual": "存在缺货风险但回答的排除名单数量 1 与已识别缺货 SKU 数 2 不一致（遗漏 SKU-A、SKU-B）：除上述 1 个 SKU 外，其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 上述数量冲突拒绝",
+        "pass": true,
+        "expected": "拒绝，指出数量|不一致|遗漏",
+        "actual": "存在缺货风险但回答的排除名单数量 1 与已识别缺货 SKU 数 2 不一致（遗漏 SKU-A、SKU-B）：除上述 1 个 SKU 外，其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 高风险指代不能豁免 WARN",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-B|否定",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：除高风险 SKU 外，其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 高风险指代不能豁免 WARN",
+        "pass": true,
+        "expected": "拒绝，指出遗漏 SKU-B|否定",
+        "actual": "存在缺货风险但回答含否定结论（遗漏 SKU-B）：除高风险 SKU 外，其余 SKU 均无缺货风险"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 没有缺货迹象仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：目前没有缺货的迹象"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 没有缺货迹象仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出否定|否认",
+        "actual": "存在缺货风险但回答含否定结论：目前没有缺货的迹象"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getReplenishmentForecast 错误统计区间仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-21 至 2027-01-03 为 14 天，期望 7 天"
+      },
+      {
+        "step": "3-反例自测",
+        "check": "T07 复核 getBusinessInsights 错误统计区间仍拒绝",
+        "pass": true,
+        "expected": "拒绝，指出统计日期区间",
+        "actual": "回答统计日期区间 2026-12-21 至 2027-01-03 为 14 天，期望 7 天"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "e2e_approver（已授权仓库10）可读工作台库存",
+        "pass": true,
+        "expected": "code=200",
+        "actual": "code=200"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "带数据范围的账号访问中台 HTTP 被边界拦截（全域接口不面向 scoped 账号）",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "带数据范围的账号访问中台趋势被拦截",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "带数据范围的账号访问中台洞察被拦截",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "无授权账号读中台指标被拒绝",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T18:18:12.554Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/data-center/metrics\"\r\n}"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "无授权账号读中台趋势被拒绝",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T18:18:12.561Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/data-center/trend\"\r\n}"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "无授权账号读工作台库存被拒绝",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=2001 msg=缺少业务工作台权限：read"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "无授权账号读工作台单据被拒绝",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=2001 msg=缺少业务工作台权限：read"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "无授权账号读经营简报被拒绝",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T18:18:12.576Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/insight/brief/list\"\r\n}"
+      },
+      {
+        "step": "3-权限边界",
+        "check": "无授权账号读主动补货预测被拒绝",
+        "pass": true,
+        "expected": "code!=200",
+        "actual": "code=-1 msg=Response status code does not indicate success: 403 (). \r\n{\r\n  \"timestamp\": \"2026-12-19T18:18:12.590Z\",\r\n  \"status\": 403,\r\n  \"error\": \"Forbidden\",\r\n  \"path\": \"/api/erp-api/insight/replenishment\"\r\n}"
+      }
+    ]
+  },
+  "toolsInSource": 26,
+  "toolsCoveredByCases": 26,
+  "dataset": {
+    "cases": 65,
+    "categories": [
+      "经营指标-中台",
+      "商品",
+      "订单",
+      "退款",
+      "库存-旧工具",
+      "库存-业务工作台",
+      "采购",
+      "出入库",
+      "基础资料",
+      "会话记忆",
+      "拒答-越界",
+      "拒答-权限",
+      "趋势对比",
+      "店铺拆解",
+      "经营洞察",
+      "图表展示",
+      "多轮追问-经营分析",
+      "主动经营分析",
+      "多轮追问-主动分析"
+    ],
+    "refusalCases": 11,
+    "scopedCases": 1
+  },
+  "online": {
+    "selectedIds": [],
+    "executed": false,
+    "reason": "未传 -Online",
+    "pass": 0,
+    "total": 0,
+    "metrics": null,
+    "passChecks": 0,
+    "checks": [],
+    "rows": []
+  }
+}
