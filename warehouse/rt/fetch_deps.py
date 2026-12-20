@@ -10,11 +10,11 @@ os.makedirs(LIB, exist_ok=True)
 
 ITEMS = [
     ('jdk17.zip',
-     'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.13%2B11/OpenJDK17U-jdk_x64_windows_hotspot_17.0.13_11.zip'),
+     'https://aka.ms/download-jdk/microsoft-jdk-17.0.20.1-windows-x64.zip'),
     ('flink.tgz',
-     'https://archive.apache.org/dist/flink/flink-1.20.1/flink-1.20.1-bin-scala_2.12.tgz'),
+     'https://archive.apache.org/dist/flink/flink-1.20.6/flink-1.20.6-bin-scala_2.12.tgz'),
     ('kafka.tgz',
-     'https://archive.apache.org/dist/kafka/3.9.0/kafka_2.13-3.9.0.tgz'),
+     'https://archive.apache.org/dist/kafka/4.1.2/kafka_2.13-4.1.2.tgz'),
     ('flink-sql-connector-kafka-3.4.0-1.20.jar',
      'https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.4.0-1.20/flink-sql-connector-kafka-3.4.0-1.20.jar'),
     ('flink-sql-connector-mysql-cdc-3.3.0.jar',
