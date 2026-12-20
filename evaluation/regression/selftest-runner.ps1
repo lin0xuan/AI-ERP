@@ -346,7 +346,8 @@ try {
                 }
                 if ($mode -eq 'dup' -and $rowIds.Count -ge 2) { $rowIds[1] = $rowIds[0] }
                 $outRows = @(); foreach ($rid in $rowIds) { $outRows += [ordered]@{ id = $rid } }
-                $obj = [ordered]@{ code = 200; msg = 'ok'; rows = $outRows; total = $Rows }
+                $respTotal = if ($mode -eq 'bad-total') { 0 } else { $Rows }
+                $obj = [ordered]@{ code = 200; msg = 'ok'; rows = $outRows; total = $respTotal }
             }
             elseif ($path -eq '/api/erp-api/order/cursor') {
                 $size = if ($q.ContainsKey('pageSize')) { [int]$q['pageSize'] } else { 10 }
@@ -368,13 +369,19 @@ try {
                 }
                 if ($mode -eq 'dup' -and $rowIds.Count -ge 2) { $rowIds[1] = $rowIds[0] }
                 $outRows = @(); foreach ($rid in $rowIds) { $outRows += [ordered]@{ id = $rid } }
-                $next = ''
-                if ($rowIds.Count -gt 0 -and ($off + $rowIds.Count) -lt $Rows) { $next = New-Tok ([int]$rowIds[-1]) }
-                $tot = 0
-                if ($q.ContainsKey('includeTotal') -and $q['includeTotal'] -eq 'true') { $tot = $Rows }
-                $obj = [ordered]@{ code = 200; msg = 'ok'; rows = $outRows; total = $tot; nextCursor = $next }
+                $realHasMore = ($rowIds.Count -gt 0 -and ($off + $rowIds.Count) -lt $Rows)
+                $hasMore = $realHasMore
+                $next = if ($realHasMore) { New-Tok ([int]$rowIds[-1]) } else { $null }
+                if ($mode -eq 'bad-hasmore') { $hasMore = $false }
+                elseif ($mode -eq 'bad-nextcursor') { $next = $null }
+                $tot = $null
+                if ($q.ContainsKey('includeTotal') -and $q['includeTotal'] -eq 'true') {
+                    $tot = if ($mode -eq 'bad-total') { 0 } else { $Rows }
+                }
+                $obj = [ordered]@{ code = 200; msg = 'ok'; rows = $outRows; total = $tot; pageSize = $size; hasMore = $hasMore; nextCursor = $next }
             }
             else { $obj = [ordered]@{ code = 404; msg = 'not found' } }
+            if ($mode -eq 'no-code' -and $path -like '/api/erp-api/order/*') { $obj.Remove('code') }
             Send-Resp $stream ($obj | ConvertTo-Json -Depth 6 -Compress)
         }
         catch { }
@@ -415,7 +422,7 @@ function Start-FakePaginationApi {
 }
 
 function Invoke-PaginationFixture {
-    param($Fx, [string]$Mode, [switch]$BoundarySqlFail)
+    param($Fx, [string]$Mode, [switch]$BoundarySqlFail, [int]$Samples = 4, [int]$DeepSamples = 3)
     Set-Content -LiteralPath $Fx.modeFile -Value $Mode -Encoding UTF8
     Remove-Item -LiteralPath $Fx.stateFile -Force -ErrorAction SilentlyContinue
     $log = Join-Path $Fx.fixture ("pagination-run-{0}.log" -f [guid]::NewGuid().ToString('N'))
@@ -427,7 +434,7 @@ function Invoke-PaginationFixture {
             FAKE_BOUNDARY_SQL_FAIL = $(if ($BoundarySqlFail) { '1' } else { $null })
             AI_ERP_ISOLATED_TEST_ENV = $null
         } {
-            & $pwshExe -NoProfile -File $Fx.script -BaseUrl "http://127.0.0.1:$($Fx.port)" -MysqlPath $Fx.mysqlCmd -MysqlHost '127.0.0.1' -MysqlPort 23316 -MysqlUser 'regtest' -MysqlPassword 'regtest_pw' -Database 'qihang_erp_test' -BenchRows "$($Fx.rows)" -Samples 4 -DeepSamples 3 -PageSize 10 -MaxOffsetRandomP95Ms 0 -MaxOffsetDeepP95Ms 0 -MaxCursorDeepP95Ms 0 *> $log
+            & $pwshExe -NoProfile -File $Fx.script -BaseUrl "http://127.0.0.1:$($Fx.port)" -MysqlPath $Fx.mysqlCmd -MysqlHost '127.0.0.1' -MysqlPort 23316 -MysqlUser 'regtest' -MysqlPassword 'regtest_pw' -Database 'qihang_erp_test' -BenchRows "$($Fx.rows)" -Samples "$Samples" -DeepSamples "$DeepSamples" -PageSize 10 -MaxOffsetRandomP95Ms 0 -MaxOffsetDeepP95Ms 0 -MaxCursorDeepP95Ms 0 *> $log
             $LASTEXITCODE
         }
     }
@@ -555,6 +562,32 @@ Test-Case '分页验收纯函数：空页/短页/非法ID/重复ID/期望不一�
     $goodRows = @(1..10 | ForEach-Object { [pscustomobject]@{ id = (11 - $_) } })
     $rGood = Test-OrderPageRows -Response ([pscustomobject]@{ code = 200; rows = $goodRows }) -ExpectedCount 10
     Assert-True ($rGood.ok -and $rGood.ids.Count -eq 10) "完整合法页应通过：$($rGood.detail)"
+    $rNoCode = Test-OrderPageRows -Response ([pscustomobject]@{ rows = $goodRows; total = 1000 }) -ExpectedCount 10
+    Assert-True (-not $rNoCode.ok -and $rNoCode.detail -match '缺少 code') "缺少业务 code 字段必须失败：$($rNoCode.detail)"
+    $rBadCode = Test-OrderPageRows -Response ([pscustomobject]@{ code = 500; rows = $goodRows; total = 1000 }) -ExpectedCount 10 -ExpectedTotal 1000
+    Assert-True (-not $rBadCode.ok -and $rBadCode.detail -match '业务状态码=500') "业务 code!=200 必须失败：$($rBadCode.detail)"
+    $rBadTotal = Test-OrderPageRows -Response ([pscustomobject]@{ code = 200; rows = $goodRows; total = 0 }) -ExpectedCount 10 -ExpectedTotal 1000
+    Assert-True (-not $rBadTotal.ok -and $rBadTotal.detail -match 'total=0，期望=1000') "OFFSET total 与真实总数不一致必须失败：$($rBadTotal.detail)"
+    $rGoodTotal = Test-OrderPageRows -Response ([pscustomobject]@{ code = 200; rows = $goodRows; total = 1000 }) -ExpectedCount 10 -ExpectedTotal 1000
+    Assert-True ($rGoodTotal.ok) "code=200、total 正确且行数/ID 合法应通过：$($rGoodTotal.detail)"
+
+    $tok = { param([int]$Id) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("v1|1893456000000|$Id")).Replace('+', '-').Replace('/', '_').TrimEnd('=') }
+    $curRows = @(10..1 | ForEach-Object { [pscustomobject]@{ id = $_ } })
+    $curOk = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; hasMore = $true; nextCursor = (& $tok 1) }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 0
+    Assert-True $curOk.ok "非末页 hasMore=true 且 nextCursor 指向末行应通过：$($curOk.detail)"
+    $curBadMore = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; hasMore = $false; nextCursor = (& $tok 1) }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 0
+    Assert-True (-not $curBadMore.ok -and $curBadMore.detail -match 'hasMore=false，期望=true') "仍有后续订单但 hasMore=false 必须失败：$($curBadMore.detail)"
+    $curNoNext = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; hasMore = $true; nextCursor = $null }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 0
+    Assert-True (-not $curNoNext.ok -and $curNoNext.detail -match 'nextCursor 为空') "hasMore=true 但缺少 nextCursor 必须失败：$($curNoNext.detail)"
+    $curBadToken = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; hasMore = $true; nextCursor = (& $tok 9) }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 0
+    Assert-True (-not $curBadToken.ok -and $curBadToken.detail -match '未指向本页最后一条订单') "nextCursor 未指向本页末行必须失败：$($curBadToken.detail)"
+    $curLastOk = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; hasMore = $false; nextCursor = $null }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 990
+    Assert-True $curLastOk.ok "末页 hasMore=false 且 nextCursor=null 应通过：$($curLastOk.detail)"
+    $curLastBad = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; hasMore = $false; nextCursor = (& $tok 1) }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 990
+    Assert-True (-not $curLastBad.ok -and $curLastBad.detail -match 'nextCursor 非空') "末页 hasMore=false 但 nextCursor 非空必须失败：$($curLastBad.detail)"
+    $curMissingMore = Test-OrderCursorState -Response ([pscustomobject]@{ code = 200; rows = $curRows; nextCursor = $null }) -ExpectedCount 10 -ExpectedTotal 1000 -Offset 0
+    Assert-True (-not $curMissingMore.ok -and $curMissingMore.detail -match '缺少 hasMore') "缺少 hasMore 字段必须失败：$($curMissingMore.detail)"
+
     Assert-True (-not (Compare-OrderPageIds -ActualIds $rEmpty.ids -ExpectedIds $rEmpty.ids).ok) '实际与期望都为空时也不能判一致'
     Assert-True (-not (Compare-OrderPageIds -ActualIds @('10','9') -ExpectedIds @('10','8')).ok) 'ID 顺序/内容不一致必须失败'
     Assert-True ((Compare-OrderPageIds -ActualIds @('10','9') -ExpectedIds @('10','9')).ok) '完全一致的 ID 序列应通过'
@@ -568,6 +601,8 @@ Test-Case '分页验收纯函数：空页/短页/非法ID/重复ID/期望不一�
     Assert-True ($covBad.Count -ge 2 -and (($covBad -join ' ') -match '实际完成校验 5 次，计划 8 次') -and (($covBad -join ' ') -match 'SQL 执行失败 3 次')) "采样不足/SQL失败必须生成问题：$($covBad -join '；')"
     $covOk = @(Get-PaginationCoverageIssues -Planned 8 -Verified 8 -Failed 0 -SqlFailures 0 -Label '游标深分页')
     Assert-True ($covOk.Count -eq 0) "完整采样不应报问题：$($covOk -join '；')"
+    $covZero = @(Get-PaginationCoverageIssues -Planned 0 -Verified 0 -Failed 0 -SqlFailures 0 -Label 'OFFSET 随机页')
+    Assert-True ($covZero.Count -gt 0 -and (($covZero -join ' ') -match '计划采样次数必须 >=1')) "Planned=0 即使 Verified=0 也必须报问题：$($covZero -join '；')"
 }
 
 Test-Case '在线 eval-case 单条评测：数据准备计划覆盖目录/账号/演示数据' {
@@ -781,6 +816,193 @@ writeFileSync(p, `<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite n
         return $fx
     }
 
+    $l1JunitMethods = @(
+        'pageOrderFromPageQueryIsWrittenIntoPagedSql',
+        'multipleOrdersKeepGivenColumnAndDirection',
+        'existingOrderByInOriginalSqlIsNotDuplicated',
+        'unsafeOrderColumnIsIgnored',
+        'qualifiedColumnAliasIsAllowed',
+        'pageWithoutOrdersIsUnchangedExceptLimit',
+        'orderTimeTieBreakUsesIdDescForStablePaging',
+        'shallowOrderPageKeepsPlainLimitButDeepPageUsesDeferredJoin',
+        'deepPageWithJoinExpressionOrExplicitOrderFallsBackToPlainLimit'
+    )
+    $l1FrontendNames = @(
+        '批量打印：明细为空时顶层 status=success 不能绕过单据校验',
+        '批量打印：明细为空时顶层 taskStatus=printed 也继续等待',
+        '批量打印：只返回部分单据成功时继续等待',
+        '批量打印：同一单据重复成功不能顶替缺失单据',
+        '上一批任务的迟到打印通知不能误判为当前任务成功',
+        '批量打印：请求的同批单据与当前任务不匹配时忽略'
+    )
+    $l1JunitBug = New-BugDef -Id 'BUG-072' -Level 'L1' -Title 'selftest: L1 后端登记断言（9 条）' -Checks @(
+        $l1JunitMethods | ForEach-Object { [ordered]@{ type = 'junit'; class = 'com.aierp.erp.config.MyBatisPaginationInterceptorTest'; method = $_ } }
+    )
+    $l1FrontBug = New-BugDef -Id 'BUG-040' -Level 'L1' -Title 'selftest: L1 前端登记断言（6 条）' -Checks @(
+        $l1FrontendNames | ForEach-Object { [ordered]@{ type = 'frontend'; file = 'vue3/tests/printProtocol.test.ts'; name = $_ } }
+    )
+
+    function New-L1CoverageFixture {
+        param([string]$Name)
+        $fx = New-FixtureRepo -Name $Name -Bugs @($l1JunitBug, $l1FrontBug)
+        $javaDir = Join-Path $fx 'erp-api/src/test/java/com/aierp/erp/config'
+        New-Item -ItemType Directory -Force -Path $javaDir, (Join-Path $fx 'vue3/tests'), (Join-Path $fx 'vue3/scripts'), (Join-Path $fx 'fakebin') | Out-Null
+        $javaLines = [System.Collections.Generic.List[string]]::new()
+        $javaLines.Add('package com.aierp.erp.config;')
+        $javaLines.Add('class MyBatisPaginationInterceptorTest {')
+        foreach ($m in $l1JunitMethods) { $javaLines.Add("    @Test void $m() { }") }
+        $javaLines.Add('}')
+        $javaLines -join "`n" | Set-Content -LiteralPath (Join-Path $javaDir 'MyBatisPaginationInterceptorTest.java') -Encoding UTF8
+        ($l1FrontendNames | ForEach-Object { "// $_" }) -join "`n" | Set-Content -LiteralPath (Join-Path $fx 'vue3/tests/printProtocol.test.ts') -Encoding UTF8
+        '{"name":"fixture-vue3","private":true,"scripts":{"test:unit":"node scripts/fake-test.mjs"}}' | Set-Content -LiteralPath (Join-Path $fx 'vue3/package.json') -Encoding UTF8
+        @'
+import { writeFileSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+const p = process.env.AI_ERP_FRONTEND_JUNIT_REPORT
+if (!p) { console.error('missing AI_ERP_FRONTEND_JUNIT_REPORT'); process.exit(2) }
+mkdirSync(dirname(p), { recursive: true })
+const registered = [
+  '批量打印：明细为空时顶层 status=success 不能绕过单据校验',
+  '批量打印：明细为空时顶层 taskStatus=printed 也继续等待',
+  '批量打印：只返回部分单据成功时继续等待',
+  '批量打印：同一单据重复成功不能顶替缺失单据',
+  '上一批任务的迟到打印通知不能误判为当前任务成功',
+  '批量打印：请求的同批单据与当前任务不匹配时忽略'
+]
+const mode = process.env.FAKE_L1_FRONT_MODE || 'pass'
+const tc = (name, body = '') => `<testcase name="${name}" classname="fake">${body}</testcase>`
+const skip = '<skipped type="skipped" message="env-conditional-skip"/>'
+let cases = ''
+for (let i = 0; i < registered.length; i++) {
+  if (mode === 'registered-missing' && i === registered.length - 1) continue
+  let body = ''
+  if (mode === 'registered-skip') body = skip
+  else if (mode === 'registered-partial' && i === 0) body = skip
+  cases += tc(registered[i], body)
+}
+for (let i = 1; i <= 25; i++) cases += tc(`其他用例${String(i).padStart(2, '0')}`)
+writeFileSync(p, `<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="fake">${cases}</testsuite></testsuites>`, 'utf8')
+'@ | Set-Content -LiteralPath (Join-Path $fx 'vue3/scripts/fake-test.mjs') -Encoding UTF8
+        @'
+$ErrorActionPreference = 'Stop'
+$fx = Split-Path -Parent $PSScriptRoot
+$levels = Get-Content -LiteralPath (Join-Path $fx 'evaluation/regression/levels.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$mode = if ($env:FAKE_L1_JUNIT_MODE) { $env:FAKE_L1_JUNIT_MODE } else { 'pass' }
+$methods = @(
+    'pageOrderFromPageQueryIsWrittenIntoPagedSql',
+    'multipleOrdersKeepGivenColumnAndDirection',
+    'existingOrderByInOriginalSqlIsNotDuplicated',
+    'unsafeOrderColumnIsIgnored',
+    'qualifiedColumnAliasIsAllowed',
+    'pageWithoutOrdersIsUnchangedExceptLimit',
+    'orderTimeTieBreakUsesIdDescForStablePaging',
+    'shallowOrderPageKeepsPlainLimitButDeepPageUsesDeferredJoin',
+    'deepPageWithJoinExpressionOrExplicitOrderFallsBackToPlainLimit'
+)
+$out = Join-Path $fx 'erp-api/target/surefire-reports'
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+$skipXml = '<skipped message="env-conditional-skip"/>'
+foreach ($cls in @($levels.l1JunitClasses)) {
+    $fqcn = if ($cls -eq 'MyBatisPaginationInterceptorTest') { 'com.aierp.erp.config.MyBatisPaginationInterceptorTest' } else { "com.aierp.fixture.$cls" }
+    $cases = [System.Collections.Generic.List[string]]::new()
+    if ($cls -eq 'MyBatisPaginationInterceptorTest') {
+        for ($i = 0; $i -lt $methods.Count; $i++) {
+            $m = $methods[$i]
+            $body = ''
+            if ($mode -eq 'bug072-skip') { $body = $skipXml }
+            elseif ($mode -eq 'bug072-partial' -and $i -eq $methods.Count - 1) { $body = $skipXml }
+            elseif ($mode -eq 'bug072-missing' -and $i -eq $methods.Count - 1) { continue }
+            $cases.Add("<testcase name=`"$m`" classname=`"$fqcn`" time=`"0.001`">$body</testcase>")
+        }
+    }
+    else {
+        $cases.Add("<testcase name=`"pass_$cls`" classname=`"$fqcn`" time=`"0.001`"></testcase>")
+        if ($cls -eq 'DateHelperTest') {
+            $cases.Add("<testcase name=`"envConditionA`" classname=`"$fqcn`" time=`"0`">$skipXml</testcase>")
+            $cases.Add("<testcase name=`"envConditionB`" classname=`"$fqcn`" time=`"0`">$skipXml</testcase>")
+        }
+    }
+    $xml = "<?xml version=`"1.0`" encoding=`"UTF-8`"?><testsuite name=`"$fqcn`" tests=`"$($cases.Count)`">$($cases -join '')</testsuite>"
+    $xml | Set-Content -LiteralPath (Join-Path $out "TEST-$fqcn.xml") -Encoding UTF8
+}
+exit 0
+'@ | Set-Content -LiteralPath (Join-Path $fx 'fakebin/fake-mvn.ps1') -Encoding UTF8
+        @'
+@echo off
+pwsh -NoProfile -ExecutionPolicy Bypass -File "%~dp0fake-mvn.ps1" %*
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath (Join-Path $fx 'fakebin/mvn.cmd') -Encoding ASCII
+        return [pscustomobject]@{ fixture = $fx; bin = (Join-Path $fx 'fakebin') }
+    }
+
+    function Invoke-L1CoverageFixture {
+        param($L1, [string]$JunitMode = 'pass', [string]$FrontMode = 'pass')
+        $results = Join-Path $L1.fixture ("out-results-" + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $r = Invoke-WithEnv @{
+            PATH = "$($L1.bin);$env:PATH"; FAKE_L1_JUNIT_MODE = $JunitMode; FAKE_L1_FRONT_MODE = $FrontMode
+            AI_ERP_ISOLATED_TEST_ENV = $null
+        } {
+            Invoke-RunnerFixture -Fixture $L1.fixture -RunnerArgs @('-Level', 'L1', '-ResultsDir', $results)
+        }
+        return [pscustomobject]@{ exitCode = $r.exitCode; text = $r.text; log = $r.log; summary = (Get-LatestSummary -Fixture $L1.fixture -ResultsDir $results) }
+    }
+
+    Test-Case 'fixture 运行器：L1 逐条核对台账登记断言，非登记环境条件跳过不影响 PASS' {
+        $l1f = New-L1CoverageFixture -Name 'l1-coverage-pass'
+        $r = Invoke-L1CoverageFixture -L1 $l1f
+        Assert-Equal $r.exitCode 0 "L1 全部登记断言通过应 exit 0；日志尾部：`n$(([string]$r.text).Substring([Math]::Max(0, ([string]$r.text).Length - 1500)))"
+        Assert-Equal $r.summary.result 'PASS' 'L1 全部登记断言通过应 PASS'
+        $mvnStep = @($r.summary.steps | Where-Object { $_.name -like 'L1-3*' })[0]
+        $feStep = @($r.summary.steps | Where-Object { $_.name -like 'L1-4*' })[0]
+        Assert-True ($null -ne $mvnStep -and $mvnStep.status -eq 'PASS') "L1-3 应 PASS：$($mvnStep | ConvertTo-Json -Compress)"
+        Assert-True ($null -ne $feStep -and $feStep.status -eq 'PASS') "L1-4 应 PASS：$($feStep | ConvertTo-Json -Compress)"
+        Assert-True ($mvnStep.detail -match '台账 JUnit 断言通过 9/9' -and $mvnStep.detail -match '跳过 2') "L1-3 应核对 9 条登记断言并允许 2 条非登记跳过：$($mvnStep.detail)"
+        Assert-True ($feStep.detail -match '台账前端断言通过 6/6') "L1-4 应核对 6 条前端登记断言：$($feStep.detail)"
+    }
+
+    Test-Case 'fixture 运行器：L1 后端 BUG-072 九条全部 SKIP（其他测试类通过）→ FAIL' {
+        $l1f = New-L1CoverageFixture -Name 'l1-backend-bug072-all-skip'
+        $r = Invoke-L1CoverageFixture -L1 $l1f -JunitMode 'bug072-skip'
+        Assert-Equal $r.exitCode 1 'BUG-072 全部跳过时 L1 必须 exit 1'
+        Assert-Equal $r.summary.result 'FAIL' 'BUG-072 全部跳过时 L1 必须 FAIL'
+        $mvnStep = @($r.summary.steps | Where-Object { $_.name -like 'L1-3*' })[0]
+        Assert-True ($null -ne $mvnStep -and $mvnStep.status -eq 'FAIL') 'L1-3 必须 FAIL'
+        Assert-True ($mvnStep.detail -match 'MyBatisPaginationInterceptorTest' -and $mvnStep.detail -match '没有通过用例') "全部 SKIP 的测试类不得计为覆盖：$($mvnStep.detail)"
+        Assert-True ($mvnStep.detail -match 'L1 台账登记 JUnit 断言未全部通过' -and $mvnStep.detail -match 'SKIP') "L1 必须逐条核对登记断言并指出 SKIP：$($mvnStep.detail)"
+    }
+
+    Test-Case 'fixture 运行器：L1 前端 6 条登记用例全部 SKIP + 其余 25 条 PASS → FAIL' {
+        $l1f = New-L1CoverageFixture -Name 'l1-frontend-registered-all-skip'
+        $r = Invoke-L1CoverageFixture -L1 $l1f -FrontMode 'registered-skip'
+        Assert-Equal $r.exitCode 1 '登记前端断言全跳过时 L1 必须 exit 1'
+        Assert-Equal $r.summary.result 'FAIL' '登记前端断言全跳过时 L1 必须 FAIL'
+        $mvnStep = @($r.summary.steps | Where-Object { $_.name -like 'L1-3*' })[0]
+        $feStep = @($r.summary.steps | Where-Object { $_.name -like 'L1-4*' })[0]
+        Assert-True ($mvnStep.status -eq 'PASS') '前提：后端 L1 应通过'
+        Assert-True ($null -ne $feStep -and $feStep.status -eq 'FAIL') 'L1-4 必须 FAIL'
+        Assert-True ($feStep.detail -match 'L1 台账登记前端断言未全部通过' -and $feStep.detail -match 'SKIP' -and $feStep.detail -match '跳过 6/6') "前端登记断言全跳过不得 PASS：$($feStep.detail)"
+    }
+
+    Test-Case 'fixture 运行器：L1 登记断言部分 SKIP 或缺失同样不得 PASS' {
+        $l1f = New-L1CoverageFixture -Name 'l1-registered-partial-missing'
+        $rBackendPartial = Invoke-L1CoverageFixture -L1 $l1f -JunitMode 'bug072-partial'
+        Assert-Equal $rBackendPartial.exitCode 1 '后端登记断言部分跳过时 L1 必须 exit 1'
+        $mvnPartial = @($rBackendPartial.summary.steps | Where-Object { $_.name -like 'L1-3*' })[0]
+        Assert-True ($mvnPartial.status -eq 'FAIL' -and $mvnPartial.detail -match 'PARTIAL') "后端部分跳过应判 FAIL 并指出 PARTIAL：$($mvnPartial.detail)"
+        $rBackendMissing = Invoke-L1CoverageFixture -L1 $l1f -JunitMode 'bug072-missing'
+        Assert-Equal $rBackendMissing.exitCode 1 '后端登记断言缺失时 L1 必须 exit 1'
+        $mvnMissing = @($rBackendMissing.summary.steps | Where-Object { $_.name -like 'L1-3*' })[0]
+        Assert-True ($mvnMissing.status -eq 'FAIL' -and $mvnMissing.detail -match 'NOT_RUN|未执行') "后端登记断言缺失应判 FAIL 并指出未执行：$($mvnMissing.detail)"
+        $rFrontPartial = Invoke-L1CoverageFixture -L1 $l1f -FrontMode 'registered-partial'
+        Assert-Equal $rFrontPartial.exitCode 1 '前端登记断言部分跳过时 L1 必须 exit 1'
+        $fePartial = @($rFrontPartial.summary.steps | Where-Object { $_.name -like 'L1-4*' })[0]
+        Assert-True ($fePartial.status -eq 'FAIL' -and $fePartial.detail -match 'PARTIAL') "前端部分跳过应判 FAIL 并指出 PARTIAL：$($fePartial.detail)"
+        $rFrontMissing = Invoke-L1CoverageFixture -L1 $l1f -FrontMode 'registered-missing'
+        Assert-Equal $rFrontMissing.exitCode 1 '前端登记断言缺失时 L1 必须 exit 1'
+        $feMissing = @($rFrontMissing.summary.steps | Where-Object { $_.name -like 'L1-4*' })[0]
+        Assert-True ($feMissing.status -eq 'FAIL' -and $feMissing.detail -match 'NOT_RUN|未执行') "前端登记断言缺失应判 FAIL 并指出未执行：$($feMissing.detail)"
+    }
+
     Test-Case 'fixture 运行器：前端目标用例全 SKIP + 无关用例 PASS → SKIP（exit 3），不得 PASS' {
         $fx = New-FrontendFixture -Name 'frontend-all-skip'
         $results = Join-Path $fx 'out-results'
@@ -984,6 +1206,30 @@ exit 0
             $issuesWrong = (@($rWrong.json.acceptanceIssues) -join ' ')
             Assert-True ($issuesWrong -match '不一致|独立 SQL') "错误数据验收问题应指出与独立 SQL 不一致：$issuesWrong"
 
+            $rBadTotal = Invoke-PaginationFixture -Fx $pf -Mode 'bad-total'
+            Assert-Equal $rBadTotal.exitCode 1 'OFFSET total=0 但订单数据正确时，分页基准必须 exit 1'
+            $issuesBadTotal = (@($rBadTotal.json.acceptanceIssues) -join ' ')
+            Assert-True ($issuesBadTotal -match 'total=0，期望=1000') "total 错误必须明确指出与真实总数不一致：$issuesBadTotal"
+            Assert-True ($rBadTotal.json.dataValidation.lastPageOk -eq $false) 'total 错误时末页校验不得通过'
+
+            $rBadHasMore = Invoke-PaginationFixture -Fx $pf -Mode 'bad-hasmore'
+            Assert-Equal $rBadHasMore.exitCode 1 '游标仍有后续订单却返回 hasMore=false 时，分页基准必须 exit 1'
+            $issuesBadHasMore = (@($rBadHasMore.json.acceptanceIssues) -join ' ')
+            Assert-True ($issuesBadHasMore -match 'hasMore=false，期望=true') "hasMore 错误必须明确指出与剩余订单不一致：$issuesBadHasMore"
+            Assert-True ($rBadHasMore.json.dataValidation.firstPageOk -eq $false) 'hasMore 错误时游标首页校验不得通过'
+            Assert-True ($rBadHasMore.json.dataValidation.cursorDeepVerified -eq 0) 'hasMore 错误时游标深分页不得计为校验通过'
+            Assert-True ($rBadHasMore.json.dataValidation.continuousCursorOk -eq $false) 'hasMore 错误时游标连续翻页不得通过'
+
+            $rNoCode = Invoke-PaginationFixture -Fx $pf -Mode 'no-code'
+            Assert-Equal $rNoCode.exitCode 1 '响应缺少业务 code 字段时，分页基准必须 exit 1'
+            $issuesNoCode = (@($rNoCode.json.acceptanceIssues) -join ' ')
+            Assert-True ($issuesNoCode -match '缺少 code 字段') "缺少 code 必须明确报错：$issuesNoCode"
+            Assert-True ($rNoCode.json.dataValidation.randomVerified -eq 0) '缺少 code 时随机页校验通过数必须为 0'
+
+            $rSamplesZero = Invoke-PaginationFixture -Fx $pf -Mode 'normal' -Samples 0
+            Assert-Equal $rSamplesZero.exitCode 1 'Samples=0 时，分页基准必须拒绝执行（exit 1）'
+            Assert-True (([string]$rSamplesZero.text) -match 'Samples 至少 1') "Samples=0 应明确报参数错误：$(([string]$rSamplesZero.text).Substring([Math]::Max(0, ([string]$rSamplesZero.text).Length - 400)))"
+
             $rBoundary = Invoke-PaginationFixture -Fx $pf -Mode 'normal' -BoundarySqlFail
             Assert-Equal $rBoundary.exitCode 1 '数据库边界查询失败时必须 exit 1'
             $issuesBoundary = (@($rBoundary.json.acceptanceIssues) -join ' ')
@@ -996,8 +1242,11 @@ exit 0
             Assert-True ($rNormal.json -and @($rNormal.json.acceptanceIssues).Count -eq 0) "正常数据不应有验收问题：$((@($rNormal.json.acceptanceIssues) -join '；'))"
             Assert-True ($rNormal.json.dataValidation.randomVerified -eq 4) '正常数据随机页应完成 4/4 校验'
             Assert-True ($rNormal.json.dataValidation.offsetDeepVerified -eq 3 -and $rNormal.json.dataValidation.cursorDeepVerified -eq 3) '正常数据深分页 OFFSET/游标应各完成 3/3 校验'
-            Assert-True ($rNormal.json.dataValidation.firstPageOk -eq $true) '正常数据游标首页应校验通过'
+            Assert-True ($rNormal.json.dataValidation.firstPageOk -eq $true) '正常数据游标首页（含 hasMore/nextCursor 状态）应校验通过'
             Assert-True ($rNormal.json.dataValidation.continuousOffsetOk -eq $true -and $rNormal.json.dataValidation.continuousCursorOk -eq $true) '正常数据连续翻页 OFFSET/游标均应通过（无重复无漏单）'
+            Assert-True ($rNormal.json.dataValidation.lastPageOk -eq $true) '正常数据末页 OFFSET/游标校验应通过'
+            Assert-True ($rNormal.json.dataValidation.beyondLastPageOk -eq $true) '正常数据超出末页应返回 0 行且 total 正确'
+            Assert-True ($rNormal.json.dataValidation.nonFullLastPageOk -eq $true -and $rNormal.json.dataValidation.nonFullLastPageSize -eq 11) "正常数据非完整末页（pageSize=11）应校验通过：$($rNormal.json.dataValidation.nonFullLastPageProblem)"
             Assert-True ($rNormal.json.cleanup.ok -eq $true -and $rNormal.json.cleanup.detail -match 'remaining=0') '正常数据清理后 BENCH 残留应为 0'
         }
         finally {

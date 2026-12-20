@@ -417,9 +417,12 @@ function Start-TestEnv {
         $launcherLines += ('"{0}" -jar "{1}" >"{2}" 2>"{3}"' -f $java, $runJar, $backendOutLog, $backendErrLog)
         Set-Content -LiteralPath $launcher -Value $launcherLines -Encoding ASCII
         Write-Host "   启动隔离测试后端（127.0.0.1:$BackendPort，库 $Database，Redis DB 15）..."
+        # ShowWindow=0：通过 WMI 启动时隐藏 cmd 控制台，避免每次 L4/集成测试都弹出黑色终端窗口
+        $hiddenStartup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
         $wmi = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-            CommandLine      = "cmd.exe /d /c `"$launcher`""
-            CurrentDirectory = $RepoRoot
+            CommandLine               = "cmd.exe /d /c `"$launcher`""
+            CurrentDirectory          = $RepoRoot
+            ProcessStartupInformation = $hiddenStartup
         }
         if ($wmi.ReturnValue -ne 0 -or -not $wmi.ProcessId) {
             throw "无法通过 WMI 启动隔离测试后端（Win32_Process.Create 返回 $($wmi.ReturnValue)）"

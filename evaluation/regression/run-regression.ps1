@@ -86,6 +86,9 @@ $script:frontendReportSeq = 0
 $script:lastStepExitCode = 0
 $script:lastStepStatus = ''
 $script:lastStepDetail = ''
+$script:l1ExpectedClasses = @()
+$script:l1ExpectedJunit = @()
+$script:l1ExpectedFrontendNames = @()
 
 # ---------------- 仅列出 / 仅校验 ----------------
 if ($List) {
@@ -607,20 +610,33 @@ function New-MavenFullPostCheck {
 function New-L1MavenPostCheck {
     return {
         param($log)
-        $cases = Get-SurefireTestCases -RepoRoot $script:RepoRoot
+        $cases = @(Get-SurefireTestCases -RepoRoot $script:RepoRoot)
         $sum = Get-SurefireSummary $cases
-        if ($sum.failed -gt 0) { return @{ status = 'FAIL'; detail = "JUnit 失败 $($sum.failed)（执行 $($sum.executed)，通过 $($sum.passed)，跳过 $($sum.skipped)）" } }
-        if ($sum.executed -le 0) { return @{ status = 'FAIL'; detail = "没有执行任何测试（总用例 $($sum.total)，跳过 $($sum.skipped)）" } }
-        $ranClasses = @($cases | ForEach-Object { $_.class } | Select-Object -Unique)
+        $issues = [System.Collections.Generic.List[string]]::new()
+        if ($sum.failed -gt 0) { $issues.Add("JUnit 失败 $($sum.failed)（执行 $($sum.executed)，通过 $($sum.passed)，跳过 $($sum.skipped)）") }
+        if ($sum.executed -le 0) { $issues.Add("没有执行任何测试（总用例 $($sum.total)，跳过 $($sum.skipped)）") }
+        # 只有实际执行且 PASS 的测试类才算覆盖：整个测试类全部 SKIP 不得计为已覆盖
+        $passedClasses = @($cases | Where-Object { $_.status -eq 'PASS' } | ForEach-Object { $_.class } | Select-Object -Unique)
         $missing = @()
         foreach ($c in @($script:l1ExpectedClasses)) {
-            $hit = @($ranClasses | Where-Object { $_ -eq $c -or $_.EndsWith(".$c") -or $_ -like "*.$c`$*" })
+            $hit = @($passedClasses | Where-Object { $_ -eq $c -or $_.EndsWith(".$c") })
             if ($hit.Count -eq 0) { $missing += $c }
         }
         if ($missing.Count -gt 0) {
-            return @{ status = 'FAIL'; detail = ("以下 L1 测试类没有执行记录：" + (($missing | Select-Object -First 5) -join ', ')) }
+            $sample = ($missing | Select-Object -First 5) -join ', '
+            $more = if ($missing.Count -gt 5) { " 等 $($missing.Count) 个" } else { "" }
+            $issues.Add("以下 L1 测试类没有通过用例（全部跳过或未执行）：$sample$more")
         }
-        return @{ status = 'PASS'; detail = "执行 $($sum.executed)，通过 $($sum.passed)，跳过 $($sum.skipped)；覆盖 $($script:l1ExpectedClasses.Count) 个 L1 测试类" }
+        # 逐条核对 L1 台账登记的 JUnit 断言：目标全部/部分跳过或缺失都不能 PASS
+        $expected = @($script:l1ExpectedJunit)
+        $jr = Resolve-JunitExpectations -TestCases $cases -Expectations $expected
+        if ($jr.status -ne 'PASS') {
+            $issues.Add("L1 台账登记 JUnit 断言未全部通过（$($jr.status)：$($jr.detail)）")
+        }
+        if ($issues.Count -gt 0) {
+            return @{ status = 'FAIL'; detail = ($issues -join '；') }
+        }
+        return @{ status = 'PASS'; detail = "执行 $($sum.executed)，通过 $($sum.passed)，跳过 $($sum.skipped)；覆盖 $($script:l1ExpectedClasses.Count) 个 L1 测试类；台账 JUnit 断言通过 $($jr.passed)/$($jr.total)" }
     }
 }
 
@@ -639,6 +655,14 @@ function New-FrontendPostCheck {
         if ($sum.failed -gt 0) { return @{ status = 'FAIL'; detail = "前端用例失败 $($sum.failed)，通过 $($sum.passed)，跳过 $($sum.skipped)" } }
         if ($sum.executed -le 0) { return @{ status = 'FAIL'; detail = "前端用例全部跳过（$($sum.skipped) 个），没有任何用例实际执行" } }
         if ($sum.passed -le 0) { return @{ status = 'FAIL'; detail = "前端没有通过的用例（执行 $($sum.executed)，跳过 $($sum.skipped)）" } }
+        $expected = @($script:l1ExpectedFrontendNames)
+        if ($expected.Count -gt 0) {
+            $fr = Resolve-FrontendExpectations -TestCases $cases -ExpectedNames $expected
+            if ($fr.status -ne 'PASS') {
+                return @{ status = 'FAIL'; detail = "L1 台账登记前端断言未全部通过（$($fr.status)：$($fr.detail)）" }
+            }
+            return @{ status = 'PASS'; detail = "通过 $($sum.passed) 个前端用例，跳过 $($sum.skipped)；台账前端断言通过 $($fr.passed)/$($fr.total)" }
+        }
         return @{ status = 'PASS'; detail = "通过 $($sum.passed) 个前端用例，跳过 $($sum.skipped)" }
     }
 }
@@ -1005,6 +1029,23 @@ try {
             if (-not (Invoke-ScriptStep "L1-2 仓库卫生检查" "evaluation/regression/hygiene-check.ps1" @())) { $allPassed = $false }
             $classes = @($levels.l1JunitClasses)
             $script:l1ExpectedClasses = $classes
+            $l1JunitList = [System.Collections.Generic.List[object]]::new()
+            $l1FrontList = [System.Collections.Generic.List[string]]::new()
+            foreach ($rb in @($registry.bugs)) {
+                if ([string]$rb.level -ne 'L1') { continue }
+                foreach ($chk in @($rb.checks)) {
+                    if ([string]$chk.type -eq 'junit') {
+                        $l1JunitList.Add(@{ class = [string]$chk.class; method = [string]$chk.method })
+                    }
+                    elseif ([string]$chk.type -eq 'frontend') {
+                        $fname = [string]$chk.name
+                        if ($fname -and -not $l1FrontList.Contains($fname)) { $l1FrontList.Add($fname) }
+                    }
+                }
+            }
+            $script:l1ExpectedJunit = @($l1JunitList)
+            $script:l1ExpectedFrontendNames = @($l1FrontList)
+            Write-Host ("L1 台账断言准入：JUnit {0} 条，前端 {1} 条（均须实际执行并通过；非登记环境跳过不影响判定）" -f @($script:l1ExpectedJunit).Count, @($script:l1ExpectedFrontendNames).Count)
             if (-not (Invoke-NativeStep ("L1-3 后端快速回归（{0} 个测试类）" -f $classes.Count) (Get-MavenCommand) @("-B", "-ntp", "-pl", "erp-api", "-am", "test", "-Dtest=$($classes -join ',')", "-Dsurefire.failIfNoSpecifiedTests=false") -ClearSurefire -PostCheck (New-L1MavenPostCheck))) { $allPassed = $false }
             if (-not $SkipFrontend) {
                 if (-not (Invoke-FrontendUnitStep "L1-4 前端单测")) { $allPassed = $false }

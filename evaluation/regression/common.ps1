@@ -389,14 +389,32 @@ function Get-OrderIdsFromRows {
 }
 
 function Test-OrderPageRows {
-    param($Response, [int]$ExpectedCount, [string]$Context = '分页响应')
+    param($Response, [int]$ExpectedCount = -1, [string]$Context = '分页响应', [long]$ExpectedTotal = -1)
     $issues = [System.Collections.Generic.List[string]]::new()
     if ($null -eq $Response) {
         return [pscustomobject]@{ ok = $false; ids = @(); detail = "$Context 响应为空" }
     }
     $props = @($Response.PSObject.Properties.Name)
-    if ($props -contains 'code' -and ([string]$Response.code) -ne '200') {
+    if ($props -notcontains 'code') {
+        $issues.Add("$Context 响应缺少 code 字段")
+    }
+    elseif ([string]$Response.code -ne '200') {
         $issues.Add(("{0} 业务状态码={1} msg={2}" -f $Context, $Response.code, $Response.msg))
+    }
+    if ($ExpectedTotal -ge 0) {
+        if ($props -notcontains 'total') {
+            $issues.Add("$Context 响应缺少 total 字段（期望 total=$ExpectedTotal）")
+        }
+        else {
+            $totalText = ([string]$Response.total).Trim()
+            $totalNum = 0L
+            if (-not [long]::TryParse($totalText, [ref]$totalNum)) {
+                $issues.Add("$Context total 非法：'$totalText'（期望 $ExpectedTotal）")
+            }
+            elseif ($totalNum -ne $ExpectedTotal) {
+                $issues.Add("$Context total=$totalNum，期望=$ExpectedTotal")
+            }
+        }
     }
     $rows = @()
     if ($props -notcontains 'rows') {
@@ -405,8 +423,8 @@ function Test-OrderPageRows {
     elseif ($null -ne $Response.rows) {
         $rows = @($Response.rows)
     }
-    if ($ExpectedCount -gt 0 -and $rows.Count -ne $ExpectedCount) {
-        if ($rows.Count -eq 0) { $issues.Add("$Context 返回空订单列表（0 行，期望 $ExpectedCount 行）") }
+    if ($ExpectedCount -ge 0 -and $rows.Count -ne $ExpectedCount) {
+        if ($rows.Count -eq 0 -and $ExpectedCount -gt 0) { $issues.Add("$Context 返回空订单列表（0 行，期望 $ExpectedCount 行）") }
         else { $issues.Add("$Context 返回行数=$($rows.Count)，期望=$ExpectedCount") }
     }
     $idRes = Get-OrderIdsFromRows -Rows $rows -Context ($Context + ' ')
@@ -415,6 +433,104 @@ function Test-OrderPageRows {
         ok     = ($issues.Count -eq 0)
         ids    = @($idRes.ids)
         detail = ($issues -join '；')
+    }
+}
+
+# 游标分页状态校验：hasMore 必须与剩余订单数一致，nextCursor 必须与 hasMore 对应且指向本页最后一条订单。
+# 约定调用方已通过 Test-OrderPageRows 校验响应非空/业务码/rows；本函数独立再做字段完整性保护。
+function Test-OrderCursorState {
+    param(
+        $Response,
+        [int]$ExpectedCount,
+        [int]$ExpectedTotal,
+        [int]$Offset,
+        [string]$Context = '游标分页状态'
+    )
+    $issues = [System.Collections.Generic.List[string]]::new()
+    if ($null -eq $Response) {
+        return [pscustomobject]@{ ok = $false; detail = "$Context 响应为空" }
+    }
+    $props = @($Response.PSObject.Properties.Name)
+    $actualHasMore = $null
+    if ($props -notcontains 'hasMore') {
+        $issues.Add("$Context 响应缺少 hasMore 字段")
+    }
+    else {
+        $rawHasMore = $Response.hasMore
+        if ($rawHasMore -isnot [bool]) {
+            $issues.Add("$Context hasMore 类型非法（期望布尔值，实际='$rawHasMore'）")
+        }
+        else {
+            $actualHasMore = [bool]$rawHasMore
+        }
+    }
+    $expectedHasMore = (($Offset + $ExpectedCount) -lt $ExpectedTotal)
+    $remaining = [Math]::Max(0, $ExpectedTotal - $Offset - $ExpectedCount)
+    if ($null -ne $actualHasMore -and $actualHasMore -ne $expectedHasMore) {
+        $issues.Add(("{0} hasMore={1}，期望={2}（offset={3}，本页={4}，total={5}，剩余={6}）" -f $Context, ([string]$actualHasMore).ToLowerInvariant(), ([string]$expectedHasMore).ToLowerInvariant(), $Offset, $ExpectedCount, $ExpectedTotal, $remaining))
+    }
+    $nextText = ''
+    if ($props -contains 'nextCursor' -and $null -ne $Response.nextCursor) {
+        $nextText = ([string]$Response.nextCursor).Trim()
+    }
+    if ($expectedHasMore) {
+        if (-not $nextText) {
+            $issues.Add("$Context 仍有后续订单但 nextCursor 为空")
+        }
+        elseif ($actualHasMore -eq $false) {
+            $issues.Add("$Context hasMore=false 但仍有后续订单且返回了 nextCursor（状态矛盾）")
+        }
+        else {
+            $tokenValid = $false
+            try {
+                $t = $nextText.Replace('-', '+').Replace('_', '/')
+                while ($t.Length % 4 -ne 0) { $t += '=' }
+                $raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($t))
+                $m = [regex]::Match($raw, '^v1\|(\d*)\|([^|]+)$')
+                if (-not $m.Success) {
+                    $issues.Add("$Context nextCursor 格式非法（应为 v1|epochMs|id）")
+                }
+                else {
+                    $tokenMillis = $m.Groups[1].Value
+                    $tokenId = $m.Groups[2].Value.Trim()
+                    $lastId = ''
+                    $rows = if ($props -contains 'rows' -and $null -ne $Response.rows) { @($Response.rows) } else { @() }
+                    if ($rows.Count -gt 0 -and $null -ne $rows[-1] -and ($rows[-1].PSObject.Properties.Name -contains 'id')) {
+                        $lastId = ([string]$rows[-1].id).Trim()
+                    }
+                    $tokenMillisParsed = 0L
+                    if ($tokenMillis -and (-not [long]::TryParse($tokenMillis, [ref]$tokenMillisParsed))) {
+                        $issues.Add("$Context nextCursor 时间戳非法：'$tokenMillis'")
+                    }
+                    elseif (-not $lastId -or $tokenId -ne $lastId) {
+                        $issues.Add("$Context nextCursor 未指向本页最后一条订单（tokenId=$tokenId，lastId=$lastId）")
+                    }
+                    else {
+                        $tokenValid = $true
+                    }
+                }
+            }
+            catch {
+                $issues.Add("$Context nextCursor 无法解码：" + ([string]$_.Exception.Message))
+            }
+            if (-not $tokenValid -and $issues.Count -eq 0) {
+                $issues.Add("$Context nextCursor 校验未通过")
+            }
+        }
+    }
+    else {
+        if ($actualHasMore -eq $true) {
+            $issues.Add("$Context 已到末页但 hasMore=true")
+        }
+        if ($nextText) {
+            $issues.Add("$Context 已无后续订单但 nextCursor 非空")
+        }
+    }
+    return [pscustomobject]@{
+        ok         = ($issues.Count -eq 0)
+        detail     = ($issues -join '；')
+        hasMore    = $actualHasMore
+        nextCursor = $nextText
     }
 }
 
@@ -474,6 +590,9 @@ function Get-PaginationCoverageIssues {
         [string]$Label = '分页采样'
     )
     $issues = [System.Collections.Generic.List[string]]::new()
+    if ($Planned -le 0) {
+        $issues.Add(("{0} 计划采样次数必须 >=1（当前={1}）" -f $Label, $Planned))
+    }
     if ($Verified -ne $Planned) {
         $issues.Add(("{0} 实际完成校验 {1} 次，计划 {2} 次（请求失败 {3}，独立 SQL 失败 {4}）" -f $Label, $Verified, $Planned, $Failed, $SqlFailures))
     }

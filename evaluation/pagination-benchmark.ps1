@@ -43,6 +43,7 @@ if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -
 if ($BenchRows -lt 1000) { throw "BenchRows 至少 1000" }
 if ($BenchRows -gt 5000000) { throw "BenchRows 上限 5000000，避免误写过多数据" }
 if ($PageSize -lt 1 -or $PageSize -gt 200) { throw "PageSize 需在 1 到 200 之间" }
+if ($Samples -lt 1) { throw "Samples 至少 1" }
 if ($DeepSamples -lt 1) { throw "DeepSamples 至少 1" }
 
 function Invoke-Api {
@@ -103,6 +104,17 @@ function New-CursorToken {
     $epochMs = ([datetimeoffset]::new([datetime]::SpecifyKind($time, [System.DateTimeKind]::Unspecified), [TimeSpan]::FromHours(8))).ToUnixTimeMilliseconds()
     $raw = "v1|$epochMs|$IdText"
     return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($raw)).Replace('+', '-').Replace('/', '_').TrimEnd('=')
+}
+# 查询 (create_time DESC, id DESC) 排序下指定 offset 的边界订单，并生成游标 token
+function Get-CursorTokenBeforeOffset {
+    param([int]$Offset)
+    $boundary = Sql-Scalar "SELECT CONCAT(DATE_FORMAT(create_time,'%Y-%m-%d %H:%i:%s'),'|',id) FROM o_order ORDER BY create_time DESC,id DESC LIMIT 1 OFFSET $Offset"
+    $boundaryExit = $script:lastSqlExitCode
+    if ($boundaryExit -ne 0 -or -not $boundary -or $boundary -notmatch '\|') {
+        return @{ ok = $false; token = ''; exit = $boundaryExit; detail = "数据库边界查询失败（exit=$boundaryExit，value='$boundary'）" }
+    }
+    $parts = $boundary -split '\|', 2
+    return @{ ok = $true; token = (New-CursorToken -TimeText $parts[0] -IdText $parts[1]); exit = 0; detail = '' }
 }
 
 # 任何异常退出都必须清理合成 BENCH- 订单，避免残留百万行污染测试库。
@@ -166,7 +178,7 @@ for ($i = 0; $i -lt $Samples; $i++) {
     $r = Invoke-Api Get "/api/erp-api/order/list?pageNum=$page&pageSize=$PageSize" $null $token
     $s.Stop()
     $lat.Add($s.Elapsed.TotalMilliseconds)
-    $pageCheck = Test-OrderPageRows -Response $r -ExpectedCount $PageSize -Context "OFFSET 随机页 page=$page"
+    $pageCheck = Test-OrderPageRows -Response $r -ExpectedCount $PageSize -Context "OFFSET 随机页 page=$page" -ExpectedTotal $total
     $sampleOk = $pageCheck.ok
     $sampleDetail = $pageCheck.detail
     if ($sampleOk) {
@@ -223,7 +235,7 @@ for ($i = 0; $i -lt $DeepSamples; $i++) {
     $s = [System.Diagnostics.Stopwatch]::StartNew()
     $offsetResp = Invoke-Api Get "/api/erp-api/order/list?pageNum=$page&pageSize=$PageSize" $null $token
     $s.Stop()
-    $offsetPageCheck = Test-OrderPageRows -Response $offsetResp -ExpectedCount $PageSize -Context "OFFSET 深分页 page=$page"
+    $offsetPageCheck = Test-OrderPageRows -Response $offsetResp -ExpectedCount $PageSize -Context "OFFSET 深分页 page=$page" -ExpectedTotal $total
     $offsetThisOk = $false
     $offsetProblem = $offsetPageCheck.detail
     if ($offsetPageCheck.ok) {
@@ -246,24 +258,27 @@ for ($i = 0; $i -lt $DeepSamples; $i++) {
     }
 
     $boundaryOffset = [Math]::Max(0, ($page - 1) * $PageSize - 1)
-    $boundary = Sql-Scalar "SELECT CONCAT(DATE_FORMAT(create_time,'%Y-%m-%d %H:%i:%s'),'|',id) FROM o_order ORDER BY create_time DESC,id DESC LIMIT 1 OFFSET $boundaryOffset"
-    $boundaryExit = $script:lastSqlExitCode
-    if ($boundaryExit -ne 0 -or -not $boundary -or $boundary -notmatch '\|') {
+    $boundaryInfo = Get-CursorTokenBeforeOffset -Offset $boundaryOffset
+    if (-not $boundaryInfo.ok) {
         $boundarySqlFailures++
         $cursorFail++
-        if (-not $cursorFirstFail) { $cursorFirstFail = "page=$page 数据库边界查询失败（exit=$boundaryExit，value='$boundary'）" }
+        if (-not $cursorFirstFail) { $cursorFirstFail = "page=$page $($boundaryInfo.detail)" }
         continue
     }
-    $parts = $boundary -split '\|', 2
-    $cursorToken = New-CursorToken -TimeText $parts[0] -IdText $parts[1]
+    $cursorToken = $boundaryInfo.token
     $encoded = [uri]::EscapeDataString($cursorToken)
     $s2 = [System.Diagnostics.Stopwatch]::StartNew()
     $cursorResp = Invoke-Api Get "/api/erp-api/order/cursor?pageSize=$PageSize&includeTotal=false&cursor=$encoded" $null $token
     $s2.Stop()
     $cursorPageCheck = Test-OrderPageRows -Response $cursorResp -ExpectedCount $PageSize -Context "游标深分页 page=$page"
+    $cursorStateCheck = Test-OrderCursorState -Response $cursorResp -ExpectedCount $PageSize -ExpectedTotal $total -Offset $offsetOffset -Context "游标深分页 page=$page"
     $cursorThisOk = $false
     $cursorProblem = $cursorPageCheck.detail
-    if ($cursorPageCheck.ok) {
+    if (-not $cursorPageCheck.ok) { }
+    elseif (-not $cursorStateCheck.ok) {
+        $cursorProblem = $cursorStateCheck.detail
+    }
+    else {
         $expCur = Get-SqlPageIds -OrderBy "create_time DESC, id DESC" -Offset $offsetOffset -Limit $PageSize
         if (-not $expCur.ok) {
             $cursorDeepSqlFailures++
@@ -311,17 +326,15 @@ $s = [System.Diagnostics.Stopwatch]::StartNew()
 $firstPage = Invoke-Api Get "/api/erp-api/order/cursor?pageSize=$PageSize&includeTotal=true" $null $token
 $s.Stop()
 $cursorFirstPageMs = [Math]::Round($s.Elapsed.TotalMilliseconds, 1)
-$firstPageCheck = Test-OrderPageRows -Response $firstPage -ExpectedCount $PageSize -Context "游标首页"
+$firstPageCheck = Test-OrderPageRows -Response $firstPage -ExpectedCount $PageSize -Context "游标首页" -ExpectedTotal $total
+$firstPageState = Test-OrderCursorState -Response $firstPage -ExpectedCount $PageSize -ExpectedTotal $total -Offset 0 -Context "游标首页"
 $firstPageOk = $false
 $firstPageProblem = ''
-if (-not ($firstPage -and $firstPage.code -eq 200)) {
-    $firstPageProblem = "code=$($firstPage.code) msg=$($firstPage.msg)"
-}
-elseif ([string]$firstPage.total -ne [string]$total) {
-    $firstPageProblem = "total=$($firstPage.total)，期望=$total"
-}
-elseif (-not $firstPageCheck.ok) {
+if (-not $firstPageCheck.ok) {
     $firstPageProblem = $firstPageCheck.detail
+}
+elseif (-not $firstPageState.ok) {
+    $firstPageProblem = $firstPageState.detail
 }
 else {
     $expFirst = Get-SqlPageIds -OrderBy "create_time DESC, id DESC" -Offset 0 -Limit $PageSize
@@ -350,7 +363,7 @@ $continuousOffsetIds = [System.Collections.Generic.List[string]]::new()
 for ($k = 0; $k -lt $continuousPages; $k++) {
     $p = $continuousStartPage + $k
     $resp = Invoke-Api Get "/api/erp-api/order/list?pageNum=$p&pageSize=$PageSize" $null $token
-    $pc = Test-OrderPageRows -Response $resp -ExpectedCount $PageSize -Context "OFFSET 连续翻页 page=$p"
+    $pc = Test-OrderPageRows -Response $resp -ExpectedCount $PageSize -Context "OFFSET 连续翻页 page=$p" -ExpectedTotal $total
     if (-not $pc.ok) { $continuousOffsetProblem = $pc.detail; break }
     $expCont = Get-SqlPageIds -OrderBy "order_time DESC, id DESC" -Offset (($p - 1) * $PageSize) -Limit $PageSize
     if (-not $expCont.ok) { $continuousOffsetProblem = "独立 SQL 执行失败（$($expCont.detail)）"; break }
@@ -392,13 +405,15 @@ else {
         $encNext = [uri]::EscapeDataString($nextCursor)
         $cResp = Invoke-Api Get "/api/erp-api/order/cursor?pageSize=$PageSize&includeTotal=false&cursor=$encNext" $null $token
         $cPc = Test-OrderPageRows -Response $cResp -ExpectedCount $PageSize -Context "游标连续翻页 page=$($pageNo + 1)"
+        $cState = Test-OrderCursorState -Response $cResp -ExpectedCount $PageSize -ExpectedTotal $total -Offset ($pageNo * $PageSize) -Context "游标连续翻页 page=$($pageNo + 1)"
         if (-not $cPc.ok) { $continuousCursorProblem = $cPc.detail; break }
+        if (-not $cState.ok) { $continuousCursorProblem = $cState.detail; break }
         $expCurCont = Get-SqlPageIds -OrderBy "create_time DESC, id DESC" -Offset ($pageNo * $PageSize) -Limit $PageSize
         if (-not $expCurCont.ok) { $continuousCursorProblem = "独立 SQL 执行失败（$($expCurCont.detail)）"; break }
         $cmpCurCont = Compare-OrderPageIds -ActualIds $cPc.ids -ExpectedIds $expCurCont.ids -Context "游标连续翻页 page=$($pageNo + 1)"
         if (-not $cmpCurCont.ok) { $continuousCursorProblem = $cmpCurCont.detail; break }
         foreach ($id in $cPc.ids) { $continuousCursorIds.Add([string]$id) }
-        $nextCursor = [string]$cResp.nextCursor
+        $nextCursor = if ($null -ne $cResp.nextCursor) { [string]$cResp.nextCursor } else { '' }
     }
     if (-not $continuousCursorProblem) {
         $seqCur = Test-OrderIdSequence -Ids $continuousCursorIds.ToArray() -ExpectedCount ($continuousPages * $PageSize) -Context "游标连续翻页（前 $continuousPages 页）"
@@ -414,7 +429,155 @@ if ($failCount -gt 0) { $script:paginationIssues.Add("OFFSET 随机页存在失�
 if ($offsetDeepFail -gt 0) { $script:paginationIssues.Add("OFFSET 深分页存在失败请求或数据不一致：$offsetDeepFail/$DeepSamples（$offsetDeepFirstFail）") }
 if ($cursorFail -gt 0) { $script:paginationIssues.Add("游标深分页存在失败请求或数据不一致：$cursorFail/$DeepSamples（$cursorFirstFail）") }
 
-# 3) 执行计划验证：深分页必须使用 (order_time, id) 索引且不出现 filesort/Sort
+# 4) 末页 / 非完整末页 / 超出末页校验：业务码、total、行数、ID 顺序、hasMore/nextCursor 均必须与真实剩余数据一致
+$lastPageNo = [int][Math]::Ceiling($total / $PageSize)
+$lastOffset = ($lastPageNo - 1) * $PageSize
+$lastCount = $total - $lastOffset
+$lastPageProblems = [System.Collections.Generic.List[string]]::new()
+$lastPageBoundaryFailures = 0
+
+# 4.1 OFFSET 末页
+$lastOffsetResp = Invoke-Api Get "/api/erp-api/order/list?pageNum=$lastPageNo&pageSize=$PageSize" $null $token
+$lastOffsetPc = Test-OrderPageRows -Response $lastOffsetResp -ExpectedCount $lastCount -Context "OFFSET 末页 page=$lastPageNo pageSize=$PageSize" -ExpectedTotal $total
+if (-not $lastOffsetPc.ok) {
+    $lastPageProblems.Add("OFFSET 末页失败：$($lastOffsetPc.detail)")
+}
+else {
+    $expLastOffset = Get-SqlPageIds -OrderBy "order_time DESC, id DESC" -Offset $lastOffset -Limit $lastCount
+    if (-not $expLastOffset.ok) {
+        $lastPageProblems.Add("OFFSET 末页独立 SQL 失败：$($expLastOffset.detail)")
+    }
+    else {
+        $cmpLastOffset = Compare-OrderPageIds -ActualIds $lastOffsetPc.ids -ExpectedIds $expLastOffset.ids -Context "OFFSET 末页 page=$lastPageNo"
+        if (-not $cmpLastOffset.ok) { $lastPageProblems.Add($cmpLastOffset.detail) }
+    }
+}
+
+# 4.2 游标末页：hasMore 必须为 false，nextCursor 必须为空
+$lastCursorQuery = "/api/erp-api/order/cursor?pageSize=$PageSize&includeTotal=false"
+$lastCursorReady = $true
+if ($lastOffset -gt 0) {
+    $lb = Get-CursorTokenBeforeOffset -Offset ($lastOffset - 1)
+    if (-not $lb.ok) {
+        $lastPageBoundaryFailures++
+        $lastPageProblems.Add("游标末页 $($lb.detail)")
+        $lastCursorReady = $false
+    }
+    else {
+        $lastCursorQuery += "&cursor=" + [uri]::EscapeDataString($lb.token)
+    }
+}
+if ($lastCursorReady) {
+    $lastCurResp = Invoke-Api Get $lastCursorQuery $null $token
+    $lastCurPc = Test-OrderPageRows -Response $lastCurResp -ExpectedCount $lastCount -Context "游标末页 pageSize=$PageSize"
+    $lastCurState = Test-OrderCursorState -Response $lastCurResp -ExpectedCount $lastCount -ExpectedTotal $total -Offset $lastOffset -Context "游标末页 pageSize=$PageSize"
+    if (-not $lastCurPc.ok) {
+        $lastPageProblems.Add("游标末页失败：$($lastCurPc.detail)")
+    }
+    elseif (-not $lastCurState.ok) {
+        $lastPageProblems.Add("游标末页状态失败：$($lastCurState.detail)")
+    }
+    else {
+        $expLastCur = Get-SqlPageIds -OrderBy "create_time DESC, id DESC" -Offset $lastOffset -Limit $lastCount
+        if (-not $expLastCur.ok) {
+            $lastPageProblems.Add("游标末页独立 SQL 失败：$($expLastCur.detail)")
+        }
+        else {
+            $cmpLastCur = Compare-OrderPageIds -ActualIds $lastCurPc.ids -ExpectedIds $expLastCur.ids -Context "游标末页 pageSize=$PageSize"
+            if (-not $cmpLastCur.ok) { $lastPageProblems.Add($cmpLastCur.detail) }
+        }
+    }
+}
+$lastPageOk = ($lastPageProblems.Count -eq 0)
+$lastPageProblem = ($lastPageProblems -join '；')
+
+# 4.3 OFFSET 超出末页：必须 rows=0 且 total 仍等于真实总数
+$beyondLastPageOk = $false
+$beyondLastPageProblem = ''
+$beyondResp = Invoke-Api Get "/api/erp-api/order/list?pageNum=$($lastPageNo + 1)&pageSize=$PageSize" $null $token
+$beyondPc = Test-OrderPageRows -Response $beyondResp -ExpectedCount 0 -Context "OFFSET 超出末页 page=$($lastPageNo + 1)" -ExpectedTotal $total
+if ($beyondPc.ok) { $beyondLastPageOk = $true } else { $beyondLastPageProblem = $beyondPc.detail }
+
+# 4.4 非完整末页：选一个不能整除总订单数的 pageSize，确保末页行数 < pageSize
+$nonFullLastPageOk = $false
+$nonFullLastPageProblem = ''
+$nonFullLastPageSize = 0
+$tailPageSize = 0
+for ($ps = $PageSize + 1; $ps -le 200; $ps++) {
+    if (($total % $ps) -ne 0) { $tailPageSize = $ps; break }
+}
+if ($tailPageSize -eq 0) {
+    $startPs = [Math]::Min(200, $PageSize - 1)
+    for ($ps = $startPs; $ps -ge 2; $ps--) {
+        if ($ps -ne $PageSize -and ($total % $ps) -ne 0) { $tailPageSize = $ps; break }
+    }
+}
+if ($tailPageSize -le 0) {
+    $nonFullLastPageProblem = "无法选择不整除总订单数 $total 的 pageSize（当前 $PageSize）"
+}
+else {
+    $nonFullLastPageSize = $tailPageSize
+    $tailLastPageNo = [int][Math]::Ceiling($total / $tailPageSize)
+    $tailOffset = ($tailLastPageNo - 1) * $tailPageSize
+    $tailCount = $total - $tailOffset
+    $nonFullProblems = [System.Collections.Generic.List[string]]::new()
+    $tailOffsetResp = Invoke-Api Get "/api/erp-api/order/list?pageNum=$tailLastPageNo&pageSize=$tailPageSize" $null $token
+    $tailOffsetPc = Test-OrderPageRows -Response $tailOffsetResp -ExpectedCount $tailCount -Context "OFFSET 非完整末页 page=$tailLastPageNo pageSize=$tailPageSize" -ExpectedTotal $total
+    if (-not $tailOffsetPc.ok) {
+        $nonFullProblems.Add("OFFSET 非完整末页失败：$($tailOffsetPc.detail)")
+    }
+    else {
+        $expTailOffset = Get-SqlPageIds -OrderBy "order_time DESC, id DESC" -Offset $tailOffset -Limit $tailCount
+        if (-not $expTailOffset.ok) {
+            $nonFullProblems.Add("OFFSET 非完整末页独立 SQL 失败：$($expTailOffset.detail)")
+        }
+        else {
+            $cmpTailOffset = Compare-OrderPageIds -ActualIds $tailOffsetPc.ids -ExpectedIds $expTailOffset.ids -Context "OFFSET 非完整末页 pageSize=$tailPageSize"
+            if (-not $cmpTailOffset.ok) { $nonFullProblems.Add($cmpTailOffset.detail) }
+        }
+    }
+    $tailCursorQuery = "/api/erp-api/order/cursor?pageSize=$tailPageSize&includeTotal=false"
+    $tailCursorReady = $true
+    if ($tailOffset -gt 0) {
+        $tb = Get-CursorTokenBeforeOffset -Offset ($tailOffset - 1)
+        if (-not $tb.ok) {
+            $lastPageBoundaryFailures++
+            $nonFullProblems.Add("游标非完整末页 $($tb.detail)")
+            $tailCursorReady = $false
+        }
+        else {
+            $tailCursorQuery += "&cursor=" + [uri]::EscapeDataString($tb.token)
+        }
+    }
+    if ($tailCursorReady) {
+        $tailCurResp = Invoke-Api Get $tailCursorQuery $null $token
+        $tailCurPc = Test-OrderPageRows -Response $tailCurResp -ExpectedCount $tailCount -Context "游标非完整末页 pageSize=$tailPageSize"
+        $tailCurState = Test-OrderCursorState -Response $tailCurResp -ExpectedCount $tailCount -ExpectedTotal $total -Offset $tailOffset -Context "游标非完整末页 pageSize=$tailPageSize"
+        if (-not $tailCurPc.ok) {
+            $nonFullProblems.Add("游标非完整末页失败：$($tailCurPc.detail)")
+        }
+        elseif (-not $tailCurState.ok) {
+            $nonFullProblems.Add("游标非完整末页状态失败：$($tailCurState.detail)")
+        }
+        else {
+            $expTailCur = Get-SqlPageIds -OrderBy "create_time DESC, id DESC" -Offset $tailOffset -Limit $tailCount
+            if (-not $expTailCur.ok) {
+                $nonFullProblems.Add("游标非完整末页独立 SQL 失败：$($expTailCur.detail)")
+            }
+            else {
+                $cmpTailCur = Compare-OrderPageIds -ActualIds $tailCurPc.ids -ExpectedIds $expTailCur.ids -Context "游标非完整末页 pageSize=$tailPageSize"
+                if (-not $cmpTailCur.ok) { $nonFullProblems.Add($cmpTailCur.detail) }
+            }
+        }
+    }
+    $nonFullLastPageOk = ($nonFullProblems.Count -eq 0)
+    $nonFullLastPageProblem = ($nonFullProblems -join '；')
+}
+if (-not $lastPageOk) { $script:paginationIssues.Add("末页校验失败（pageSize=$PageSize，page=$lastPageNo）：$lastPageProblem") }
+if (-not $beyondLastPageOk) { $script:paginationIssues.Add("超出末页校验失败：$beyondLastPageProblem") }
+if (-not $nonFullLastPageOk) { $script:paginationIssues.Add("非完整末页校验失败（pageSize=$nonFullLastPageSize）：$nonFullLastPageProblem") }
+
+# 5) 执行计划验证：深分页必须使用 (order_time, id) 索引且不出现 filesort/Sort
 $explainOffset = [Math]::Max(0, ($deepFrom - 1) * $PageSize)
 $explainText = ""
 $explainUsesIndex = $false
@@ -441,6 +604,7 @@ if ($MaxCursorDeepP95Ms -gt 0 -and $cursorDeep.p95 -gt $MaxCursorDeepP95Ms) { $s
 Write-Host ("OFFSET 随机页：总订单={0}  采样={1}  校验通过={2}  失败={3}  平均={4}ms  P50={5}ms  P95={6}ms  P99={7}ms  最大={8}ms" -f $total, $Samples, $okCount, $failCount, $offsetAll.avg, $offsetAll.p50, $offsetAll.p95, $offsetAll.p99, $offsetAll.max)
 Write-Host ("深分页（页号 >= {0}，{1} 次）：OFFSET 通过={2} 失败={3} 平均={4}ms P95={5}ms；游标 通过={6} 失败={7} 平均={8}ms P95={9}ms；同页 ID 比对 {10}/{11}（计划 {12}）；边界 SQL 失败={13}" -f $deepFrom, $DeepSamples, $offsetDeepOk, $offsetDeepFail, $offsetDeep.avg, $offsetDeep.p95, $cursorOk, $cursorFail, $cursorDeep.avg, $cursorDeep.p95, $boundaryMatched, $boundaryChecked, $compareTarget, $boundarySqlFailures)
 Write-Host ("数据校验：随机页每页满 {0} 行且与独立 SQL 一致；连续翻页 OFFSET={1} 游标={2}；游标首页={3}" -f $PageSize, $continuousOffsetOk, $continuousCursorOk, $firstPageOk)
+Write-Host ("状态校验：业务code=200、OFFSET total、游标 hasMore/nextCursor；末页={0} 超出末页={1} 非完整末页(pageSize={2})={3}；末页边界SQL失败={4}" -f $lastPageOk, $beyondLastPageOk, $nonFullLastPageSize, $nonFullLastPageOk, $lastPageBoundaryFailures)
 Write-Host ("执行计划：idx_order_time_id={0}  Sort/filesort={1}；性能阈值：随机P95<={2}ms 深OFFSET P95<={3}ms 深游标 P95<={4}ms" -f $explainUsesIndex, $explainHasSort, $MaxOffsetRandomP95Ms, $MaxOffsetDeepP95Ms, $MaxCursorDeepP95Ms)
 
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss-fff"
@@ -469,15 +633,24 @@ $jsonOut = Join-Path $outDir "pagination-benchmark-$stamp-$PID-$reportId.json"
     dataValidation = [ordered]@{
         fullPageSize = $PageSize
         requireValidUniqueIds = $true
+        requireBusinessCode200 = $true
+        verifyOffsetTotal = $true
+        verifyCursorState = $true
         verifyWithIndependentSql = $true
         randomPlanned = $Samples; randomVerified = $randomVerified
         offsetDeepPlanned = $DeepSamples; offsetDeepVerified = $offsetDeepOk
         cursorDeepPlanned = $DeepSamples; cursorDeepVerified = $cursorOk
         boundaryQueryFailures = $boundarySqlFailures
+        lastPageBoundaryFailures = $lastPageBoundaryFailures
         firstPageOk = $firstPageOk; firstPageProblem = $firstPageProblem
         continuousPages = $continuousPages; continuousStartPage = $continuousStartPage
         continuousOffsetOk = $continuousOffsetOk; continuousOffsetProblem = $continuousOffsetProblem
         continuousCursorOk = $continuousCursorOk; continuousCursorProblem = $continuousCursorProblem
+        lastPageNo = $lastPageNo; lastPageExpectedCount = $lastCount
+        lastPageOk = $lastPageOk; lastPageProblem = $lastPageProblem
+        beyondLastPageOk = $beyondLastPageOk; beyondLastPageProblem = $beyondLastPageProblem
+        nonFullLastPageSize = $nonFullLastPageSize
+        nonFullLastPageOk = $nonFullLastPageOk; nonFullLastPageProblem = $nonFullLastPageProblem
     }
     explainAnalyze = [ordered]@{ offset = $explainOffset; usesOrderTimeIndex = $explainUsesIndex; hasSort = $explainHasSort; output = $explainText }
     performanceThresholdsMs = [ordered]@{ offsetRandomP95 = $MaxOffsetRandomP95Ms; offsetDeepP95 = $MaxOffsetDeepP95Ms; cursorDeepP95 = $MaxCursorDeepP95Ms }
@@ -494,7 +667,7 @@ $md = @"
 - 环境：$BaseUrl / 库 $Database / pageSize=$PageSize / 游标复合索引存在=$hasIndex / 排序索引 idx_order_time_id 存在=$hasOrderIndex
 - 数据：总订单 $total 条（其中本次合成 BENCH- 订单 $benchCount 条，写入耗时 $([Math]::Round($swSeed.Elapsed.TotalSeconds,1))s）
 - 随机页（OFFSET 基准）：$Samples 次；深分页对照（页号 >= $deepFrom）：$DeepSamples 次（OFFSET 与游标同一页）
-- 数据验收：每个完整页必须返回 $PageSize 行、ID 有效且页内不重复、与独立 SQL 查询逐项一致；实际完成随机 $randomVerified/$Samples、深分页 OFFSET $offsetDeepOk/$DeepSamples、游标 $cursorOk/$DeepSamples（边界 SQL 失败 $boundarySqlFailures 次）；游标首页校验=$firstPageOk；连续翻页（$continuousPages 页）OFFSET=$continuousOffsetOk / 游标=$continuousCursorOk
+- 数据验收：每个完整页必须返回 $PageSize 行、业务 code=200、ID 有效且页内不重复、与独立 SQL 查询逐项一致；OFFSET 响应 total 必须等于真实总数；游标 hasMore/nextCursor 必须与剩余订单一致且 nextCursor 指向本页最后一条订单；实际完成随机 $randomVerified/$Samples、深分页 OFFSET $offsetDeepOk/$DeepSamples、游标 $cursorOk/$DeepSamples（边界 SQL 失败 $boundarySqlFailures 次）；游标首页校验=$firstPageOk；连续翻页（$continuousPages 页）OFFSET=$continuousOffsetOk / 游标=$continuousCursorOk；末页(page=$lastPageNo, count=$lastCount)=$lastPageOk；超出末页=$beyondLastPageOk；非完整末页(pageSize=$nonFullLastPageSize)=$nonFullLastPageOk（末页边界 SQL 失败 $lastPageBoundaryFailures 次）
 - 性能验收阈值（P95，<=0 表示不启用该阈值）：随机页 $MaxOffsetRandomP95Ms ms / 深分页 OFFSET $MaxOffsetDeepP95Ms ms / 深分页游标 $MaxCursorDeepP95Ms ms
 $issueMd
 

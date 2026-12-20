@@ -7,7 +7,7 @@
 > **重要：隔离测试环境与防假通过（2026-12-20）**
 > - 本地执行 L3/L4/L5 或需要运行时的 `-Bug` 时，运行器会自动调用 `evaluation/regression/test-env.ps1`：独立 MySQL `127.0.0.1:23316`（数据目录 `.runtime/regression-test/mysql-data`）、独立后端 `127.0.0.1:18088`、测试库 `qihang_erp_test` 及 `operations_test / datacenter_test / memory_test` 每次重建，Redis 使用 DB 15；运行结束自动停止（`-KeepTestEnv` 保留，`pwsh -File evaluation/regression/test-env.ps1 -Action Stop` 手动停止）。**不会连接日常 3306 / `qihang-erp` / 8088**。
 > - 直接手动执行各综合脚本时，脚本顶部的 `evaluation/regression/test-guard.ps1` 会强制拦截：永远拒绝本地 3306；非 3306 实例只有在 `AI_ERP_ISOLATED_TEST_ENV=1`（运行器托管或 CI job 声明）或数据库名以 `_test / _ci / _e2e / _regression` 结尾且 BaseUrl 不是 8088 时才放行。下面历史示例中的旧参数/日常库命令仅作背景说明，实际请优先走 `run-all.ps1 -Level L3/L4/L5`。
-> - 运行器状态模型为 `PASS / FAIL / SKIP / PARTIAL / NOT_RUN`；命令缺失（如找不到 `mvn`/`npm`）、构建异常、JUnit 零执行或全部跳过、L1 名单内测试类未跑到均判 `FAIL`，不再产生假 `PASS`。退出码：`0=PASS`、`1=FAIL`、`2=参数/台账错误`、`3=-Bug` 为 `SKIP/PARTIAL/NOT_RUN`。日志中的密码/Token/API Key 自动脱敏为 `***`；Maven 构建统一持有 `.runtime/locks/maven.lock`（手动构建用 `evaluation/regression/mvn-locked.ps1`）。
+> - 运行器状态模型为 `PASS / FAIL / SKIP / PARTIAL / NOT_RUN`；命令缺失（如找不到 `mvn`/`npm`）、构建异常、JUnit 零执行或全部跳过、L1 名单内测试类没有 PASS 用例（整个测试类全 SKIP）、L1 台账登记 JUnit/前端断言部分跳过/全部跳过/缺失均判 `FAIL`，不再产生假 `PASS`。退出码：`0=PASS`、`1=FAIL`、`2=参数/台账错误`、`3=-Bug` 为 `SKIP/PARTIAL/NOT_RUN`。日志中的密码/Token/API Key 自动脱敏为 `***`；Maven 构建统一持有 `.runtime/locks/maven.lock`（手动构建用 `evaluation/regression/mvn-locked.ps1`）。
 
 ## 数据从哪来
 
@@ -137,7 +137,7 @@ $env:MYSQL_PASSWORD = "your-mysql-password"
 2026-12-20 修复与加固：
 - `/order/list` 的 `PageQuery` 排序条件此前被 `MyBatisPaginationInterceptor` 忽略（BUG-072，已补 L1 单测）；普通订单分页（含待分配）排序改为 `order_time,id DESC`，新增可重复执行迁移 `docs/migrations/20261220_order_time_id_index.sql` 创建 `(order_time, id)` 复合索引，并挂载 `docker-compose.yml` / 自动应用到隔离测试库；
 - 深分页（OFFSET ≥ 2000）对单表 `o_order` 的简单 SELECT 使用延迟关联改写：内层用 `(order_time, id)` 覆盖索引取出当前页 `id`，外层按主键回表只取当前页列（`MyBatisPaginationInterceptorTest` 覆盖浅页不变、深页改写、JOIN/表达式/原生 ORDER BY 回退），避免 `SELECT * ... OFFSET 90 万` 扫描近百万行回表；
-- 分页基准强制验收：旧 BENCH 清理失败、造数后条数不等于 `BenchRows`、缺少 `idx_order_time_id`、OFFSET 随机页/深分页或游标请求失败、**每个完整页不足 `PageSize` 行或返回空列表、订单 ID 非法/页内重复、与独立 SQL 查询的期望 ID 逐项不一致、独立 SQL 或数据库边界查询失败、计划采样次数未全部完成、游标首页/连续翻页（OFFSET 与游标）出现重复或漏单**、同页 ID 顺序比对未按计划完成（默认 5/5）或不一致、`EXPLAIN ANALYZE` 未使用 `idx_order_time_id` 或出现 `Sort/filesort`、P95 超过阈值（默认随机页 ≤2000ms、深分页 OFFSET ≤2000ms、深分页游标 ≤200ms，可用 `-MaxOffsetRandomP95Ms/-MaxOffsetDeepP95Ms/-MaxCursorDeepP95Ms` 调整，≤0 关闭）、清理失败或 BENCH 残留非 0——任一情况脚本 exit 1，并写入报告的 `acceptanceIssues`/`dataValidation`/`cleanup`；
+- 分页基准强制验收：`-Samples`/`-DeepSamples` 必须 ≥1 且覆盖检查函数拒绝 `Planned<=0`；旧 BENCH 清理失败、造数后条数不等于 `BenchRows`、缺少 `idx_order_time_id`、订单分页响应缺少业务 `code` 或 `code!=200`、OFFSET 每页 `total` 不等于数据库真实总数、OFFSET 随机页/深分页或游标请求失败、**每个完整页不足 `PageSize` 行或返回空列表、订单 ID 非法/页内重复、与独立 SQL 查询的期望 ID 逐项不一致、独立 SQL 或数据库边界查询失败、计划采样次数未全部完成、游标每页 `hasMore` 与剩余订单数不符、`hasMore=true` 但 `nextCursor` 缺失/解码后未指向本页末行、`hasMore=false` 但 `nextCursor` 非空、游标首页/连续翻页（OFFSET 与游标）出现重复或漏单**、末页/超出末页/非完整末页（自动选不整除总订单数的 `pageSize`）任一业务码/total/行数/ID/游标状态不符、同页 ID 顺序比对未按计划完成（默认 5/5）或不一致、`EXPLAIN ANALYZE` 未使用 `idx_order_time_id` 或出现 `Sort/filesort`、P95 超过阈值（默认随机页 ≤2000ms、深分页 OFFSET ≤2000ms、深分页游标 ≤200ms，可用 `-MaxOffsetRandomP95Ms/-MaxOffsetDeepP95Ms/-MaxCursorDeepP95Ms` 调整，≤0 关闭）、清理失败或 BENCH 残留非 0——任一情况脚本 exit 1，并写入报告的 `acceptanceIssues`/`dataValidation`/`cleanup`；
 - 各接口自身每页都与独立 SQL 期望逐项核对（`/order/list` 按 `order_time DESC,id DESC`，`/order/cursor` 按 `create_time DESC,id DESC`），并检查连续 3 页无重复无漏单；仅跨接口同页 ID 比对限定在合成 `BENCH-` 数据区，避免两种排序口径不同造成假失败；
 - 报告与运行目录使用毫秒时间戳 + PID + 随机 ID，避免多个 AI 同一秒运行互相覆盖；所有必要步骤（含停止隔离环境）结束后才打印最终汇总，控制台/`summary.json`/退出码保持一致。
 
@@ -154,6 +154,8 @@ $env:MYSQL_PASSWORD = "regtest_pw"
 脚本分别统计：① `/api/erp-api/order/list` 随机页 200 次（OFFSET 基准，含全表 COUNT 与 OFFSET 扫描）；② 深分页（页号 ≥ 90%）20 次，对比 OFFSET 与 `/api/erp-api/order/cursor` 同页耗时；前 5 次固定在合成 `BENCH-` 数据区采样页，校验同页订单 ID 顺序一致（若不足一页会直接报错，不会跳过校验）；③ 游标首页带 `includeTotal=true` 的耗时与总数校验；④ `EXPLAIN ANALYZE` 执行计划与 P95 阈值验收；⑤ `finally` 清理 BENCH 并复验残留为 0。
 
 2026-12-20 最终 1M 实测（隔离库 `qihang_erp_test`，报告 `evaluation/results/pagination-benchmark-20261220-185354-668-20496-132a2e.md`，L4 6/6 PASS）：总订单 1,002,500（其中 BENCH 合成 1,000,000），OFFSET 随机页 200/200 与独立 SQL 逐项校验通过，平均 287 ms、P95 425.7 ms、最大 515.8 ms；深分页 OFFSET 20/20 校验通过，平均 407 ms / P95 448.9 ms，游标 20/20 校验通过，平均 8.5 ms / P95 10.7 ms；同页 ID 一致 5/5；游标首页校验通过，OFFSET 与游标连续 3 页均无重复无漏单；边界 SQL 失败 0 次；EXPLAIN 使用 `idx_order_time_id` 且无 Sort/filesort，BENCH 清理残留 0。作为对照：2026-12-18 排序 Bug 修复前（无索引）随机页 P95 1697.8 ms、深分页 P95 2238.7 ms；2026-12-20 排序修复后仅加索引未做延迟关联时随机页 P95 6094.4 ms、深分页 P95 5744.4 ms，L4 性能验收失败，这正是本次加入延迟关联改写与吞吐验收的原因。
+
+2026-12-20 第五轮最终 1M 实测（报告 `evaluation/results/pagination-benchmark-20261220-230750-026-41372-fc9c2c.md`，L4 6/6 PASS，总用时 244.6s）：总订单 1,002,500；随机页 200/200 校验通过（含 `code=200`、`total=1002500`），平均 266.5 ms、P95 388.1 ms；深分页 OFFSET 20/20 平均 416.3 ms / P95 512.4 ms，游标 20/20 平均 8.1 ms / P95 15.8 ms，同页 ID 5/5；游标首页、连续 3 页（OFFSET/游标）、末页（page=100250, count=10）、超出末页（rows=0 且 total 正确）、非完整末页（pageSize=11）全部通过，所有游标页 `hasMore/nextCursor` 与实际剩余订单一致，边界 SQL 失败 0，清理残留 0，EXPLAIN 使用 `idx_order_time_id` 且无 Sort/filesort。快速 L4（100k）用时 70.3s、6/6 PASS（`regression-l4-20261220-230254-201-39748-1a42707e/summary.json`）。
 
 ## AI 评测 `ai-eval-set.json` + `ai-eval.ps1`
 
