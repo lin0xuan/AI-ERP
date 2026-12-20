@@ -11,6 +11,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  regression-l1:
+    name: 历史 Bug 回归门禁（L1 快速）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # verify-registry.ps1 会用 git 历史校验每条 Bug 的 fixCommit，浅克隆会导致大面积校验失败
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: vue3/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: vue3
+        run: npm ci
+
+      - name: 运行 L1 快速回归（台账校验 + 卫生检查 + 核心逻辑/参数边界 + 前端单测）
+        run: pwsh -NoProfile -File evaluation/run-all.ps1 -Level L1
+
+      - name: 失败时上传回归日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-l1-logs
+          path: evaluation/results/regression-*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  regression-selftest:
+    name: 回归测试框架自测（防假通过/数据误伤/环境泄漏）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 运行回归框架自测
+        shell: pwsh
+        run: pwsh -NoProfile -File evaluation/regression/selftest-runner.ps1
+
+      - name: 失败时上传自测报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-selftest-report
+          path: evaluation/results/selftest-runner-*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
   backend:
     name: 后端构建与测试（含 MySQL 集成测试）
     runs-on: ubuntu-latest
@@ -28,6 +88,9 @@ jobs:
           --health-retries=20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 历史 Bug 台账校验需要完整 git 历史（校验 fixCommit 是否存在）
+          fetch-depth: 0
 
       - name: 准备独立的测试数据库
         run: |
@@ -42,6 +105,11 @@ jobs:
           java-version: "17"
           cache: maven
 
+      - name: 历史 Bug 台账与仓库卫生校验
+        run: |
+          pwsh -NoProfile -File evaluation/regression/verify-registry.ps1
+          pwsh -NoProfile -File evaluation/regression/hygiene-check.ps1
+
       - name: 运行后端测试
         env:
           # 三个 URL 只在测试专用库上生效，测试代码会校验库名前缀，不会连接业务库
@@ -55,13 +123,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
-          path: erp-api/target/surefire-reports
+          path: |
+            erp-api/target/surefire-reports
+            security/target/surefire-reports
           if-no-files-found: ignore
           retention-days: 7
 
   e2e:
     name: 端到端闭环 / 并发压测 / AI 权限回归
     runs-on: ubuntu-latest
+    env:
+      # 本 job 使用独立 MySQL 服务(23316)/Redis/后端(18088 隔离端口)；隔离标志不能绕过库名/端口护栏
+      AI_ERP_ISOLATED_TEST_ENV: "1"
+      SERVER_PORT: "18088"
     services:
       mysql:
         image: mysql:8.4
@@ -89,22 +163,22 @@ jobs:
       - name: 初始化业务库（表结构 + 全部迁移）
         run: |
           mysql -h 127.0.0.1 -P 23316 -uroot <<'SQL'
-          CREATE DATABASE `qihang-erp` CHARACTER SET utf8mb4;
+          CREATE DATABASE `qihang_erp_test` CHARACTER SET utf8mb4;
           CREATE USER 'ci'@'%' IDENTIFIED BY 'ci_pw';
-          GRANT ALL PRIVILEGES ON `qihang-erp`.* TO 'ci'@'%';
+          GRANT ALL PRIVILEGES ON `qihang_erp_test`.* TO 'ci'@'%';
           FLUSH PRIVILEGES;
           SQL
-          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang-erp < docs/qihang-erp.sql
+          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test < docs/qihang-erp.sql
           # 20261217_ewaybill_lock_fields.sql 已并入 docs/qihang-erp.sql，fresh init 时跳过以免列重复
           for f in $(ls docs/migrations/*.sql | sort); do
             case "$f" in *20261217_ewaybill_lock_fields.sql) echo "skip $f (already in dump)"; continue;; esac
-            echo "apply $f"; mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang-erp < "$f"
+            echo "apply $f"; mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test < "$f"
           done
 
       - name: 统一演示管理员密码为脚本默认值
         run: |
           # docs/qihang-erp.sql 里的 admin 是另一组演示密码；评测脚本默认使用 QHerp@23，这里写入其 bcrypt 哈希
-          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang-erp <<'SQL'
+          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test <<'SQL'
           UPDATE sys_user SET password='$2a$10$oP2xEXNEhjEdBSOCoxCtY.z5msd5dMgQCTd42SUFu0vNTipucGoMq' WHERE user_name='admin';
           SQL
 
@@ -119,7 +193,7 @@ jobs:
 
       - name: 启动后端并等待就绪
         env:
-          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:23316/qihang-erp?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:23316/qihang_erp_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
           SPRING_DATASOURCE_USERNAME: ci
           SPRING_DATASOURCE_PASSWORD: ci_pw
           REDIS_HOST: 127.0.0.1
@@ -128,36 +202,36 @@ jobs:
         run: |
           nohup java -jar erp-api/target/ai-erp-api-4.1.0.jar > backend.log 2>&1 &
           for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8088/api/sys-api/login || true)
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18088/api/sys-api/login || true)
             if [ "$code" = "200" ]; then echo "backend ready after ${i} tries"; exit 0; fi
             sleep 2
           done
           echo "backend failed to start"; tail -n 120 backend.log; exit 1
 
       - name: 导入测评数据（商品/店铺/仓库/2500 订单）
-        run: pwsh -NoProfile -File evaluation/import-catalog.ps1 -OrderCount 2500 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+        run: pwsh -NoProfile -File evaluation/import-catalog.ps1 -OrderCount 2500 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test
 
       - name: 全链路 E2E 闭环（48 项断言，含游标分页与增量迟到退款）
-        run: pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+        run: pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
 
       - name: AI 主动经营分析演示数据（基线）与端到端 E2E（49 项断言）
         run: |
-          pwsh -NoProfile -File evaluation/seed-demo-analysis.ps1 -Stage before -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
-          pwsh -NoProfile -File evaluation/e2e-insight.ps1 -TestMessageWrites -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+          pwsh -NoProfile -File evaluation/seed-demo-analysis.ps1 -Stage before -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
+          pwsh -NoProfile -File evaluation/e2e-insight.ps1 -TestMessageWrites -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
 
       - name: 健康检查与监控脚本冒烟
-        run: pwsh -NoProfile -File ops/monitor/monitor.ps1 -BaseUrl http://127.0.0.1:8088 -Count 1 -MaxHeapPercent 95 -OutputDir logs
+        run: pwsh -NoProfile -File ops/monitor/monitor.ps1 -BaseUrl http://127.0.0.1:18088 -Count 1 -MaxHeapPercent 95 -OutputDir logs
 
       - name: 备份与恢复演练（真实 MySQL）
         env:
           MYSQL_PASSWORD: ""
-        run: pwsh -NoProfile -File ops/backup/backup-restore-drill.ps1 -MysqldumpPath mysqldump -MysqlPath mysql -MysqlPort 23316 -MysqlUser root -Database qihang-erp -VerifyTables o_order,sys_user,dc_job,dc_fact
+        run: pwsh -NoProfile -File ops/backup/backup-restore-drill.ps1 -MysqldumpPath mysqldump -MysqlPath mysql -MysqlPort 23316 -MysqlUser root -Database qihang_erp_test -VerifyTables o_order,sys_user,dc_job,dc_fact
 
-      - name: AI 评测离线层、口径一致性、反例自测与权限边界（233 项断言）
-        run: pwsh -NoProfile -File evaluation/ai-eval.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+      - name: AI 评测离线层、口径一致性、反例自测与权限边界（201 项断言）
+        run: pwsh -NoProfile -File evaluation/ai-eval.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
 
       - name: 写路径并发压测与读路径基准（23 项断言）
-        run: pwsh -NoProfile -File evaluation/concurrency-stress.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw
+        run: pwsh -NoProfile -File evaluation/concurrency-stress.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
 
       - name: 失败时上传后端日志与测试结果
         if: failure()

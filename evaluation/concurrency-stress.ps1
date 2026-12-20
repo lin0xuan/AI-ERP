@@ -29,6 +29,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "regression\test-guard.ps1")
+Assert-IsolatedTestEnvironment -ScriptName $MyInvocation.MyCommand.Name -BaseUrl $BaseUrl -MysqlHost $MysqlHost -MysqlPort $MysqlPort -Database $Database
 if (-not $MysqlPassword) { throw "请先设置环境变量 MYSQL_PASSWORD" }
 
 $script:results = [System.Collections.Generic.List[object]]::new()

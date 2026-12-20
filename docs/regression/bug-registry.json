@@ -1,0 +1,1122 @@
+{
+  "version": 1,
+  "description": "AI ERP 历史 Bug 回归库：每条记录一个问题、它的触发条件、修复提交，以及能永久守住它的自动化验证。新增/修改后运行 evaluation/regression/verify-registry.ps1 校验引用真实存在。",
+  "updated": "2026-12-20",
+  "bugs": [
+    {
+      "id": "BUG-001",
+      "module": "库存/采购/工作台",
+      "title": "并发出库超卖、库存变成负数",
+      "symptom": "100 张出库单并发抢 10 件库存，成功次数超过 10，或库存 quantity/available 出现负数。",
+      "trigger": "多张已审批出库单同时 post 同一库存行，库存校验与扣减不在同一把行锁内。",
+      "fixCommit": "55a166c",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "concurrentIssuesCannotOversell" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "恰好 10 次成功，其余被库存不足拒绝" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "库存归零、无负数、available=quantity-locked" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "出库流水 10 条、合计 -10" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "全表无负库存" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "全表无负库存且 available=quantity-locked" }
+      ]
+    },
+    {
+      "id": "BUG-002",
+      "module": "库存/采购/工作台",
+      "title": "同一出库单并发或重复过账，库存被扣多次",
+      "symptom": "同一出库单 100 并发 post 或前端重放旧版本号，产生多条流水或库存重复扣减。",
+      "trigger": "同一出库单并发 post；未校验 ef_document.version 乐观锁或缺少状态机校验。",
+      "fixCommit": "55a166c",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "approvalLifecycleRejectsSelfApprovalStaleVersionAndDuplicatePosting" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "恰好 1 次成功，其余被乐观锁/状态机拒绝" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "库存只扣一次：10→7" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "该单库存流水唯一（1 条 -3）" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "库存余额=7.00" }
+      ]
+    },
+    {
+      "id": "BUG-003",
+      "module": "库存/采购/工作台",
+      "title": "同一采购单重复收货，库存被重复入库",
+      "symptom": "旧版本号重复提交或超剩余量再次收货，库存与入库流水重复增加。",
+      "trigger": "对同一采购单重复执行 receive（旧 version / 超过 remaining / 并发 100 次）。",
+      "fixCommit": "55a166c",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "purchasePostsToExistingErpAndPartialReceiptsAllocateAllFreightExactly" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "旧版本号重复收货被拒" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "超剩余量再次收货被拒" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "重复入库后库存仍为 10（未重复加）" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "入库流水仍为 1 条" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "库存只加一次：0→10" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "入库流水唯一（1 条 +10）" }
+      ]
+    },
+    {
+      "id": "BUG-004",
+      "module": "库存/采购/工作台",
+      "title": "同一 requestKey 并发建草稿，落多张单或 HTTP 500",
+      "symptom": "同一 requestKey 100 并发创建草稿，数据库出现多张单据或返回 HTTP 500。",
+      "trigger": "同一幂等键 requestKey 并发调用创建草稿接口。",
+      "fixCommit": "55a166c",
+      "fixedAt": "2026-12-17",
+      "level": "L4",
+      "checks": [
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "数据库只生成 1 张单据" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "所有成功响应指向同一张单据" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "无 HTTP 500 / 未处理异常" },
+        { "type": "script", "script": "evaluation/concurrency-stress.ps1", "name": "全部响应均为成功或业务拒绝（200/2001），无其他异常" }
+      ]
+    },
+    {
+      "id": "BUG-005",
+      "module": "库存/采购/工作台",
+      "title": "取消已记账单据未恢复库存与成本（需反向流水留痕）",
+      "symptom": "取消 POSTED 的出库单/调拨单后库存或成本余额未恢复，或流水被物理删除。",
+      "trigger": "对已过账单据执行 cancel；调拨取消需同时恢复转出与转入两侧。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "movingAverageAndReversalPreserveMoneyAndJournal" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "transferIsAtomicAndRestoresBothSidesOnCancellation" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "取消后库存恢复 6→10" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "取消后库存成本恢复 78.00→130.00" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "撤销以反向流水留痕（不是物理删除）" }
+      ]
+    },
+    {
+      "id": "BUG-006",
+      "module": "库存/采购/工作台",
+      "title": "库存不足或过账失败未回滚，残留流水/单据状态",
+      "symptom": "出库库存不足、采购过账异常后，库存被改、流水已写或单据状态被推进。",
+      "trigger": "库存不足 999 件时 post；采购单创建过程中抛异常。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "insufficientStockRollsBackJournalAndOpening" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "failedPostingRollsBackPurchaseAndDocumentState" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "库存不足 999 件时 post 被拒" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "被拒后库存保持 10|0|10 且无负数" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "被拒后未产生新流水（事务回滚）" }
+      ]
+    },
+    {
+      "id": "BUG-007",
+      "module": "库存/采购/工作台",
+      "title": "移动加权成本与分批收货运费分摊金额精度异常",
+      "symptom": "出库成本/余额不等于移动加权平均，分批收货时 5 元运费分摊出现分位丢失或最后一笔不平。",
+      "trigger": "多次入库后出库、取消；采购单 3 件 30 元 + 运费 0.01 分 3 次收货。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "movingAverageAndReversalPreserveMoneyAndJournal" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "costedReceiptRequiresValuationAndFinalIssueKeepsTheBooksBalanced" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "purchasePostsToExistingErpAndPartialReceiptsAllocateAllFreightExactly" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "移动平均出库成本 52.00（13.00×4），余额 78.00" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "库存余额 130.00" }
+      ]
+    },
+    {
+      "id": "BUG-008",
+      "module": "库存/采购/工作台",
+      "title": "未知成本被当作 0 成本，且可反向取消已有后续流转的单据",
+      "symptom": "历史无成本库存出库后 value_after 被报成 0；已发生后续变动的旧流水仍可 reverse，破坏成本账。",
+      "trigger": "对没有期初成本的库存做 legacy 入库/出库，随后尝试 reverse。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "unknownCostIsNeverReportedAsZeroAndCannotCancelPastSubsequentMovement" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "transferRejectsUnknownCostAndLeavesQuantityUnchanged" }
+      ]
+    },
+    {
+      "id": "BUG-009",
+      "module": "库存/采购/工作台",
+      "title": "同一幂等键不同业务意图（数量/成本变化）被静默吞掉",
+      "symptom": "同 key 重放不同数量或不同成本时，不报错且不落账，业务方误以为成功。",
+      "trigger": "先以 key=same 入库 2 件 @12，再以同 key 提交 3 件或 @15。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "idempotencyAndDifferentIntentRejected" }
+      ]
+    },
+    {
+      "id": "BUG-010",
+      "module": "库存/采购/工作台",
+      "title": "外部直接修改库存数量后账实不一致未被发现",
+      "symptom": "外部 SQL 把 o_goods_inventory.quantity 改大后，系统照常按未同步的余额出库，账实漂移。",
+      "trigger": "绕过业务入口直接改 o_goods_inventory，再调用库存移动。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "externalQuantityChangesAreDetected" }
+      ]
+    },
+    {
+      "id": "BUG-011",
+      "module": "库存/采购/工作台",
+      "title": "审批流漏洞：自审批、旧版本重复过账、二级审批同人、策略被事后篡改",
+      "symptom": "创建人可审批自己的单据；旧版本号可重复 post；二级审批可由同一审批人完成；改策略影响已提交单据。",
+      "trigger": "maker 自行 approve；用旧 version 再 post；同一 approver 连续两级；提交后修改审批策略。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "approvalLifecycleRejectsSelfApprovalStaleVersionAndDuplicatePosting" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "approvalPolicyIsSnapshottedAndRequiresDifferentSecondApprover" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "大额出库单完成审批（触发二级财务审批）" }
+      ]
+    },
+    {
+      "id": "BUG-012",
+      "module": "库存/采购/工作台",
+      "title": "补货建议未按提前期/箱规计算，重复生成草稿",
+      "symptom": "补货建议数量未考虑提前期、起订量、箱规；同一条建议重复点击生成多张采购草稿。",
+      "trigger": "保存补货规则后查询建议并连续两次 replenish。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "replenishmentUsesLeadTimeAndPackSizeAndAvoidsDuplicateDrafts" }
+      ]
+    },
+    {
+      "id": "BUG-013",
+      "module": "库存/采购/工作台",
+      "title": "自定义字段与主数据扩展缺少服务端校验/版本/审计",
+      "symptom": "必填自定义字段缺失仍能建单；主数据扩展可绕过数据范围、不校验选项、不递增版本。",
+      "trigger": "保存必填字段后不填值建单；普通用户写字段定义；提交不合法选项与旧版本。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "customFieldsAreValidatedServerSide" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "masterExtensionsHaveScopeValidationVersionAndAudit" }
+      ]
+    },
+    {
+      "id": "BUG-014",
+      "module": "数据中台/库存",
+      "title": "MySQL tinyint(1) 被 Connector/J 映射为 Boolean，真实库上同步/采购收货失败",
+      "symptom": "POST /data-center/sync 返回 FAILED 并抛 NumberFormatException: false；工作台采购收货 HTTP 500 并抛 ClassCastException: Boolean cannot be cast to Number。H2 测试不触发。",
+      "trigger": "真实 MySQL 8.4 下读取 is_delete / status 等 tinyint(1) 列后直接 new BigDecimal / (Number) 强转。",
+      "fixCommit": "2b241dc",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "numberAndDecimalTolerateMysqlTinyIntAsBoolean" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "numericHelperToleratesMysqlTinyIntAsBoolean" }
+      ]
+    },
+    {
+      "id": "BUG-015",
+      "module": "AI 数据权限",
+      "title": "AI 旧业务查询工具缺少行级数据范围，无授权用户可读全表",
+      "symptom": "无 ef_scope 授权的普通非 admin 用户调用 AI 工具，可读到全部商户/店铺/仓库的库存、订单、商品等数据。",
+      "trigger": "普通账号（只有 erp:operations:read）调用旧业务 Tool；或撤销授权后仍可读。",
+      "fixCommit": "c8c8116",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "aiToolScopeFollowsGrantsAndDeniesByDefault" },
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "scopeAppliesToListsDetailLedgerAndAi" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "无授权账号读工作台库存被拒绝" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "无授权账号读工作台单据被拒绝" }
+      ]
+    },
+    {
+      "id": "BUG-016",
+      "module": "AI 数据权限",
+      "title": "店铺/仓库主表授权未按主键 id 精确匹配，单店授权看到同商户其它店",
+      "symptom": "单店铺授权用户调用 getShopList 能看到同商户所有店铺；仓库级授权被放大成整个商户/店铺仓库，地址联系人泄露。",
+      "trigger": "授权 (merchant=10, shop=1, warehouse=-1) 或 (10,1,102) 后按主键过滤 o_shop / erp_warehouse。",
+      "fixCommit": "5697607",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.operations.OperationsTest", "method": "aiShopAndWarehouseToolsRespectShopAndWarehouseIds" }
+      ]
+    },
+    {
+      "id": "BUG-017",
+      "module": "AI 数据权限",
+      "title": "scoped 账号可访问全域中台/经营分析接口，reader 可管理同步、匿名可读",
+      "symptom": "带 ef_scope 的店长账号调用中台 HTTP 或 AI 工具拿到全域指标；只读角色能触发同步；匿名能读中台。",
+      "trigger": "e2e_approver（仓库10 授权）访问 /data-center/*、/insight/*；无授权账号 ai_eval_outsider 访问中台；reader 角色访问同步接口。",
+      "fixCommit": "c8c8116",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "aiToolReturnsTheSameSnapshotAndCannotBypassPermission" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "readerCannotManageOrRunSyncAndAnonymousCannotRead" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterAnalyticsTest", "method": "toolsReuseDataCenterPermissionAndReturnJson" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightFlowTest", "method": "insightToolsAreReadOnlyAndPermissionGated" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "带数据范围的账号访问中台 HTTP 被边界拦截（全域接口不面向 scoped 账号）" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "带数据范围的账号访问中台趋势被拦截" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "带数据范围的账号访问中台洞察被拦截" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "无授权账号读经营简报被拒绝" }
+      ]
+    },
+    {
+      "id": "BUG-018",
+      "module": "数据中台",
+      "title": "重复同步重复计数，历史快照被改写",
+      "symptom": "连续两次同步后净销售额翻倍；旧 batchId 查到的指标随新同步变化；退款后旧快照也变了。",
+      "trigger": "同一批源数据多次 synchronize；同步后再发生退款；用旧批次查询指标。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "repeatedSyncDoesNotDoubleCountAndOldSnapshotsRemainStable" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "ERP 业务表 SUM 与数据中台快照一致（全量口径复核）" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "净销售额 +260.00（300-40）" }
+      ]
+    },
+    {
+      "id": "BUG-019",
+      "module": "数据中台",
+      "title": "迟到退款未回算原支付日 cohort，增量同步边界不正确",
+      "symptom": "次日到达的退款挂在原订单支付日上，但增量同步没重算该支付日分区，或把无关分区也重算；水位不落库。",
+      "trigger": "订单支付日 DAY 与 DAY+1 各有订单，之后给 DAY 的订单补一笔成功退款再同步。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "incrementalSyncRecomputesLateRefundCohortAndKeepsOtherPartitionsReused" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "incrementalSyncPersistsSourceWatermarks" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "退款追加走增量同步且只重算受影响支付日" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "追加退款 10.00 后净销售额 -10.00（250.00）" }
+      ]
+    },
+    {
+      "id": "BUG-020",
+      "module": "数据中台",
+      "title": "孤儿退款/先到的明细在订单到达后回填关联时主键冲突",
+      "symptom": "退款先于订单同步进来，订单到达后回填关联 & 明细归位时报主键冲突或数据丢失。",
+      "trigger": "先写入关联不到订单的退款/明细，再同步对应订单。",
+      "fixCommit": "d2f3fe0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "orphanRefundAndItemRelinkOnOrderArrivalWithoutPrimaryKeyConflict" }
+      ]
+    },
+    {
+      "id": "BUG-021",
+      "module": "数据中台",
+      "title": "订单业务键大小写/尾空格被误判为重复记录",
+      "symptom": "order_id 只有大小写或尾部空格差异，被当成重复业务键丢弃、合并或查不到子表。",
+      "trigger": "源表存在 'AB' 与 'ab' / 'AB ' 等订单号；增量子表查询与 cohort 关联。",
+      "fixCommit": "d2f3fe0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "orderKeysAreComparedExactlyAcrossItemsAndRefunds" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "orderKeysDifferingByCaseOrTrailingSpaceAreNotDuplicates" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "incrementalChildLookupAndCohortUseExactOrderKey" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "itemOrderIdKeepsRawKeySemanticsWithoutTrim" }
+      ]
+    },
+    {
+      "id": "BUG-022",
+      "module": "数据中台",
+      "title": "重复/变更业务键时增量结果与全量不一致、快照被污染",
+      "symptom": "重复订单到达、跨日重复键、订单编号变更、业务键字段变化、leading space 等场景增量未回退全量，快照与全量对账不一致或退款挂错订单。",
+      "trigger": "源表出现重复/修正/重编号记录后继续走增量同步。",
+      "fixCommit": "d2f3fe0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "resolvingDuplicateBusinessKeyRestoresQuarantinedOrderViaFullFallback" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "crossDayDuplicateKeyCorrectionKeepsRefundAttachedToOriginalOrder" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "sameDayDuplicateOrderArrivalForcesFullAndDoesNotMultiplyRefund" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "renumberedOrderFallsBackToFullAndKeepsOrphanRefund" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "anyOrderBusinessKeyFieldChangeFallsBackToFull" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "leadingSpaceOrderIdDoesNotDropExistingOrphanRefund" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "crossBorderOrderArrivalWithExistingRefundKeepsSnapshotParity" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "invalidOrderWithRefundAndSameDayNewOrderKeepsSnapshotParity" }
+      ]
+    },
+    {
+      "id": "BUG-023",
+      "module": "数据中台",
+      "title": "重复/歧义订单被任意选取一条而不是隔离",
+      "symptom": "同一业务键多条冲突记录时，任取一条进入指标快照，结果不可复现且掩盖数据质量问题。",
+      "trigger": "源表插入同业务键但金额/字段不同的两条记录并同步。",
+      "fixCommit": "5d8ba54",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "duplicatesAndOrphansAreQuarantinedInsteadOfChoosingArbitraryRecord" }
+      ]
+    },
+    {
+      "id": "BUG-024",
+      "module": "数据中台",
+      "title": "库存编码变化未回退全量、旧版错误快照升级后未自动修复",
+      "symptom": "库存编码变化后增量结果与全量不一致；历史版本写入的错误库存/订单关联快照升级后仍被沿用。",
+      "trigger": "修改库存编码后增量同步；升级前存在旧版错误快照的库升级后再次同步。",
+      "fixCommit": "d2f3fe0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "inventoryCodeChangeFallsBackToFullWhileQuantityChangeStaysIncremental" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "legacyIncorrectInventorySnapshotFallsBackToFullOnUpgrade" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "legacyIncorrectOrderLinkSnapshotFallsBackToFullOnUpgrade" }
+      ]
+    },
+    {
+      "id": "BUG-025",
+      "module": "数据中台",
+      "title": "水位与上海日界线依赖 JVM 默认时区，UTC 机器上错一天",
+      "symptom": "测试或部署机 JVM 时区为 UTC 时，支付日边界/update_on 水位与 Asia/Shanghai 口径不一致。",
+      "trigger": "分别在 -Duser.timezone=UTC 与 Asia/Shanghai 下执行水位与日期边界计算。",
+      "fixCommit": "4286c78",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "updateMillisUsesFixedShanghaiTimestampsUnderUtcAndShanghaiDefaults" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "watermarkAndShanghaiDayBoundariesAreStableUnderUtcDefault" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "watermarkAndShanghaiDayBoundariesAreStableUnderShanghaiDefault" }
+      ]
+    },
+    {
+      "id": "BUG-026",
+      "module": "数据中台",
+      "title": "同步失败后旧快照被破坏或失败原因未记录",
+      "symptom": "同步中途异常时已发布快照被清空/部分改写，dc_job 只显示成功或没有失败信息。",
+      "trigger": "同步事务中注入异常后再次读取当前快照与 dc_job。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "failedRefreshPreservesPublishedSnapshotAndRecordsFailure" }
+      ]
+    },
+    {
+      "id": "BUG-027",
+      "module": "数据中台",
+      "title": "主数据映射变更污染历史快照或不生效/无审计",
+      "symptom": "修改店铺/商品映射后，旧批次的店铺归属随之变化；或新批次不生效、无 dc_mapping_history 记录。",
+      "trigger": "同步一批数据后修改 dc_mapping 再同步。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "mappingChangesOnlyAffectNewSnapshotsAndAreAudited" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "mappingChangeForcesFullReconcileBeforePublishing" }
+      ]
+    },
+    {
+      "id": "BUG-028",
+      "module": "数据中台",
+      "title": "重复退款双倍扣减、超额退款不可见、店铺同名单号串数据",
+      "symptom": "同一 after_id 多次同步被扣两次；退款额超过支付额被静默截断；两个店铺出现相同 order_id 时相互覆盖。",
+      "trigger": "同商户两个店铺写相同 order_id；重复退款记录 / 超额退款。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "duplicateRefundsDoNotDoubleDeductAndOverRefundIsVisible" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "partialRefundsAndShopNamespacesHaveExactMoneyAndShanghaiBoundaries" }
+      ]
+    },
+    {
+      "id": "BUG-029",
+      "module": "数据中台",
+      "title": "非法日期/金额/未支付订单污染指标，跨境/缺身份记录被聚合为 CNY",
+      "symptom": "坏日期、负金额、未支付/已作废订单进入指标；币种缺失或跨境的订单被当成人民币汇总。",
+      "trigger": "源表插入 malformed date / 负数 / 未支付 / 非 CNY / 币种为空记录后同步。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "malformedDatesAmountsAndUnpaidOrdersCannotPolluteMetrics" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "crossBorderAndMissingIdentityCannotBeAggregatedAsCny" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "unpaidVoidsStayOutOfMetricsWithoutQualityErrors" }
+      ]
+    },
+    {
+      "id": "BUG-030",
+      "module": "数据中台",
+      "title": "元数据 ensureColumns 缺列检测漏判（其它库/大小写敏感实例已有同名列）",
+      "symptom": "目标库缺列但别的库或大写表名已有同名列时，ensureColumns 误判为已存在，后续 SQL 报未知列。",
+      "trigger": "多 schema 或 lower_case_table_names=0 的 MySQL 下执行 initialize。",
+      "fixCommit": "fbee608",
+      "fixedAt": "2026-11-22",
+      "level": "L3",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "ensureColumnsAddsMissingColumnInCurrentDatabaseWhenOtherDatabaseHasIt" },
+        { "type": "junit", "class": "com.aierp.erp.datacenter.DataCenterServiceTest", "method": "ensureColumnsAddsMissingColumnOnCaseSensitiveInstanceWhenUpperTableHasIt" }
+      ]
+    },
+    {
+      "id": "BUG-031",
+      "module": "数据中台",
+      "title": "空快照下口径一致性校验崩溃 / 口径漂移",
+      "symptom": "数据中台尚无快照时 ai-eval 离线口径校验步骤报错；趋势 summary、店铺拆解合计与指标接口不一致。",
+      "trigger": "空库运行 ai-eval.ps1 离线层；发生口径改动。",
+      "fixCommit": "2297762",
+      "fixedAt": "2026-12-17",
+      "level": "L3",
+      "checks": [
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "趋势 summary 与指标接口及衍生口径一致" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "店铺拆解合计与指标接口一致" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "店铺明细净销售额/退款率/客单价公式一致" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "经营洞察 summary 与指标接口/趋势摘要一致" }
+      ]
+    },
+    {
+      "id": "BUG-032",
+      "module": "订单分页",
+      "title": "游标分页无过滤条件时 SQL 缺 WHERE，第二页 HTTP 500",
+      "symptom": "/api/erp-api/order/cursor 第二页 500；或游标遍历出现重复/遗漏；后续页仍返回 total。",
+      "trigger": "不带过滤条件连续翻页（第二页起）；篡改/伪造游标。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.service.OrderCursorTest", "method": "cursorRoundTripKeepsCreateTimeAndId" },
+        { "type": "junit", "class": "com.aierp.erp.service.OrderCursorTest", "method": "nullCreateTimeIsSupportedAndBlankMeansFirstPage" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "游标首页返回成功且总数与 OFFSET 列表一致" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "游标逐页遍历无重复且覆盖全部订单" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "后续页 includeTotal=false 不再返回 total" }
+      ]
+    },
+    {
+      "id": "BUG-033",
+      "module": "订单分页",
+      "title": "伪造/篡改游标未被拒绝",
+      "symptom": "手工构造的游标被当成合法分页参数执行，或抛 500 而不是明确提示重查第一页。",
+      "trigger": "传入篡改、超长或跨 ID 的游标。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.service.OrderCursorTest", "method": "forgedOrCorruptedCursorIsRejected" },
+        { "type": "script", "script": "evaluation/e2e-closure.ps1", "name": "非法游标被拒绝并提示从第一页重新查询" }
+      ]
+    },
+    {
+      "id": "BUG-034",
+      "module": "电子面单",
+      "title": "回收单号未先调平台，或平台拒绝/已发货时仍清本地数据",
+      "symptom": "取消面单后平台仍可打印；平台返回失败但本地面单记录被删；已发货订单也能回收；缺物流编码仍调平台。",
+      "trigger": "调用 cancelWaybillCode：平台成功、平台拒绝、订单已发货、物流编码缺失四种情况。",
+      "fixCommit": "1c2142b",
+      "fixedAt": "2026-12-16",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "cancelCallsPlatformFirstAndClearsLocalOnlyAfterSuccess" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "cancelKeepsLocalDataWhenPlatformRejects" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "cancelRejectsShippedOrderWithoutCallingPlatform" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "cancelRejectsWhenLogisticsCodeMissing" }
+      ]
+    },
+    {
+      "id": "BUG-035",
+      "module": "电子面单",
+      "title": "并发取号未原子占锁导致重复取号",
+      "symptom": "同一订单并发取号成功两次，消耗两个平台面单额度，本地记录互相覆盖。",
+      "trigger": "两请求同时 getWaybillCode，原子占锁更新返回 0 行的一方仍继续请求平台。",
+      "fixCommit": "1c2142b",
+      "fixedAt": "2026-12-16",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeRejectsWhenAtomicClaimLosesRace" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeClaimsThenCommitsThroughTransactionalService" }
+      ]
+    },
+    {
+      "id": "BUG-036",
+      "module": "电子面单",
+      "title": "取号成功后状态变化/落库异常未释放锁并回退平台单号",
+      "symptom": "平台取号成功但本地提交失败/状态被改写时，平台额度被占、订单锁不释放，或异常提示未要求手工取消。",
+      "trigger": "commitWaybillCode 返回 false 或抛异常；平台回退成功/失败两种分支。",
+      "fixCommit": "39b63ac",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeCompensatesPlatformWaybillWhenStateChangedAfterSuccess" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeCompensationFailureAsksForManualCancel" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeCommitExceptionReleasesLockAndCompensatesPlatform" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeCommitExceptionReportsCompensationFailure" }
+      ]
+    },
+    {
+      "id": "BUG-037",
+      "module": "电子面单",
+      "title": "取号锁归属错误：释放锁用错 token、条件更新不带锁标识",
+      "symptom": "占用与释放使用不同锁标识导致锁释放失败或误清他人锁；落库条件不校验 lock_token 覆盖他人在途取号。",
+      "trigger": "平台失败释放锁；并发场景订单状态或 lock token 变化时 commit。",
+      "fixCommit": "39b63ac",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillLocalServiceTest", "method": "commitReturnsFalseWithoutWritingRecordWhenOrderStateOrLockChanged" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillLocalServiceTest", "method": "commitUsesLockTokenAndStatusConditionsThenInsertsRecord" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillLocalServiceTest", "method": "commitPropagatesRecordWriteFailureSoTransactionRollsBack" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeReleasesLockWhenPlatformFails" }
+      ]
+    },
+    {
+      "id": "BUG-038",
+      "module": "电子面单",
+      "title": "面单落库与订单回写不在同一事务，部分成功数据不一致",
+      "symptom": "订单回写成功但面单记录写入失败时没有整体回滚；锁标识不匹配时仍写入记录。",
+      "trigger": "真实事务集成测试：面单 insert 抛异常；锁 token 不匹配。",
+      "fixCommit": "f4f9740",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillTransactionIntegrationTest", "method": "realTransactionRollsBackOrderUpdateWhenWaybillInsertFails" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillTransactionIntegrationTest", "method": "realTransactionCommitsOrderUpdateAndWaybillRecordTogether" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillTransactionIntegrationTest", "method": "commitReturnsFalseAndWritesNothingWhenLockTokenDoesNotMatch" }
+      ]
+    },
+    {
+      "id": "BUG-039",
+      "module": "电子面单",
+      "title": "商品明细查询失败仍占锁/调平台并泄漏异常原文；取号前重复查询明细",
+      "symptom": "数据库异常细节（SQL/连接信息）透传给前端；查询失败前就占用取号锁浪费平台额度；同一明细被查询两次拖长持锁时间。",
+      "trigger": "orderItemMapper.selectList 抛异常；正常取号时统计 selectList 调用次数。",
+      "fixCommit": "5fcf797",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeSkipsClaimAndPlatformWhenGoodsDetailQueryFails" },
+        { "type": "junit", "class": "com.aierp.erp.ewaybill.PlatformEwaybillControllerTest", "method": "getCodeClaimsThenCommitsThroughTransactionalService" }
+      ]
+    },
+    {
+      "id": "BUG-040",
+      "module": "电子面单",
+      "title": "批量打印误判：空明细/部分成功/迟到通知被当成整批成功",
+      "symptom": "浏览器打印控件返回空明细或只回部分单据时前端即宣告整批成功；上一批任务的迟到成功通知被算到当前任务。",
+      "trigger": "printProtocol 解析批量打印响应：明细为空、缺 documentID、重复成功、部分成功、任务ID 不匹配。",
+      "fixCommit": "f4f9740",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "frontend", "file": "vue3/tests/printProtocol.test.ts", "name": "批量打印：明细为空时顶层 status=success 不能绕过单据校验" },
+        { "type": "frontend", "file": "vue3/tests/printProtocol.test.ts", "name": "批量打印：明细为空时顶层 taskStatus=printed 也继续等待" },
+        { "type": "frontend", "file": "vue3/tests/printProtocol.test.ts", "name": "批量打印：只返回部分单据成功时继续等待" },
+        { "type": "frontend", "file": "vue3/tests/printProtocol.test.ts", "name": "批量打印：同一单据重复成功不能顶替缺失单据" },
+        { "type": "frontend", "file": "vue3/tests/printProtocol.test.ts", "name": "上一批任务的迟到打印通知不能误判为当前任务成功" },
+        { "type": "frontend", "file": "vue3/tests/printProtocol.test.ts", "name": "批量打印：请求的同批单据与当前任务不匹配时忽略" }
+      ]
+    },
+    {
+      "id": "BUG-041",
+      "module": "AI/记忆/评测",
+      "title": "后台记忆整理抢锁，导致用户下一轮对话 HTTP 409",
+      "symptom": "刚完成一轮对话马上再问，返回 HTTP 409「当前用户已有对话或记忆整理正在处理」；显式结束会话后同样被抢锁。",
+      "trigger": "pending=2 的会话在 60 秒内被后台记忆整理任务选中并持有用户租约。",
+      "fixCommit": "43b4758",
+      "fixedAt": "2026-12-17",
+      "level": "L3",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "endAndIdleSignalsArePersisted" },
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "unfinishedSessionWaitsForIdleWindow" }
+      ]
+    },
+    {
+      "id": "BUG-042",
+      "module": "AI/记忆/评测",
+      "title": "模型给可选数值参数传空字符串，工具调用 JSON 转换失败",
+      "symptom": "在线评测出现 Conversion from JSON to java.lang.Integer failed（如 {\"days\":30,\"status\":\"\",\"limit\":100}），整轮回答失败。",
+      "trigger": "工具 inputSchema 中 integer/number/boolean 类型参数收到空白字符串。",
+      "fixCommit": "860167e",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryToolsTest", "method": "blankStringForNumericToolArgumentIsTreatedAsOmitted" }
+      ]
+    },
+    {
+      "id": "BUG-043",
+      "module": "AI/记忆/评测",
+      "title": "店铺排行图表 6 种排序指标的数据字段与单位映射错误",
+      "symptom": "sortBy=paidAmount/paidOrders/refundRate/avgOrderValue 时图表仍取净销售额且单位固定为“元”；退款率未换算百分比、空值被抹成 0。",
+      "trigger": "ChatService.chartForTool 处理 getDataCenterBreakdown 的不同 sortBy 返回。",
+      "fixCommit": "6808a03",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.ChatChartTest", "method": "breakdownChartUsesSelectedMetricAndUnitForAllSixSortFields" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.ChatChartTest", "method": "breakdownChartFallsBackToNetSalesForUnknownSortField" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.ChatChartTest", "method": "breakdownToolResultBecomesBarChartWithMetricLabel" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.ChatChartTest", "method": "nonChartToolsAndMalformedOutputAreIgnored" }
+      ]
+    },
+    {
+      "id": "BUG-044",
+      "module": "AI/记忆/评测",
+      "title": "记忆安全：编造引用进入长期记忆、遗忘后被重新提取/摘要归档复活",
+      "symptom": "模型编造的用户原话被写入长期记忆；用户说“忘掉 X”后，后台整理/摘要压缩又把旧内容写回，或旧矛盾锚点仍被召回。",
+      "trigger": "摘要/提取返回不存在的引用；forget/deny 后后台继续整理或压缩；升级旧版锚点。",
+      "fixCommit": "8392d56",
+      "fixedAt": "2026-11-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "fabricatedQuotesNeverEnterLongTermMemory" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "forgottenHistoryIsNotReextractedOrArchived" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "compactionAfterForgetCannotWriteOldTextThroughAnotherPath" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "denialBlocksExtractionAndMonthlyArchiveIncludingParaphrasedSummary" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "legacyContradictorySpillsAreNeverRecalledEvenBeforeMigration" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "mandatoryConstraintsOverBudgetFailInsteadOfSilentlyDroppingThem" }
+      ]
+    },
+    {
+      "id": "BUG-045",
+      "module": "AI/记忆/评测",
+      "title": "记忆续读/摘要游标/超长锚点异常：超预算被静默丢弃、失败摘要推游标",
+      "symptom": "摘要失败仍推进压缩游标丢历史；超长引用直接变长期事实；续读无法恢复被压缩的预算；无事可提取仍重复跑。",
+      "trigger": "长会话摘要失败/超长 anchor/继续上一主题/无新消息时跑后台提取。",
+      "fixCommit": "8392d56",
+      "fixedAt": "2026-11-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "summariesPreserveOriginalAnchorsAndRecentRawTurns" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "failedSummaryDoesNotAdvanceCursor" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "oversizedAnchorsStayInSessionAndNeverBecomeLongTermFacts" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "continuationRestoresPreviouslySpilledBudgetWithoutKeywordOrVectorMatch" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ConversationMemoryTest", "method": "idleExtractionClosesWhenNothingNewRemains" }
+      ]
+    },
+    {
+      "id": "BUG-046",
+      "module": "AI/记忆/评测",
+      "title": "记忆租约互斥/旧任务覆盖新知识/遗忘复活/跨用户串数据",
+      "symptom": "并发两轮对话同时拿到租约；迟到的旧任务把新事实写回旧值；forget 水印之后旧证据复活记忆；工作状态跨用户可见。",
+      "trigger": "独立 MySQL 集成测试：租约释放、迟到 job、forget/deny 写路径、服务重建。",
+      "fixCommit": "8392d56",
+      "fixedAt": "2026-11-19",
+      "level": "L3",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "sameFactUpdatesAndLateJobsCannotOverwriteNewKnowledge" },
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "leasesExcludeConcurrentTurnsAndIgnoreWrongRelease" },
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "allWritePathsRespectDenialAndForgetWatermark" },
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "forgottenMemoryCannotBeResurrectedByOldEvidence" },
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "workStateSurvivesServiceRecreationAndRemainsUserScoped" },
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryStoreIntegrationTest", "method": "upgradeRetiresConflictingLegacyAnchorsWithoutChangingConfirmedFacts" }
+      ]
+    },
+    {
+      "id": "BUG-047",
+      "module": "AI/记忆/评测",
+      "title": "同轮工具结果缓存跨权限串数据 / 参数顺序不同重复调用",
+      "symptom": "不同 ef_scope 用户命中同一缓存看到对方数据；同一轮相同工具+参数重复执行；实时/工作记忆类工具被跨轮共享。",
+      "trigger": "ToolResultCache 以相同参数、不同 ToolDataScope 调用；参数顺序不同；过期条目。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.ToolResultCacheTest", "method": "scopeIsolationAndArgumentOrderNormalization" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ToolResultCacheTest", "method": "dynamicWorkMemoryAndDatacenterToolsAreNotSharedAcrossTurns" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ToolResultCacheTest", "method": "sameTurnCacheAvoidsDuplicateInvocationAndKeepsTraceRecords" },
+        { "type": "junit", "class": "com.aierp.erp.memory.ToolResultCacheTest", "method": "expiredSharedEntryIsRecomputed" }
+      ]
+    },
+    {
+      "id": "BUG-048",
+      "module": "AI/记忆/评测",
+      "title": "大工具结果分页返回时丢失数字或截断",
+      "symptom": "工具返回大 JSON 被分页时数字精度丢失/内容被截断，模型读到错误数据。",
+      "trigger": "工具返回超过单页限制的长结果，连续分页读取。",
+      "fixCommit": "8392d56",
+      "fixedAt": "2026-11-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.memory.MemoryToolsTest", "method": "largeWorkResultsArePagedWithoutLosingDigits" }
+      ]
+    },
+    {
+      "id": "BUG-049",
+      "module": "AI/记忆/评测",
+      "title": "AI 简报叙事编造数字，未降级为确定性模板",
+      "symptom": "模型叙事里出现输入指标中不存在的数字（幻觉数值）仍作为 SUCCESS 返回给用户。",
+      "trigger": "模型输出含编造数字；模型超时/空返回。",
+      "fixCommit": "690ba19",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.BriefNarrativeServiceTest", "method": "inventedNumberFallsBackToDeterministicTemplate" },
+        { "type": "junit", "class": "com.aierp.erp.insight.BriefNarrativeServiceTest", "method": "missingModelTimeoutAndBlankOutputFallBack" },
+        { "type": "junit", "class": "com.aierp.erp.insight.BriefNarrativeServiceTest", "method": "aiNarrativeAcceptedWhenEveryNumberTracesBackToInput" },
+        { "type": "junit", "class": "com.aierp.erp.insight.BriefNarrativeServiceTest", "method": "whitelistAllowsPercentDecimalsAndThousandsSeparators" }
+      ]
+    },
+    {
+      "id": "BUG-050",
+      "module": "AI/记忆/评测",
+      "title": "AI 延迟追踪未持久化/跨用户可见，库存列表被误当业务链接",
+      "symptom": "ai_trace_run 的 total_ms/first_token_ms/tool_ms/model_ms 丢失；用户 A 能查到用户 B 的 trace 或看到别人的业务链接。",
+      "trigger": "SSE timing 事件与 ai_trace_run 落库；跨用户查询 trace。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.trace.AiTraceServiceTest", "method": "latencySplitIsStoredAndSummarized" },
+        { "type": "junit", "class": "com.aierp.erp.trace.AiTraceServiceTest", "method": "runStoresModelStepToolResultAndHidesOtherUsers" },
+        { "type": "junit", "class": "com.aierp.erp.trace.AiTraceServiceTest", "method": "inventoryListsDoNotBecomeBusinessLinks" }
+      ]
+    },
+    {
+      "id": "BUG-051",
+      "module": "AI/记忆/评测",
+      "title": "新增补货工具抢占旧工具路由（W02/T07 在线评测失败）",
+      "symptom": "问「现在有哪些库存需要补货」被路由到 getReplenishmentForecast 而非 getReplenishmentSuggestions；问「预计一周内缺货 SKU」被旧工具占用。",
+      "trigger": "真实模型在线评测 W02/T07 题。",
+      "fixCommit": "690ba19",
+      "fixedAt": "2026-12-19",
+      "level": "L5",
+      "checks": [
+        { "type": "eval-case", "id": "W02" },
+        { "type": "eval-case", "id": "T07" }
+      ]
+    },
+    {
+      "id": "BUG-052",
+      "module": "AI/记忆/评测",
+      "title": "支付为 0 时退款率空值被说成 0 / 未说明无值",
+      "symptom": "支付金额为 0、refundRate 为空时，回答把退款率当 0% 展示或未说明无法计算。",
+      "trigger": "在线评测 T03（指定区间）遇到空退款率。",
+      "fixCommit": "5d9e2db",
+      "fixedAt": "2026-12-17",
+      "level": "L5",
+      "checks": [
+        { "type": "eval-case", "id": "T03" },
+        { "type": "file-contains", "file": "evaluation/ai-eval.ps1", "text": "为空且回答未说明无值" }
+      ]
+    },
+    {
+      "id": "BUG-053",
+      "module": "AI/记忆/评测",
+      "title": "评测数值校验假阴性：全文数字匹配，错位数字也能通过",
+      "symptom": "回答把支付金额 50、成功退款 300、净销售额 250 张冠李戴，或只堆砌数字没有指标名，原校验仍判通过。",
+      "trigger": "ai-eval 离线反例自测构造数值互换/仅堆数字/表格列错位回答。",
+      "fixCommit": "06eda9e",
+      "fixedAt": "2026-12-17",
+      "level": "L3",
+      "checks": [
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "正例：指标名与对应数值绑定通过" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：支付金额/成功退款数值互换被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：仅堆砌数字缺少指标名被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：表格本期/上期列错位被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：洞察回答缺少规则建议内容被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：洞察回答异常日期错误被拒" }
+      ]
+    },
+    {
+      "id": "BUG-054",
+      "module": "AI 经营分析（Insight）",
+      "title": "决策唯一键未区分店铺，scoped 与全域决策互相覆盖状态",
+      "symptom": "给店铺生成的简报建议复用了全域决策 ID，采纳单店建议改变了全域建议状态；不同店铺同类型建议只有一条。",
+      "trigger": "先全域生成简报，再按 shop=1:1 生成；或反之。",
+      "fixCommit": "60f86e0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "scopedBriefDecisionsAreIsolatedFromGlobalAndLegacyRowsAreReused" }
+      ]
+    },
+    {
+      "id": "BUG-055",
+      "module": "AI 经营分析（Insight）",
+      "title": "旧版决策键数据迁移/新旧键冲突导致重复记录或阻断后续建议",
+      "symptom": "旧版不含店铺的 suggestion_key 升级后重复生成记录；新旧键冲突时阻塞同一批后续建议生成。",
+      "trigger": "表中存在旧版 suggestion_key、店铺决策先于全域决策生成等场景。",
+      "fixCommit": "a167ad2",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "globalFirstMigratesLegacyShopAndCreatesIndependentDecision" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "duplicateScopedKeyDoesNotBlockGlobalOrFollowingSuggestions" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "duplicateScopedKeyReusesCanonicalDecisionAndKeepsHistory" }
+      ]
+    },
+    {
+      "id": "BUG-056",
+      "module": "AI 经营分析（Insight）",
+      "title": "积压回看判定错误：库存只降一点就认为改善",
+      "symptom": "积压建议（OVERSTOCK）回看时只要可售天数比原来低就判 IMPROVED，即使仍处于严重积压区间。",
+      "trigger": "积压建议回看；库存从 700 天降到 100 天（仍 >60 天）。",
+      "fixCommit": "60f86e0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "overstockReviewOnlyImprovesWhenExitingOverstockZone" }
+      ]
+    },
+    {
+      "id": "BUG-057",
+      "module": "AI 经营分析（Insight）",
+      "title": "采纳前就开始算回看窗口，采纳后立刻被判定效果",
+      "symptom": "建议采纳几天后才执行，回看却把采纳日之前的销售数据算进 after 窗口，导致误判。",
+      "trigger": "建议生成后延迟多日才采纳，再触发回看。",
+      "fixCommit": "d83a4bb",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "lateAdoptionSalesReviewUsesPostAdoptionWindow" }
+      ]
+    },
+    {
+      "id": "BUG-058",
+      "module": "AI 经营分析（Insight）",
+      "title": "指定历史批次的查询回退到最新批次",
+      "symptom": "按 batchId 查历史简报/指标时找不到却拿最新快照顶上，历史回看结果失真。",
+      "trigger": "请求一个不存在/已归档的 batchId。",
+      "fixCommit": "60f86e0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "requestedBatchNeverFallsBackToOtherHistoricalBatch" }
+      ]
+    },
+    {
+      "id": "BUG-059",
+      "module": "AI 经营分析（Insight）",
+      "title": "补货预测口径：最小起订量/箱规、在途采购、店铺规则、缺数据源",
+      "symptom": "补货量没先满足起订量再按箱规取整；未扣减在途采购/已审核单据；店铺专属补货规则不生效；缺数据源时把未知量当 0 且无告警。",
+      "trigger": "配置 reorder 规则与审批中采购单、在途采购单；分店铺规则；缺少历史销量列。",
+      "fixCommit": "d83a4bb",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "forecastAppliesMinOrderBeforePackRounding" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "forecastDeductsInTransitPurchaseAndApprovedDocumentsOnly" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "forecastUsesShopSpecificReorderRules" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "missingSourcesKeepKnownQuantitiesAndWarn" }
+      ]
+    },
+    {
+      "id": "BUG-060",
+      "module": "AI 经营分析（Insight）",
+      "title": "经营分析 SSE 广播与站内通知未按权限过滤",
+      "symptom": "无 insight 权限的账号能收到 SSE 经营分析广播；通知列表可见 source=insight 消息；已读操作会批量清掉经营消息。",
+      "trigger": "无权限账号登录后监听 SSE / 查询通知 / 单条已读 / 全部已读。",
+      "fixCommit": "60f86e0",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightRegressionTest", "method": "sseBroadcastFilterAndInsightAccessHelper" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "无权限账号读简报列表被拒绝" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "无权限账号读决策列表被拒绝" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "无权限账号读取通知列表不包含经营分析消息（source=insight）" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "无权限账号单条已读不会清除经营消息" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "无权限账号全部已读保留经营消息" }
+      ]
+    },
+    {
+      "id": "BUG-061",
+      "module": "AI 经营分析（Insight）",
+      "title": "归因不闭合：Δ净销售额 ≠ 当期-基期 ≠ Δ支付金额 − Δ成功退款",
+      "symptom": "归因结果与期间差值对不上；按店铺拆分的 Δ 合计不等于总 Δ；SKU 权重分摊不闭合；退款率效应分解错误。",
+      "trigger": "生成周期对比归因，分别按店铺/SKU/退款率结构拆解。",
+      "fixCommit": "690ba19",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.AttributionServiceTest", "method": "netSalesDeltaClosesExactlyAndDecomposesByShop" },
+        { "type": "junit", "class": "com.aierp.erp.insight.AttributionServiceTest", "method": "skuAttributionAllocatesByWeightAndCloses" },
+        { "type": "junit", "class": "com.aierp.erp.insight.AttributionServiceTest", "method": "refundRateDecomposesIntoVolumeAndDenominatorEffects" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "归因接口闭合：Δ净销售额 = 当期-基期 = Δ支付金额 − Δ成功退款" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "按店铺拆分的 Δ净销售额 合计等于总 Δ净销售额" }
+      ]
+    },
+    {
+      "id": "BUG-062",
+      "module": "AI 经营分析（Insight）",
+      "title": "经营简报核心指标/退款率/客单价与数据中台不一致",
+      "symptom": "简报的净销售额/支付/退款/订单数与同批次中台指标不同，退款率或客单价公式错误。",
+      "trigger": "生成每日经营简报并与同 batch 中台指标对照。",
+      "fixCommit": "690ba19",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.BusinessBriefServiceTest", "method": "briefMatchesDataCenterMetricsAndExposesComparisonsAndRisks" },
+        { "type": "junit", "class": "com.aierp.erp.insight.BusinessBriefServiceTest", "method": "forecastComputesDaysOfStockAndSuggestedQuantity" },
+        { "type": "junit", "class": "com.aierp.erp.insight.BusinessBriefServiceTest", "method": "forecastHonorsReorderRulesWindowAndShopFilter" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "简报核心指标与数据中台同批次指标一致（净销售额/支付/退款/订单数）" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "简报退款率/客单价按公式计算" }
+      ]
+    },
+    {
+      "id": "BUG-063",
+      "module": "AI 经营分析（Insight）",
+      "title": "简报生成不幂等/通知重复推送、决策状态机非法流转、回看判定缺失",
+      "symptom": "重复生成写多条简报/建议/通知；已采纳建议可再采纳或拒绝；回看 DEFERRED/IMPROVED/NO_CHANGE/WORSENED/INSUFFICIENT_DATA 覆盖不全；已拒绝建议被回看。",
+      "trigger": "同一天重复 generate；重复 adopt/reject；无新快照强制回看；恢复期新快照回看；重复回看。",
+      "fixCommit": "690ba19",
+      "fixedAt": "2026-12-19",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightFlowTest", "method": "generatePersistsBriefDecisionsAndAlertsIdempotently" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightFlowTest", "method": "alertServiceHonorsSwitchAndDedupesEveryEvent" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightFlowTest", "method": "decisionStateMachineRejectsIllegalTransitions" },
+        { "type": "junit", "class": "com.aierp.erp.insight.InsightFlowTest", "method": "reviewOutcomesCoverDeferredImprovedNoChangeWorsenedAndInsufficient" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "重复生成返回已有简报 generated=false" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "重复生成不重复落库、不重复推送" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "已采纳建议不可重复采纳" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "已采纳建议不可再拒绝" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "无新快照时回看全部顺延 deferred（不误判效果）" },
+        { "type": "script", "script": "evaluation/e2e-insight.ps1", "name": "缺货建议回看判定 IMPROVED 且结论含「判定：改善」" }
+      ]
+    },
+    {
+      "id": "BUG-064",
+      "module": "AI 经营分析（Insight）",
+      "title": "T07 缺货回答校验过松：窗口错/否认缺货/漏 SKU/等级错/并列天数对调仍通过",
+      "symptom": "在线评测脚本对缺货回答只用宽松关键词，统计窗口 30 天、回答说“无缺货风险”、漏第 13 个 SKU、HIGH/WARN 对调或并列句天数绑错都能通过。",
+      "trigger": "ai-eval.ps1 离线反例自测（3c 段）与 T07 在线题。",
+      "fixCommit": "a167ad2",
+      "fixedAt": "2026-12-19",
+      "level": "L3",
+      "checks": [
+        { "type": "eval-case", "id": "T07" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "正例：T07 统计窗口/风险方向/缺货 SKU 完整性与可售天数一致通过" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 使用 30 天窗口即使 SKU/天数齐全也被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 回答「SKU-A 没有缺货风险」被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 遗漏部分缺货 SKU 被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 可售天数错误被拒" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 缺少第 13 个 SKU" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 不能将已识别的缺货 SKU 归为 OK" },
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "反例：T07 工具只返回部分风险 SKU" }
+      ]
+    },
+    {
+      "id": "BUG-065",
+      "module": "运维/仓库卫生",
+      "title": "健康检查接口被 JWT 过滤器拦截返回 401",
+      "symptom": "匿名调用 GET /api/ops/health 与 /api/ops/health/live 返回 401，监控探针与负载均衡无法探活。",
+      "trigger": "不带 Authorization 头访问健康检查路径。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.security.JwtAnonymousPathsTest", "method": "opsHealthEndpointsAreAnonymousButNotTheirSubPaths" },
+        { "type": "junit", "class": "com.aierp.security.JwtAnonymousPathsTest", "method": "pathsMerelyContainingLoginOrConfigDoNotBypassToken" },
+        { "type": "script", "script": "ops/monitor/monitor.ps1", "name": "/api/ops/health" }
+      ]
+    },
+    {
+      "id": "BUG-066",
+      "module": "运维/仓库卫生",
+      "title": "健康检查异常降级判断错误或泄漏 Redis 连接串",
+      "symptom": "数据库 DOWN 时仍报 UP 或 Redis 失败被误判成 DB DOWN；Redis 不可用时异常文本（含连接串）被返回给调用方。",
+      "trigger": "Mock 依赖状态：DB job 过期/失败、Redis PONG/抛异常。",
+      "fixCommit": "dcdf64d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.ops.OpsHealthServiceTest", "method": "healthyWhenDatabaseJobFreshAndRedisPong" },
+        { "type": "junit", "class": "com.aierp.erp.ops.OpsHealthServiceTest", "method": "failedOrStaleSyncDegradesAndBrokenDatabaseIsDown" },
+        { "type": "junit", "class": "com.aierp.erp.ops.OpsHealthServiceTest", "method": "redisFailureDegradesButDoesNotMarkDatabaseDown" }
+      ]
+    },
+    {
+      "id": "BUG-067",
+      "module": "运维/仓库卫生",
+      "title": "仓库残留明文凭据（京东云打印调试 URL、拼多多/抖店 Token 示例注释）",
+      "symptom": "跟踪的源码注释中出现 access_token/refresh_token 明文、调试 URL 带真实凭据参数，公开仓库泄露。",
+      "trigger": "git tracked 文本文件中出现 pk-/sk- 私有 key、UUID 形式 token 或长 token 字面量。",
+      "fixCommit": "61b6bd4",
+      "fixedAt": "2026-12-20",
+      "level": "L1",
+      "checks": [
+        { "type": "hygiene", "id": "H-01" },
+        { "type": "file-contains", "file": "open-sdk/src/main/java/com/aierp/open/dou/model/Token.java", "text": "access_token : &lt;redacted&gt;" }
+      ],
+      "notes": "61b6bd4 清理了京东云打印调试 URL 与拼多多示例 token；2026-12-20 新增卫生门禁 H-01 时又扫出抖店 Token.java 示例注释中的明文 token 并脱敏（working-tree）。"
+    },
+    {
+      "id": "BUG-068",
+      "module": "运维/仓库卫生",
+      "title": "docker-compose 漏挂数据库迁移（系统配置菜单缺失）",
+      "symptom": "docker compose 首次初始化的库缺少 20261215 系统配置菜单迁移，菜单不显示。",
+      "trigger": "对比 docs/migrations/*.sql 与 docker-compose.yml 的 volumes 挂载。",
+      "fixCommit": "2b241dc",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "hygiene", "id": "H-02" }
+      ]
+    },
+    {
+      "id": "BUG-069",
+      "module": "运维/仓库卫生",
+      "title": "数仓脚本硬编码旧项目绝对路径，仓库移动后运行失败",
+      "symptom": "_patch.py 写死旧目录 C:/Users/.../Desktop/AI_ERP/...；my.ini/启动脚本的 datadir 不随仓库位置解析；换目录后数仓启动/生成数据找不到文件。",
+      "trigger": "仓库移动/拷贝到其他目录后运行 warehouse/rt/start_rt.ps1 或 etl 脚本。",
+      "fixCommit": "789444b",
+      "fixedAt": "2026-12-17",
+      "level": "L1",
+      "checks": [
+        { "type": "hygiene", "id": "H-03" }
+      ]
+    },
+    {
+      "id": "BUG-070",
+      "module": "运维/仓库卫生",
+      "title": "运营测试每个方法新建 TCP 连接，本地端口耗尽",
+      "symptom": "OperationsTest 连续创建 DriverManagerDataSource 连接导致本地端口/缓冲区耗尽，跑全量后端测试偶发失败。",
+      "trigger": "无 MySQL 测试库 env（H2）或本地重复跑 OperationsTest。",
+      "fixCommit": "d9a769d",
+      "fixedAt": "2026-12-18",
+      "level": "L1",
+      "checks": [
+        { "type": "file-contains", "file": "erp-api/src/test/java/com/aierp/erp/operations/OperationsTest.java", "text": "复用连接池避免每次都新建 TCP 连接" },
+        { "type": "file-contains", "file": "erp-api/src/test/java/com/aierp/erp/operations/OperationsTest.java", "text": "new HikariDataSource()" }
+      ]
+    },
+    {
+      "id": "BUG-071",
+      "module": "AI 经营分析（Insight）",
+      "title": "T07 误判排除名单、剩余库存、未来缺货风险及日期归属",
+      "symptom": "漏掉 WARN 的排除名单和错填的预警等级可通过，带加粗的补货目标、条件预警及后置交期标签被误拒。",
+      "trigger": "两种库存工具返回相同风险 SKU 时，对同一组回答分别执行 3c 正反例自测。",
+      "fixCommit": "48399e3",
+      "fixedAt": "2026-12-20",
+      "level": "L3",
+      "checks": [
+        { "type": "script", "script": "evaluation/ai-eval.ps1", "name": "T07 双工具" },
+        { "type": "eval-case", "id": "T07" }
+      ]
+    },
+    {
+      "id": "BUG-072",
+      "module": "订单",
+      "title": "订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL）",
+      "symptom": "/order/list?pageNum=1&pageSize=10 返回的是主键顺序的旧订单，而不是按 order_time 倒序的最新订单；深分页基准中列表与游标同页 ID 不一致。",
+      "trigger": "PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-20",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "pageOrderFromPageQueryIsWrittenIntoPagedSql" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "multipleOrdersKeepGivenColumnAndDirection" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "existingOrderByInOriginalSqlIsNotDuplicated" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "unsafeOrderColumnIsIgnored" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "qualifiedColumnAliasIsAllowed" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "pageWithoutOrdersIsUnchangedExceptLimit" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "orderTimeTieBreakUsesIdDescForStablePaging" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "shallowOrderPageKeepsPlainLimitButDeepPageUsesDeferredJoin" },
+        { "type": "junit", "class": "com.aierp.erp.config.MyBatisPaginationInterceptorTest", "method": "deepPageWithJoinExpressionOrExplicitOrderFallsBackToPlainLimit" }
+      ]
+    }
+  ]
+}

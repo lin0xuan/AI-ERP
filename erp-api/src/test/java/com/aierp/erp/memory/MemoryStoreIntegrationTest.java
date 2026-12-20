@@ -3,19 +3,21 @@ package com.aierp.erp.memory;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static com.aierp.erp.memory.MemoryStore.*;
 
 /** Dedicated disposable MySQL schema only; never connects to the ERP business schema. */
-@EnabledIfEnvironmentVariable(named="AI_MEMORY_TEST_JDBC_URL",matches="jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/memory_test.*")
+@EnabledIfEnvironmentVariable(named="AI_MEMORY_TEST_JDBC_URL",matches="jdbc:mysql://127\\.0\\.0\\.1:(?!3306)[0-9]+/memory_test.*")
 class MemoryStoreIntegrationTest {
     JdbcTemplate jdbc;
     MemoryStore store;
     long user;
     @BeforeEach void setup() {
-        var data=new DriverManagerDataSource(System.getenv("AI_MEMORY_TEST_JDBC_URL"),"root","");
+        String url = System.getenv("AI_MEMORY_TEST_JDBC_URL");
+        com.aierp.erp.testutil.TestDbUrlGuard.requireIsolated(url, "memory_test");
+        var data=new SingleConnectionDataSource(url,"root","",true);
         jdbc=new JdbcTemplate(data);store=new MemoryStore(jdbc,new MemoryProperties());store.initialize();store.initialize();
         jdbc.execute("CREATE TABLE IF NOT EXISTS ai_conversation_history(id BIGINT PRIMARY KEY,user_id BIGINT,session_id VARCHAR(64))");
         user=Math.abs(UUID.randomUUID().getMostSignificantBits()/2);

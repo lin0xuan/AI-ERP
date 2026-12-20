@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "回归测试分级配置。L1 是每次修改代码都要跑的快速回归（纯逻辑/参数边界/H2 内存回归，不依赖外部 MySQL、Redis、后端进程）；其余 L2~L5 的组成在 run-regression.ps1 中定义。",
+  "l1JunitClasses": [
+    "DateHelperTest",
+    "AlertRulesTest",
+    "DataCenterAnalyticsTest",
+    "DataCenterServiceTest",
+    "OperationsTest",
+    "PlatformEwaybillControllerTest",
+    "PlatformEwaybillLocalServiceTest",
+    "PlatformEwaybillTransactionIntegrationTest",
+    "AttributionServiceTest",
+    "BriefNarrativeServiceTest",
+    "BusinessBriefServiceTest",
+    "InsightFlowTest",
+    "InsightRegressionTest",
+    "ConversationMemoryTest",
+    "MemoryPolicyTest",
+    "MemoryToolsTest",
+    "ToolResultCacheTest",
+    "OpsHealthServiceTest",
+    "OrderCursorTest",
+    "MyBatisPaginationInterceptorTest",
+    "TestDbUrlGuardTest",
+    "ChatChartTest",
+    "VendorSupplyServiceTest",
+    "AiTraceServiceTest",
+    "JwtAnonymousPathsTest"
+  ]
+}

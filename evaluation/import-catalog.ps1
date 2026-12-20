@@ -11,6 +11,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "regression\test-guard.ps1")
+Assert-IsolatedTestEnvironment -ScriptName $MyInvocation.MyCommand.Name -BaseUrl "" -MysqlHost $MysqlHost -MysqlPort $MysqlPort -Database $Database
 if (-not $MysqlPassword) { throw "请设置环境变量 MYSQL_PASSWORD" }
 if (-not (Test-Path -LiteralPath $MysqlPath) -and -not (Get-Command $MysqlPath -ErrorAction SilentlyContinue)) { throw "找不到 mysql 客户端：$MysqlPath，可用 -MysqlPath 指定" }
 

@@ -22,7 +22,7 @@ class OperationsTest {
     @AfterEach void teardown() { if(pool!=null) { pool.close(); pool=null; } }
     @BeforeEach void setup() {
         String url=System.getenv("OPERATIONS_TEST_JDBC_URL");
-        if(url!=null && !url.matches("jdbc:mysql://127\\.0\\.0\\.1:23316/operations_test.*")) throw new IllegalStateException("仅允许独立 operations_test 数据库");
+        com.aierp.erp.testutil.TestDbUrlGuard.requireIsolated(url,"operations_test");
         javax.sql.DataSource ds;
         if(url!=null) {
             // 每个测试方法会执行大量 SQL；复用连接池避免每次都新建 TCP 连接耗尽本地端口/缓冲区。

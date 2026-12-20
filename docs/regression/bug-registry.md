@@ -1,0 +1,786 @@
+# AI ERP 历史 Bug 总台账
+
+> 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
+> 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
+
+> 数据更新：2026-12-20 ｜ 共 **72** 条（L1=62、L3=7、L4=1、L5=2） ｜ 登记断言 **250** 条
+
+## 分级与触发
+
+| 级别 | 名称 | 触发时机 | 测试内容 |
+|---|---|---|---|
+| L1 | 快速测试 | 每次修改代码（本地 pre-commit / AI 改完即跑） | Bug 库引用校验、仓库卫生检查、核心逻辑与参数边界（L1 测试类子集 + 前端单测） |
+| L2 | 回归测试 | 每次提交代码（pre-push / PR） | 全量后端单元/回归测试（含 H2 内存回归）+ 前端单测 + 台账校验 |
+| L3 | 集成测试 | 每次合并代码 / 需要真实 MySQL 时 | 全链路 E2E 闭环、经营分析 E2E、AI 评测离线层、监控冒烟（+ 可选 MySQL 集成测试） |
+| L4 | 压力测试 | 每晚或发布前 | 并发压测（100 并发）、订单分页基准（百万行级，可调） |
+| L5 | AI 评测 | 模型、提示词或工具更新后 | AI 离线评测 + 在线模型评测（-Online） |
+
+统一入口：`pwsh -NoProfile -File evaluation/run-all.ps1`（默认 L2 本地全量）；分级：`evaluation/regression/run-regression.ps1 -Level L1..L5`；单条 Bug：`-Bug BUG-001`。
+
+## 台账
+
+| 编号 | 模块 | 历史踩坑记录 | 触发条件 | 修复提交 | 级别 | 对应测试 / 验证 | 状态 |
+|---|---|---|---|---|---|---|---|
+| BUG-001 | 库存/采购/工作台 | 并发出库超卖、库存变成负数 | 多张已审批出库单同时 post 同一库存行，库存校验与扣减不在同一把行锁内。 | `55a166c` (2026-12-17) | L1 | OperationsTest.java；concurrency-stress.ps1（4）；e2e-closure.ps1 | 已覆盖 |
+| BUG-002 | 库存/采购/工作台 | 同一出库单并发或重复过账，库存被扣多次 | 同一出库单并发 post；未校验 ef_document.version 乐观锁或缺少状态机校验。 | `55a166c` (2026-12-17) | L1 | OperationsTest.java；concurrency-stress.ps1（4） | 已覆盖 |
+| BUG-003 | 库存/采购/工作台 | 同一采购单重复收货，库存被重复入库 | 对同一采购单重复执行 receive（旧 version / 超过 remaining / 并发 100 次）。 | `55a166c` (2026-12-17) | L1 | OperationsTest.java；e2e-closure.ps1（4）；concurrency-stress.ps1（2） | 已覆盖 |
+| BUG-004 | 库存/采购/工作台 | 同一 requestKey 并发建草稿，落多张单或 HTTP 500 | 同一幂等键 requestKey 并发调用创建草稿接口。 | `55a166c` (2026-12-17) | L4 | concurrency-stress.ps1（4） | 已覆盖 |
+| BUG-005 | 库存/采购/工作台 | 取消已记账单据未恢复库存与成本（需反向流水留痕） | 对已过账单据执行 cancel；调拨取消需同时恢复转出与转入两侧。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java（2）；e2e-closure.ps1（3） | 已覆盖 |
+| BUG-006 | 库存/采购/工作台 | 库存不足或过账失败未回滚，残留流水/单据状态 | 库存不足 999 件时 post；采购单创建过程中抛异常。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java（2）；e2e-closure.ps1（3） | 已覆盖 |
+| BUG-007 | 库存/采购/工作台 | 移动加权成本与分批收货运费分摊金额精度异常 | 多次入库后出库、取消；采购单 3 件 30 元 + 运费 0.01 分 3 次收货。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java（3）；e2e-closure.ps1（2） | 已覆盖 |
+| BUG-008 | 库存/采购/工作台 | 未知成本被当作 0 成本，且可反向取消已有后续流转的单据 | 对没有期初成本的库存做 legacy 入库/出库，随后尝试 reverse。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java（2） | 已覆盖 |
+| BUG-009 | 库存/采购/工作台 | 同一幂等键不同业务意图（数量/成本变化）被静默吞掉 | 先以 key=same 入库 2 件 @12，再以同 key 提交 3 件或 @15。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java | 已覆盖 |
+| BUG-010 | 库存/采购/工作台 | 外部直接修改库存数量后账实不一致未被发现 | 绕过业务入口直接改 o_goods_inventory，再调用库存移动。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java | 已覆盖 |
+| BUG-011 | 库存/采购/工作台 | 审批流漏洞：自审批、旧版本重复过账、二级审批同人、策略被事后篡改 | maker 自行 approve；用旧 version 再 post；同一 approver 连续两级；提交后修改审批策略。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java（2）；e2e-closure.ps1 | 已覆盖 |
+| BUG-012 | 库存/采购/工作台 | 补货建议未按提前期/箱规计算，重复生成草稿 | 保存补货规则后查询建议并连续两次 replenish。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java | 已覆盖 |
+| BUG-013 | 库存/采购/工作台 | 自定义字段与主数据扩展缺少服务端校验/版本/审计 | 保存必填字段后不填值建单；普通用户写字段定义；提交不合法选项与旧版本。 | `fbee608` (2026-11-22) | L1 | OperationsTest.java（2） | 已覆盖 |
+| BUG-014 | 数据中台/库存 | MySQL tinyint(1) 被 Connector/J 映射为 Boolean，真实库上同步/采购收货失败 | 真实 MySQL 8.4 下读取 is_delete / status 等 tinyint(1) 列后直接 new BigDecimal / (Number) 强转。 | `2b241dc` (2026-12-17) | L1 | DataCenterServiceTest.java；OperationsTest.java | 已覆盖 |
+| BUG-015 | AI 数据权限 | AI 旧业务查询工具缺少行级数据范围，无授权用户可读全表 | 普通账号（只有 erp:operations:read）调用旧业务 Tool；或撤销授权后仍可读。 | `c8c8116` (2026-12-17) | L1 | OperationsTest.java（2）；ai-eval.ps1（2） | 已覆盖 |
+| BUG-016 | AI 数据权限 | 店铺/仓库主表授权未按主键 id 精确匹配，单店授权看到同商户其它店 | 授权 (merchant=10, shop=1, warehouse=-1) 或 (10,1,102) 后按主键过滤 o_shop / erp_warehouse。 | `5697607` (2026-12-17) | L1 | OperationsTest.java | 已覆盖 |
+| BUG-017 | AI 数据权限 | scoped 账号可访问全域中台/经营分析接口，reader 可管理同步、匿名可读 | e2e_approver（仓库10 授权）访问 /data-center/*、/insight/*；无授权账号 ai_eval_outsider 访问中台；reader 角色访问同步接口。 | `c8c8116` (2026-12-17) | L1 | DataCenterServiceTest.java（2）；DataCenterAnalyticsTest.java；InsightFlowTest.java；ai-eval.ps1（4） | 已覆盖 |
+| BUG-018 | 数据中台 | 重复同步重复计数，历史快照被改写 | 同一批源数据多次 synchronize；同步后再发生退款；用旧批次查询指标。 | `fbee608` (2026-11-22) | L1 | DataCenterServiceTest.java；e2e-closure.ps1（2） | 已覆盖 |
+| BUG-019 | 数据中台 | 迟到退款未回算原支付日 cohort，增量同步边界不正确 | 订单支付日 DAY 与 DAY+1 各有订单，之后给 DAY 的订单补一笔成功退款再同步。 | `dcdf64d` (2026-12-18) | L1 | DataCenterServiceTest.java（2）；e2e-closure.ps1（2） | 已覆盖 |
+| BUG-020 | 数据中台 | 孤儿退款/先到的明细在订单到达后回填关联时主键冲突 | 先写入关联不到订单的退款/明细，再同步对应订单。 | `d2f3fe0` (2026-12-19) | L1 | DataCenterServiceTest.java | 已覆盖 |
+| BUG-021 | 数据中台 | 订单业务键大小写/尾空格被误判为重复记录 | 源表存在 'AB' 与 'ab' / 'AB ' 等订单号；增量子表查询与 cohort 关联。 | `d2f3fe0` (2026-12-19) | L1 | DataCenterServiceTest.java（4） | 已覆盖 |
+| BUG-022 | 数据中台 | 重复/变更业务键时增量结果与全量不一致、快照被污染 | 源表出现重复/修正/重编号记录后继续走增量同步。 | `d2f3fe0` (2026-12-19) | L1 | DataCenterServiceTest.java（8） | 已覆盖 |
+| BUG-023 | 数据中台 | 重复/歧义订单被任意选取一条而不是隔离 | 源表插入同业务键但金额/字段不同的两条记录并同步。 | `5d8ba54` (2026-12-18) | L1 | DataCenterServiceTest.java | 已覆盖 |
+| BUG-024 | 数据中台 | 库存编码变化未回退全量、旧版错误快照升级后未自动修复 | 修改库存编码后增量同步；升级前存在旧版错误快照的库升级后再次同步。 | `d2f3fe0` (2026-12-19) | L1 | DataCenterServiceTest.java（3） | 已覆盖 |
+| BUG-025 | 数据中台 | 水位与上海日界线依赖 JVM 默认时区，UTC 机器上错一天 | 分别在 -Duser.timezone=UTC 与 Asia/Shanghai 下执行水位与日期边界计算。 | `4286c78` (2026-12-18) | L1 | DataCenterServiceTest.java（3） | 已覆盖 |
+| BUG-026 | 数据中台 | 同步失败后旧快照被破坏或失败原因未记录 | 同步事务中注入异常后再次读取当前快照与 dc_job。 | `fbee608` (2026-11-22) | L1 | DataCenterServiceTest.java | 已覆盖 |
+| BUG-027 | 数据中台 | 主数据映射变更污染历史快照或不生效/无审计 | 同步一批数据后修改 dc_mapping 再同步。 | `fbee608` (2026-11-22) | L1 | DataCenterServiceTest.java（2） | 已覆盖 |
+| BUG-028 | 数据中台 | 重复退款双倍扣减、超额退款不可见、店铺同名单号串数据 | 同商户两个店铺写相同 order_id；重复退款记录 / 超额退款。 | `fbee608` (2026-11-22) | L1 | DataCenterServiceTest.java（2） | 已覆盖 |
+| BUG-029 | 数据中台 | 非法日期/金额/未支付订单污染指标，跨境/缺身份记录被聚合为 CNY | 源表插入 malformed date / 负数 / 未支付 / 非 CNY / 币种为空记录后同步。 | `fbee608` (2026-11-22) | L1 | DataCenterServiceTest.java（3） | 已覆盖 |
+| BUG-030 | 数据中台 | 元数据 ensureColumns 缺列检测漏判（其它库/大小写敏感实例已有同名列） | 多 schema 或 lower_case_table_names=0 的 MySQL 下执行 initialize。 | `fbee608` (2026-11-22) | L3 | DataCenterServiceTest.java（2） | 已覆盖 |
+| BUG-031 | 数据中台 | 空快照下口径一致性校验崩溃 / 口径漂移 | 空库运行 ai-eval.ps1 离线层；发生口径改动。 | `2297762` (2026-12-17) | L3 | ai-eval.ps1（4） | 已覆盖 |
+| BUG-032 | 订单分页 | 游标分页无过滤条件时 SQL 缺 WHERE，第二页 HTTP 500 | 不带过滤条件连续翻页（第二页起）；篡改/伪造游标。 | `dcdf64d` (2026-12-18) | L1 | OrderCursorTest.java（2）；e2e-closure.ps1（3） | 已覆盖 |
+| BUG-033 | 订单分页 | 伪造/篡改游标未被拒绝 | 传入篡改、超长或跨 ID 的游标。 | `dcdf64d` (2026-12-18) | L1 | OrderCursorTest.java；e2e-closure.ps1 | 已覆盖 |
+| BUG-034 | 电子面单 | 回收单号未先调平台，或平台拒绝/已发货时仍清本地数据 | 调用 cancelWaybillCode：平台成功、平台拒绝、订单已发货、物流编码缺失四种情况。 | `1c2142b` (2026-12-16) | L1 | PlatformEwaybillControllerTest.java（4） | 已覆盖 |
+| BUG-035 | 电子面单 | 并发取号未原子占锁导致重复取号 | 两请求同时 getWaybillCode，原子占锁更新返回 0 行的一方仍继续请求平台。 | `1c2142b` (2026-12-16) | L1 | PlatformEwaybillControllerTest.java（2） | 已覆盖 |
+| BUG-036 | 电子面单 | 取号成功后状态变化/落库异常未释放锁并回退平台单号 | commitWaybillCode 返回 false 或抛异常；平台回退成功/失败两种分支。 | `39b63ac` (2026-12-17) | L1 | PlatformEwaybillControllerTest.java（4） | 已覆盖 |
+| BUG-037 | 电子面单 | 取号锁归属错误：释放锁用错 token、条件更新不带锁标识 | 平台失败释放锁；并发场景订单状态或 lock token 变化时 commit。 | `39b63ac` (2026-12-17) | L1 | PlatformEwaybillLocalServiceTest.java（3）；PlatformEwaybillControllerTest.java | 已覆盖 |
+| BUG-038 | 电子面单 | 面单落库与订单回写不在同一事务，部分成功数据不一致 | 真实事务集成测试：面单 insert 抛异常；锁 token 不匹配。 | `f4f9740` (2026-12-17) | L1 | PlatformEwaybillTransactionIntegrationTest.java（3） | 已覆盖 |
+| BUG-039 | 电子面单 | 商品明细查询失败仍占锁/调平台并泄漏异常原文；取号前重复查询明细 | orderItemMapper.selectList 抛异常；正常取号时统计 selectList 调用次数。 | `5fcf797` (2026-12-17) | L1 | PlatformEwaybillControllerTest.java（2） | 已覆盖 |
+| BUG-040 | 电子面单 | 批量打印误判：空明细/部分成功/迟到通知被当成整批成功 | printProtocol 解析批量打印响应：明细为空、缺 documentID、重复成功、部分成功、任务ID 不匹配。 | `f4f9740` (2026-12-17) | L1 | printProtocol.test.ts（6） | 已覆盖 |
+| BUG-041 | AI/记忆/评测 | 后台记忆整理抢锁，导致用户下一轮对话 HTTP 409 | pending=2 的会话在 60 秒内被后台记忆整理任务选中并持有用户租约。 | `43b4758` (2026-12-17) | L3 | MemoryStoreIntegrationTest.java（2） | 已覆盖 |
+| BUG-042 | AI/记忆/评测 | 模型给可选数值参数传空字符串，工具调用 JSON 转换失败 | 工具 inputSchema 中 integer/number/boolean 类型参数收到空白字符串。 | `860167e` (2026-12-17) | L1 | MemoryToolsTest.java | 已覆盖 |
+| BUG-043 | AI/记忆/评测 | 店铺排行图表 6 种排序指标的数据字段与单位映射错误 | ChatService.chartForTool 处理 getDataCenterBreakdown 的不同 sortBy 返回。 | `6808a03` (2026-12-17) | L1 | ChatChartTest.java（4） | 已覆盖 |
+| BUG-044 | AI/记忆/评测 | 记忆安全：编造引用进入长期记忆、遗忘后被重新提取/摘要归档复活 | 摘要/提取返回不存在的引用；forget/deny 后后台继续整理或压缩；升级旧版锚点。 | `8392d56` (2026-11-19) | L1 | ConversationMemoryTest.java（6） | 已覆盖 |
+| BUG-045 | AI/记忆/评测 | 记忆续读/摘要游标/超长锚点异常：超预算被静默丢弃、失败摘要推游标 | 长会话摘要失败/超长 anchor/继续上一主题/无新消息时跑后台提取。 | `8392d56` (2026-11-19) | L1 | ConversationMemoryTest.java（5） | 已覆盖 |
+| BUG-046 | AI/记忆/评测 | 记忆租约互斥/旧任务覆盖新知识/遗忘复活/跨用户串数据 | 独立 MySQL 集成测试：租约释放、迟到 job、forget/deny 写路径、服务重建。 | `8392d56` (2026-11-19) | L3 | MemoryStoreIntegrationTest.java（6） | 已覆盖 |
+| BUG-047 | AI/记忆/评测 | 同轮工具结果缓存跨权限串数据 / 参数顺序不同重复调用 | ToolResultCache 以相同参数、不同 ToolDataScope 调用；参数顺序不同；过期条目。 | `dcdf64d` (2026-12-18) | L1 | ToolResultCacheTest.java（4） | 已覆盖 |
+| BUG-048 | AI/记忆/评测 | 大工具结果分页返回时丢失数字或截断 | 工具返回超过单页限制的长结果，连续分页读取。 | `8392d56` (2026-11-19) | L1 | MemoryToolsTest.java | 已覆盖 |
+| BUG-049 | AI/记忆/评测 | AI 简报叙事编造数字，未降级为确定性模板 | 模型输出含编造数字；模型超时/空返回。 | `690ba19` (2026-12-19) | L1 | BriefNarrativeServiceTest.java（4） | 已覆盖 |
+| BUG-050 | AI/记忆/评测 | AI 延迟追踪未持久化/跨用户可见，库存列表被误当业务链接 | SSE timing 事件与 ai_trace_run 落库；跨用户查询 trace。 | `dcdf64d` (2026-12-18) | L1 | AiTraceServiceTest.java（3） | 已覆盖 |
+| BUG-051 | AI/记忆/评测 | 新增补货工具抢占旧工具路由（W02/T07 在线评测失败） | 真实模型在线评测 W02/T07 题。 | `690ba19` (2026-12-19) | L5 | 评测题 W02；评测题 T07 | 已覆盖 |
+| BUG-052 | AI/记忆/评测 | 支付为 0 时退款率空值被说成 0 / 未说明无值 | 在线评测 T03（指定区间）遇到空退款率。 | `5d9e2db` (2026-12-17) | L5 | 评测题 T03；ai-eval.ps1 静态片段 | 已覆盖 |
+| BUG-053 | AI/记忆/评测 | 评测数值校验假阴性：全文数字匹配，错位数字也能通过 | ai-eval 离线反例自测构造数值互换/仅堆数字/表格列错位回答。 | `06eda9e` (2026-12-17) | L3 | ai-eval.ps1（6） | 已覆盖 |
+| BUG-054 | AI 经营分析（Insight） | 决策唯一键未区分店铺，scoped 与全域决策互相覆盖状态 | 先全域生成简报，再按 shop=1:1 生成；或反之。 | `60f86e0` (2026-12-19) | L1 | InsightRegressionTest.java | 已覆盖 |
+| BUG-055 | AI 经营分析（Insight） | 旧版决策键数据迁移/新旧键冲突导致重复记录或阻断后续建议 | 表中存在旧版 suggestion_key、店铺决策先于全域决策生成等场景。 | `a167ad2` (2026-12-19) | L1 | InsightRegressionTest.java（3） | 已覆盖 |
+| BUG-056 | AI 经营分析（Insight） | 积压回看判定错误：库存只降一点就认为改善 | 积压建议回看；库存从 700 天降到 100 天（仍 >60 天）。 | `60f86e0` (2026-12-19) | L1 | InsightRegressionTest.java | 已覆盖 |
+| BUG-057 | AI 经营分析（Insight） | 采纳前就开始算回看窗口，采纳后立刻被判定效果 | 建议生成后延迟多日才采纳，再触发回看。 | `d83a4bb` (2026-12-19) | L1 | InsightRegressionTest.java | 已覆盖 |
+| BUG-058 | AI 经营分析（Insight） | 指定历史批次的查询回退到最新批次 | 请求一个不存在/已归档的 batchId。 | `60f86e0` (2026-12-19) | L1 | InsightRegressionTest.java | 已覆盖 |
+| BUG-059 | AI 经营分析（Insight） | 补货预测口径：最小起订量/箱规、在途采购、店铺规则、缺数据源 | 配置 reorder 规则与审批中采购单、在途采购单；分店铺规则；缺少历史销量列。 | `d83a4bb` (2026-12-19) | L1 | InsightRegressionTest.java（4） | 已覆盖 |
+| BUG-060 | AI 经营分析（Insight） | 经营分析 SSE 广播与站内通知未按权限过滤 | 无权限账号登录后监听 SSE / 查询通知 / 单条已读 / 全部已读。 | `60f86e0` (2026-12-19) | L1 | InsightRegressionTest.java；e2e-insight.ps1（5） | 已覆盖 |
+| BUG-061 | AI 经营分析（Insight） | 归因不闭合：Δ净销售额 ≠ 当期-基期 ≠ Δ支付金额 − Δ成功退款 | 生成周期对比归因，分别按店铺/SKU/退款率结构拆解。 | `690ba19` (2026-12-19) | L1 | AttributionServiceTest.java（3）；e2e-insight.ps1（2） | 已覆盖 |
+| BUG-062 | AI 经营分析（Insight） | 经营简报核心指标/退款率/客单价与数据中台不一致 | 生成每日经营简报并与同 batch 中台指标对照。 | `690ba19` (2026-12-19) | L1 | BusinessBriefServiceTest.java（3）；e2e-insight.ps1（2） | 已覆盖 |
+| BUG-063 | AI 经营分析（Insight） | 简报生成不幂等/通知重复推送、决策状态机非法流转、回看判定缺失 | 同一天重复 generate；重复 adopt/reject；无新快照强制回看；恢复期新快照回看；重复回看。 | `690ba19` (2026-12-19) | L1 | InsightFlowTest.java（4）；e2e-insight.ps1（6） | 已覆盖 |
+| BUG-064 | AI 经营分析（Insight） | T07 缺货回答校验过松：窗口错/否认缺货/漏 SKU/等级错/并列天数对调仍通过 | ai-eval.ps1 离线反例自测（3c 段）与 T07 在线题。 | `a167ad2` (2026-12-19) | L3 | 评测题 T07；ai-eval.ps1（8） | 已覆盖 |
+| BUG-065 | 运维/仓库卫生 | 健康检查接口被 JWT 过滤器拦截返回 401 | 不带 Authorization 头访问健康检查路径。 | `dcdf64d` (2026-12-18) | L1 | JwtAnonymousPathsTest.java（2）；monitor.ps1 | 已覆盖 |
+| BUG-066 | 运维/仓库卫生 | 健康检查异常降级判断错误或泄漏 Redis 连接串 | Mock 依赖状态：DB job 过期/失败、Redis PONG/抛异常。 | `dcdf64d` (2026-12-18) | L1 | OpsHealthServiceTest.java（3） | 已覆盖 |
+| BUG-067 | 运维/仓库卫生 | 仓库残留明文凭据（京东云打印调试 URL、拼多多/抖店 Token 示例注释） | git tracked 文本文件中出现 pk-/sk- 私有 key、UUID 形式 token 或长 token 字面量。 | `61b6bd4` (2026-12-20) | L1 | 卫生检查 H-01；Token.java 静态片段 | 已覆盖 |
+| BUG-068 | 运维/仓库卫生 | docker-compose 漏挂数据库迁移（系统配置菜单缺失） | 对比 docs/migrations/*.sql 与 docker-compose.yml 的 volumes 挂载。 | `2b241dc` (2026-12-17) | L1 | 卫生检查 H-02 | 已覆盖 |
+| BUG-069 | 运维/仓库卫生 | 数仓脚本硬编码旧项目绝对路径，仓库移动后运行失败 | 仓库移动/拷贝到其他目录后运行 warehouse/rt/start_rt.ps1 或 etl 脚本。 | `789444b` (2026-12-17) | L1 | 卫生检查 H-03 | 已覆盖 |
+| BUG-070 | 运维/仓库卫生 | 运营测试每个方法新建 TCP 连接，本地端口耗尽 | 无 MySQL 测试库 env（H2）或本地重复跑 OperationsTest。 | `d9a769d` (2026-12-18) | L1 | OperationsTest.java 静态片段（2） | 已覆盖 |
+| BUG-071 | AI 经营分析（Insight） | T07 误判排除名单、剩余库存、未来缺货风险及日期归属 | 两种库存工具返回相同风险 SKU 时，对同一组回答分别执行 3c 正反例自测。 | `48399e3` (2026-12-20) | L3 | ai-eval.ps1；评测题 T07 | 已覆盖 |
+| BUG-072 | 订单 | 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL） | PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。 | `working-tree` (2026-12-20) | L1 | MyBatisPaginationInterceptorTest.java（9） | 已覆盖 |
+
+## 断言明细
+
+<details>
+<summary>展开全部 72 条 Bug 的症状、触发条件与自动验证明细</summary>
+
+### BUG-001 并发出库超卖、库存变成负数
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
+- **症状**：100 张出库单并发抢 10 件库存，成功次数超过 10，或库存 quantity/available 出现负数。
+- **触发条件**：多张已审批出库单同时 post 同一库存行，库存校验与扣减不在同一把行锁内。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#concurrentIssuesCannotOversell`
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「恰好 10 次成功，其余被库存不足拒绝」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「库存归零、无负数、available=quantity-locked」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「出库流水 10 条、合计 -10」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「全表无负库存」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「全表无负库存且 available=quantity-locked」
+
+### BUG-002 同一出库单并发或重复过账，库存被扣多次
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
+- **症状**：同一出库单 100 并发 post 或前端重放旧版本号，产生多条流水或库存重复扣减。
+- **触发条件**：同一出库单并发 post；未校验 ef_document.version 乐观锁或缺少状态机校验。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#approvalLifecycleRejectsSelfApprovalStaleVersionAndDuplicatePosting`
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「恰好 1 次成功，其余被乐观锁/状态机拒绝」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「库存只扣一次：10→7」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「该单库存流水唯一（1 条 -3）」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「库存余额=7.00」
+
+### BUG-003 同一采购单重复收货，库存被重复入库
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
+- **症状**：旧版本号重复提交或超剩余量再次收货，库存与入库流水重复增加。
+- **触发条件**：对同一采购单重复执行 receive（旧 version / 超过 remaining / 并发 100 次）。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#purchasePostsToExistingErpAndPartialReceiptsAllocateAllFreightExactly`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「旧版本号重复收货被拒」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「超剩余量再次收货被拒」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「重复入库后库存仍为 10（未重复加）」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「入库流水仍为 1 条」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「库存只加一次：0→10」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「入库流水唯一（1 条 +10）」
+
+### BUG-004 同一 requestKey 并发建草稿，落多张单或 HTTP 500
+- **模块**：库存/采购/工作台 ｜ **级别**：L4 ｜ **修复**：`55a166c`（2026-12-17）
+- **症状**：同一 requestKey 100 并发创建草稿，数据库出现多张单据或返回 HTTP 500。
+- **触发条件**：同一幂等键 requestKey 并发调用创建草稿接口。
+- **自动验证**：
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「数据库只生成 1 张单据」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「所有成功响应指向同一张单据」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「无 HTTP 500 / 未处理异常」
+  - [脚本] `evaluation/concurrency-stress.ps1` → 「全部响应均为成功或业务拒绝（200/2001），无其他异常」
+
+### BUG-005 取消已记账单据未恢复库存与成本（需反向流水留痕）
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：取消 POSTED 的出库单/调拨单后库存或成本余额未恢复，或流水被物理删除。
+- **触发条件**：对已过账单据执行 cancel；调拨取消需同时恢复转出与转入两侧。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#movingAverageAndReversalPreserveMoneyAndJournal`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#transferIsAtomicAndRestoresBothSidesOnCancellation`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「取消后库存恢复 6→10」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「取消后库存成本恢复 78.00→130.00」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「撤销以反向流水留痕（不是物理删除）」
+
+### BUG-006 库存不足或过账失败未回滚，残留流水/单据状态
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：出库库存不足、采购过账异常后，库存被改、流水已写或单据状态被推进。
+- **触发条件**：库存不足 999 件时 post；采购单创建过程中抛异常。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#insufficientStockRollsBackJournalAndOpening`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#failedPostingRollsBackPurchaseAndDocumentState`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「库存不足 999 件时 post 被拒」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「被拒后库存保持 10|0|10 且无负数」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「被拒后未产生新流水（事务回滚）」
+
+### BUG-007 移动加权成本与分批收货运费分摊金额精度异常
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：出库成本/余额不等于移动加权平均，分批收货时 5 元运费分摊出现分位丢失或最后一笔不平。
+- **触发条件**：多次入库后出库、取消；采购单 3 件 30 元 + 运费 0.01 分 3 次收货。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#movingAverageAndReversalPreserveMoneyAndJournal`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#costedReceiptRequiresValuationAndFinalIssueKeepsTheBooksBalanced`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#purchasePostsToExistingErpAndPartialReceiptsAllocateAllFreightExactly`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「移动平均出库成本 52.00（13.00×4），余额 78.00」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「库存余额 130.00」
+
+### BUG-008 未知成本被当作 0 成本，且可反向取消已有后续流转的单据
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：历史无成本库存出库后 value_after 被报成 0；已发生后续变动的旧流水仍可 reverse，破坏成本账。
+- **触发条件**：对没有期初成本的库存做 legacy 入库/出库，随后尝试 reverse。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#unknownCostIsNeverReportedAsZeroAndCannotCancelPastSubsequentMovement`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#transferRejectsUnknownCostAndLeavesQuantityUnchanged`
+
+### BUG-009 同一幂等键不同业务意图（数量/成本变化）被静默吞掉
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：同 key 重放不同数量或不同成本时，不报错且不落账，业务方误以为成功。
+- **触发条件**：先以 key=same 入库 2 件 @12，再以同 key 提交 3 件或 @15。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#idempotencyAndDifferentIntentRejected`
+
+### BUG-010 外部直接修改库存数量后账实不一致未被发现
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：外部 SQL 把 o_goods_inventory.quantity 改大后，系统照常按未同步的余额出库，账实漂移。
+- **触发条件**：绕过业务入口直接改 o_goods_inventory，再调用库存移动。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#externalQuantityChangesAreDetected`
+
+### BUG-011 审批流漏洞：自审批、旧版本重复过账、二级审批同人、策略被事后篡改
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：创建人可审批自己的单据；旧版本号可重复 post；二级审批可由同一审批人完成；改策略影响已提交单据。
+- **触发条件**：maker 自行 approve；用旧 version 再 post；同一 approver 连续两级；提交后修改审批策略。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#approvalLifecycleRejectsSelfApprovalStaleVersionAndDuplicatePosting`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#approvalPolicyIsSnapshottedAndRequiresDifferentSecondApprover`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「大额出库单完成审批（触发二级财务审批）」
+
+### BUG-012 补货建议未按提前期/箱规计算，重复生成草稿
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：补货建议数量未考虑提前期、起订量、箱规；同一条建议重复点击生成多张采购草稿。
+- **触发条件**：保存补货规则后查询建议并连续两次 replenish。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#replenishmentUsesLeadTimeAndPackSizeAndAvoidsDuplicateDrafts`
+
+### BUG-013 自定义字段与主数据扩展缺少服务端校验/版本/审计
+- **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：必填自定义字段缺失仍能建单；主数据扩展可绕过数据范围、不校验选项、不递增版本。
+- **触发条件**：保存必填字段后不填值建单；普通用户写字段定义；提交不合法选项与旧版本。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#customFieldsAreValidatedServerSide`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#masterExtensionsHaveScopeValidationVersionAndAudit`
+
+### BUG-014 MySQL tinyint(1) 被 Connector/J 映射为 Boolean，真实库上同步/采购收货失败
+- **模块**：数据中台/库存 ｜ **级别**：L1 ｜ **修复**：`2b241dc`（2026-12-17）
+- **症状**：POST /data-center/sync 返回 FAILED 并抛 NumberFormatException: false；工作台采购收货 HTTP 500 并抛 ClassCastException: Boolean cannot be cast to Number。H2 测试不触发。
+- **触发条件**：真实 MySQL 8.4 下读取 is_delete / status 等 tinyint(1) 列后直接 new BigDecimal / (Number) 强转。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#numberAndDecimalTolerateMysqlTinyIntAsBoolean`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#numericHelperToleratesMysqlTinyIntAsBoolean`
+
+### BUG-015 AI 旧业务查询工具缺少行级数据范围，无授权用户可读全表
+- **模块**：AI 数据权限 ｜ **级别**：L1 ｜ **修复**：`c8c8116`（2026-12-17）
+- **症状**：无 ef_scope 授权的普通非 admin 用户调用 AI 工具，可读到全部商户/店铺/仓库的库存、订单、商品等数据。
+- **触发条件**：普通账号（只有 erp:operations:read）调用旧业务 Tool；或撤销授权后仍可读。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#aiToolScopeFollowsGrantsAndDeniesByDefault`
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#scopeAppliesToListsDetailLedgerAndAi`
+  - [脚本] `evaluation/ai-eval.ps1` → 「无授权账号读工作台库存被拒绝」
+  - [脚本] `evaluation/ai-eval.ps1` → 「无授权账号读工作台单据被拒绝」
+
+### BUG-016 店铺/仓库主表授权未按主键 id 精确匹配，单店授权看到同商户其它店
+- **模块**：AI 数据权限 ｜ **级别**：L1 ｜ **修复**：`5697607`（2026-12-17）
+- **症状**：单店铺授权用户调用 getShopList 能看到同商户所有店铺；仓库级授权被放大成整个商户/店铺仓库，地址联系人泄露。
+- **触发条件**：授权 (merchant=10, shop=1, warehouse=-1) 或 (10,1,102) 后按主键过滤 o_shop / erp_warehouse。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.operations.OperationsTest#aiShopAndWarehouseToolsRespectShopAndWarehouseIds`
+
+### BUG-017 scoped 账号可访问全域中台/经营分析接口，reader 可管理同步、匿名可读
+- **模块**：AI 数据权限 ｜ **级别**：L1 ｜ **修复**：`c8c8116`（2026-12-17）
+- **症状**：带 ef_scope 的店长账号调用中台 HTTP 或 AI 工具拿到全域指标；只读角色能触发同步；匿名能读中台。
+- **触发条件**：e2e_approver（仓库10 授权）访问 /data-center/*、/insight/*；无授权账号 ai_eval_outsider 访问中台；reader 角色访问同步接口。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#aiToolReturnsTheSameSnapshotAndCannotBypassPermission`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#readerCannotManageOrRunSyncAndAnonymousCannotRead`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterAnalyticsTest#toolsReuseDataCenterPermissionAndReturnJson`
+  - [JUnit] `com.aierp.erp.insight.InsightFlowTest#insightToolsAreReadOnlyAndPermissionGated`
+  - [脚本] `evaluation/ai-eval.ps1` → 「带数据范围的账号访问中台 HTTP 被边界拦截（全域接口不面向 scoped 账号）」
+  - [脚本] `evaluation/ai-eval.ps1` → 「带数据范围的账号访问中台趋势被拦截」
+  - [脚本] `evaluation/ai-eval.ps1` → 「带数据范围的账号访问中台洞察被拦截」
+  - [脚本] `evaluation/ai-eval.ps1` → 「无授权账号读经营简报被拒绝」
+
+### BUG-018 重复同步重复计数，历史快照被改写
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：连续两次同步后净销售额翻倍；旧 batchId 查到的指标随新同步变化；退款后旧快照也变了。
+- **触发条件**：同一批源数据多次 synchronize；同步后再发生退款；用旧批次查询指标。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#repeatedSyncDoesNotDoubleCountAndOldSnapshotsRemainStable`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「ERP 业务表 SUM 与数据中台快照一致（全量口径复核）」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「净销售额 +260.00（300-40）」
+
+### BUG-019 迟到退款未回算原支付日 cohort，增量同步边界不正确
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：次日到达的退款挂在原订单支付日上，但增量同步没重算该支付日分区，或把无关分区也重算；水位不落库。
+- **触发条件**：订单支付日 DAY 与 DAY+1 各有订单，之后给 DAY 的订单补一笔成功退款再同步。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#incrementalSyncRecomputesLateRefundCohortAndKeepsOtherPartitionsReused`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#incrementalSyncPersistsSourceWatermarks`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「退款追加走增量同步且只重算受影响支付日」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「追加退款 10.00 后净销售额 -10.00（250.00）」
+
+### BUG-020 孤儿退款/先到的明细在订单到达后回填关联时主键冲突
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`d2f3fe0`（2026-12-19）
+- **症状**：退款先于订单同步进来，订单到达后回填关联 & 明细归位时报主键冲突或数据丢失。
+- **触发条件**：先写入关联不到订单的退款/明细，再同步对应订单。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#orphanRefundAndItemRelinkOnOrderArrivalWithoutPrimaryKeyConflict`
+
+### BUG-021 订单业务键大小写/尾空格被误判为重复记录
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`d2f3fe0`（2026-12-19）
+- **症状**：order_id 只有大小写或尾部空格差异，被当成重复业务键丢弃、合并或查不到子表。
+- **触发条件**：源表存在 'AB' 与 'ab' / 'AB ' 等订单号；增量子表查询与 cohort 关联。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#orderKeysAreComparedExactlyAcrossItemsAndRefunds`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#orderKeysDifferingByCaseOrTrailingSpaceAreNotDuplicates`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#incrementalChildLookupAndCohortUseExactOrderKey`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#itemOrderIdKeepsRawKeySemanticsWithoutTrim`
+
+### BUG-022 重复/变更业务键时增量结果与全量不一致、快照被污染
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`d2f3fe0`（2026-12-19）
+- **症状**：重复订单到达、跨日重复键、订单编号变更、业务键字段变化、leading space 等场景增量未回退全量，快照与全量对账不一致或退款挂错订单。
+- **触发条件**：源表出现重复/修正/重编号记录后继续走增量同步。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#resolvingDuplicateBusinessKeyRestoresQuarantinedOrderViaFullFallback`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#crossDayDuplicateKeyCorrectionKeepsRefundAttachedToOriginalOrder`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#sameDayDuplicateOrderArrivalForcesFullAndDoesNotMultiplyRefund`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#renumberedOrderFallsBackToFullAndKeepsOrphanRefund`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#anyOrderBusinessKeyFieldChangeFallsBackToFull`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#leadingSpaceOrderIdDoesNotDropExistingOrphanRefund`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#crossBorderOrderArrivalWithExistingRefundKeepsSnapshotParity`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#invalidOrderWithRefundAndSameDayNewOrderKeepsSnapshotParity`
+
+### BUG-023 重复/歧义订单被任意选取一条而不是隔离
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`5d8ba54`（2026-12-18）
+- **症状**：同一业务键多条冲突记录时，任取一条进入指标快照，结果不可复现且掩盖数据质量问题。
+- **触发条件**：源表插入同业务键但金额/字段不同的两条记录并同步。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#duplicatesAndOrphansAreQuarantinedInsteadOfChoosingArbitraryRecord`
+
+### BUG-024 库存编码变化未回退全量、旧版错误快照升级后未自动修复
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`d2f3fe0`（2026-12-19）
+- **症状**：库存编码变化后增量结果与全量不一致；历史版本写入的错误库存/订单关联快照升级后仍被沿用。
+- **触发条件**：修改库存编码后增量同步；升级前存在旧版错误快照的库升级后再次同步。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#inventoryCodeChangeFallsBackToFullWhileQuantityChangeStaysIncremental`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#legacyIncorrectInventorySnapshotFallsBackToFullOnUpgrade`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#legacyIncorrectOrderLinkSnapshotFallsBackToFullOnUpgrade`
+
+### BUG-025 水位与上海日界线依赖 JVM 默认时区，UTC 机器上错一天
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`4286c78`（2026-12-18）
+- **症状**：测试或部署机 JVM 时区为 UTC 时，支付日边界/update_on 水位与 Asia/Shanghai 口径不一致。
+- **触发条件**：分别在 -Duser.timezone=UTC 与 Asia/Shanghai 下执行水位与日期边界计算。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#updateMillisUsesFixedShanghaiTimestampsUnderUtcAndShanghaiDefaults`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#watermarkAndShanghaiDayBoundariesAreStableUnderUtcDefault`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#watermarkAndShanghaiDayBoundariesAreStableUnderShanghaiDefault`
+
+### BUG-026 同步失败后旧快照被破坏或失败原因未记录
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：同步中途异常时已发布快照被清空/部分改写，dc_job 只显示成功或没有失败信息。
+- **触发条件**：同步事务中注入异常后再次读取当前快照与 dc_job。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#failedRefreshPreservesPublishedSnapshotAndRecordsFailure`
+
+### BUG-027 主数据映射变更污染历史快照或不生效/无审计
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：修改店铺/商品映射后，旧批次的店铺归属随之变化；或新批次不生效、无 dc_mapping_history 记录。
+- **触发条件**：同步一批数据后修改 dc_mapping 再同步。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#mappingChangesOnlyAffectNewSnapshotsAndAreAudited`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#mappingChangeForcesFullReconcileBeforePublishing`
+
+### BUG-028 重复退款双倍扣减、超额退款不可见、店铺同名单号串数据
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：同一 after_id 多次同步被扣两次；退款额超过支付额被静默截断；两个店铺出现相同 order_id 时相互覆盖。
+- **触发条件**：同商户两个店铺写相同 order_id；重复退款记录 / 超额退款。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#duplicateRefundsDoNotDoubleDeductAndOverRefundIsVisible`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#partialRefundsAndShopNamespacesHaveExactMoneyAndShanghaiBoundaries`
+
+### BUG-029 非法日期/金额/未支付订单污染指标，跨境/缺身份记录被聚合为 CNY
+- **模块**：数据中台 ｜ **级别**：L1 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：坏日期、负金额、未支付/已作废订单进入指标；币种缺失或跨境的订单被当成人民币汇总。
+- **触发条件**：源表插入 malformed date / 负数 / 未支付 / 非 CNY / 币种为空记录后同步。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#malformedDatesAmountsAndUnpaidOrdersCannotPolluteMetrics`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#crossBorderAndMissingIdentityCannotBeAggregatedAsCny`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#unpaidVoidsStayOutOfMetricsWithoutQualityErrors`
+
+### BUG-030 元数据 ensureColumns 缺列检测漏判（其它库/大小写敏感实例已有同名列）
+- **模块**：数据中台 ｜ **级别**：L3 ｜ **修复**：`fbee608`（2026-11-22）
+- **症状**：目标库缺列但别的库或大写表名已有同名列时，ensureColumns 误判为已存在，后续 SQL 报未知列。
+- **触发条件**：多 schema 或 lower_case_table_names=0 的 MySQL 下执行 initialize。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#ensureColumnsAddsMissingColumnInCurrentDatabaseWhenOtherDatabaseHasIt`
+  - [JUnit] `com.aierp.erp.datacenter.DataCenterServiceTest#ensureColumnsAddsMissingColumnOnCaseSensitiveInstanceWhenUpperTableHasIt`
+
+### BUG-031 空快照下口径一致性校验崩溃 / 口径漂移
+- **模块**：数据中台 ｜ **级别**：L3 ｜ **修复**：`2297762`（2026-12-17）
+- **症状**：数据中台尚无快照时 ai-eval 离线口径校验步骤报错；趋势 summary、店铺拆解合计与指标接口不一致。
+- **触发条件**：空库运行 ai-eval.ps1 离线层；发生口径改动。
+- **自动验证**：
+  - [脚本] `evaluation/ai-eval.ps1` → 「趋势 summary 与指标接口及衍生口径一致」
+  - [脚本] `evaluation/ai-eval.ps1` → 「店铺拆解合计与指标接口一致」
+  - [脚本] `evaluation/ai-eval.ps1` → 「店铺明细净销售额/退款率/客单价公式一致」
+  - [脚本] `evaluation/ai-eval.ps1` → 「经营洞察 summary 与指标接口/趋势摘要一致」
+
+### BUG-032 游标分页无过滤条件时 SQL 缺 WHERE，第二页 HTTP 500
+- **模块**：订单分页 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：/api/erp-api/order/cursor 第二页 500；或游标遍历出现重复/遗漏；后续页仍返回 total。
+- **触发条件**：不带过滤条件连续翻页（第二页起）；篡改/伪造游标。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.service.OrderCursorTest#cursorRoundTripKeepsCreateTimeAndId`
+  - [JUnit] `com.aierp.erp.service.OrderCursorTest#nullCreateTimeIsSupportedAndBlankMeansFirstPage`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「游标首页返回成功且总数与 OFFSET 列表一致」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「游标逐页遍历无重复且覆盖全部订单」
+  - [脚本] `evaluation/e2e-closure.ps1` → 「后续页 includeTotal=false 不再返回 total」
+
+### BUG-033 伪造/篡改游标未被拒绝
+- **模块**：订单分页 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：手工构造的游标被当成合法分页参数执行，或抛 500 而不是明确提示重查第一页。
+- **触发条件**：传入篡改、超长或跨 ID 的游标。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.service.OrderCursorTest#forgedOrCorruptedCursorIsRejected`
+  - [脚本] `evaluation/e2e-closure.ps1` → 「非法游标被拒绝并提示从第一页重新查询」
+
+### BUG-034 回收单号未先调平台，或平台拒绝/已发货时仍清本地数据
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`1c2142b`（2026-12-16）
+- **症状**：取消面单后平台仍可打印；平台返回失败但本地面单记录被删；已发货订单也能回收；缺物流编码仍调平台。
+- **触发条件**：调用 cancelWaybillCode：平台成功、平台拒绝、订单已发货、物流编码缺失四种情况。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#cancelCallsPlatformFirstAndClearsLocalOnlyAfterSuccess`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#cancelKeepsLocalDataWhenPlatformRejects`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#cancelRejectsShippedOrderWithoutCallingPlatform`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#cancelRejectsWhenLogisticsCodeMissing`
+
+### BUG-035 并发取号未原子占锁导致重复取号
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`1c2142b`（2026-12-16）
+- **症状**：同一订单并发取号成功两次，消耗两个平台面单额度，本地记录互相覆盖。
+- **触发条件**：两请求同时 getWaybillCode，原子占锁更新返回 0 行的一方仍继续请求平台。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeRejectsWhenAtomicClaimLosesRace`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeClaimsThenCommitsThroughTransactionalService`
+
+### BUG-036 取号成功后状态变化/落库异常未释放锁并回退平台单号
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`39b63ac`（2026-12-17）
+- **症状**：平台取号成功但本地提交失败/状态被改写时，平台额度被占、订单锁不释放，或异常提示未要求手工取消。
+- **触发条件**：commitWaybillCode 返回 false 或抛异常；平台回退成功/失败两种分支。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeCompensatesPlatformWaybillWhenStateChangedAfterSuccess`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeCompensationFailureAsksForManualCancel`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeCommitExceptionReleasesLockAndCompensatesPlatform`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeCommitExceptionReportsCompensationFailure`
+
+### BUG-037 取号锁归属错误：释放锁用错 token、条件更新不带锁标识
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`39b63ac`（2026-12-17）
+- **症状**：占用与释放使用不同锁标识导致锁释放失败或误清他人锁；落库条件不校验 lock_token 覆盖他人在途取号。
+- **触发条件**：平台失败释放锁；并发场景订单状态或 lock token 变化时 commit。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillLocalServiceTest#commitReturnsFalseWithoutWritingRecordWhenOrderStateOrLockChanged`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillLocalServiceTest#commitUsesLockTokenAndStatusConditionsThenInsertsRecord`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillLocalServiceTest#commitPropagatesRecordWriteFailureSoTransactionRollsBack`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeReleasesLockWhenPlatformFails`
+
+### BUG-038 面单落库与订单回写不在同一事务，部分成功数据不一致
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`f4f9740`（2026-12-17）
+- **症状**：订单回写成功但面单记录写入失败时没有整体回滚；锁标识不匹配时仍写入记录。
+- **触发条件**：真实事务集成测试：面单 insert 抛异常；锁 token 不匹配。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillTransactionIntegrationTest#realTransactionRollsBackOrderUpdateWhenWaybillInsertFails`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillTransactionIntegrationTest#realTransactionCommitsOrderUpdateAndWaybillRecordTogether`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillTransactionIntegrationTest#commitReturnsFalseAndWritesNothingWhenLockTokenDoesNotMatch`
+
+### BUG-039 商品明细查询失败仍占锁/调平台并泄漏异常原文；取号前重复查询明细
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`5fcf797`（2026-12-17）
+- **症状**：数据库异常细节（SQL/连接信息）透传给前端；查询失败前就占用取号锁浪费平台额度；同一明细被查询两次拖长持锁时间。
+- **触发条件**：orderItemMapper.selectList 抛异常；正常取号时统计 selectList 调用次数。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeSkipsClaimAndPlatformWhenGoodsDetailQueryFails`
+  - [JUnit] `com.aierp.erp.ewaybill.PlatformEwaybillControllerTest#getCodeClaimsThenCommitsThroughTransactionalService`
+
+### BUG-040 批量打印误判：空明细/部分成功/迟到通知被当成整批成功
+- **模块**：电子面单 ｜ **级别**：L1 ｜ **修复**：`f4f9740`（2026-12-17）
+- **症状**：浏览器打印控件返回空明细或只回部分单据时前端即宣告整批成功；上一批任务的迟到成功通知被算到当前任务。
+- **触发条件**：printProtocol 解析批量打印响应：明细为空、缺 documentID、重复成功、部分成功、任务ID 不匹配。
+- **自动验证**：
+  - [前端] `vue3/tests/printProtocol.test.ts` → 「批量打印：明细为空时顶层 status=success 不能绕过单据校验」
+  - [前端] `vue3/tests/printProtocol.test.ts` → 「批量打印：明细为空时顶层 taskStatus=printed 也继续等待」
+  - [前端] `vue3/tests/printProtocol.test.ts` → 「批量打印：只返回部分单据成功时继续等待」
+  - [前端] `vue3/tests/printProtocol.test.ts` → 「批量打印：同一单据重复成功不能顶替缺失单据」
+  - [前端] `vue3/tests/printProtocol.test.ts` → 「上一批任务的迟到打印通知不能误判为当前任务成功」
+  - [前端] `vue3/tests/printProtocol.test.ts` → 「批量打印：请求的同批单据与当前任务不匹配时忽略」
+
+### BUG-041 后台记忆整理抢锁，导致用户下一轮对话 HTTP 409
+- **模块**：AI/记忆/评测 ｜ **级别**：L3 ｜ **修复**：`43b4758`（2026-12-17）
+- **症状**：刚完成一轮对话马上再问，返回 HTTP 409「当前用户已有对话或记忆整理正在处理」；显式结束会话后同样被抢锁。
+- **触发条件**：pending=2 的会话在 60 秒内被后台记忆整理任务选中并持有用户租约。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#endAndIdleSignalsArePersisted`
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#unfinishedSessionWaitsForIdleWindow`
+
+### BUG-042 模型给可选数值参数传空字符串，工具调用 JSON 转换失败
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`860167e`（2026-12-17）
+- **症状**：在线评测出现 Conversion from JSON to java.lang.Integer failed（如 {"days":30,"status":"","limit":100}），整轮回答失败。
+- **触发条件**：工具 inputSchema 中 integer/number/boolean 类型参数收到空白字符串。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.MemoryToolsTest#blankStringForNumericToolArgumentIsTreatedAsOmitted`
+
+### BUG-043 店铺排行图表 6 种排序指标的数据字段与单位映射错误
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`6808a03`（2026-12-17）
+- **症状**：sortBy=paidAmount/paidOrders/refundRate/avgOrderValue 时图表仍取净销售额且单位固定为“元”；退款率未换算百分比、空值被抹成 0。
+- **触发条件**：ChatService.chartForTool 处理 getDataCenterBreakdown 的不同 sortBy 返回。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.serviceImpl.ChatChartTest#breakdownChartUsesSelectedMetricAndUnitForAllSixSortFields`
+  - [JUnit] `com.aierp.erp.serviceImpl.ChatChartTest#breakdownChartFallsBackToNetSalesForUnknownSortField`
+  - [JUnit] `com.aierp.erp.serviceImpl.ChatChartTest#breakdownToolResultBecomesBarChartWithMetricLabel`
+  - [JUnit] `com.aierp.erp.serviceImpl.ChatChartTest#nonChartToolsAndMalformedOutputAreIgnored`
+
+### BUG-044 记忆安全：编造引用进入长期记忆、遗忘后被重新提取/摘要归档复活
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`8392d56`（2026-11-19）
+- **症状**：模型编造的用户原话被写入长期记忆；用户说“忘掉 X”后，后台整理/摘要压缩又把旧内容写回，或旧矛盾锚点仍被召回。
+- **触发条件**：摘要/提取返回不存在的引用；forget/deny 后后台继续整理或压缩；升级旧版锚点。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#fabricatedQuotesNeverEnterLongTermMemory`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#forgottenHistoryIsNotReextractedOrArchived`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#compactionAfterForgetCannotWriteOldTextThroughAnotherPath`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#denialBlocksExtractionAndMonthlyArchiveIncludingParaphrasedSummary`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#legacyContradictorySpillsAreNeverRecalledEvenBeforeMigration`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#mandatoryConstraintsOverBudgetFailInsteadOfSilentlyDroppingThem`
+
+### BUG-045 记忆续读/摘要游标/超长锚点异常：超预算被静默丢弃、失败摘要推游标
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`8392d56`（2026-11-19）
+- **症状**：摘要失败仍推进压缩游标丢历史；超长引用直接变长期事实；续读无法恢复被压缩的预算；无事可提取仍重复跑。
+- **触发条件**：长会话摘要失败/超长 anchor/继续上一主题/无新消息时跑后台提取。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#summariesPreserveOriginalAnchorsAndRecentRawTurns`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#failedSummaryDoesNotAdvanceCursor`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#oversizedAnchorsStayInSessionAndNeverBecomeLongTermFacts`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#continuationRestoresPreviouslySpilledBudgetWithoutKeywordOrVectorMatch`
+  - [JUnit] `com.aierp.erp.memory.ConversationMemoryTest#idleExtractionClosesWhenNothingNewRemains`
+
+### BUG-046 记忆租约互斥/旧任务覆盖新知识/遗忘复活/跨用户串数据
+- **模块**：AI/记忆/评测 ｜ **级别**：L3 ｜ **修复**：`8392d56`（2026-11-19）
+- **症状**：并发两轮对话同时拿到租约；迟到的旧任务把新事实写回旧值；forget 水印之后旧证据复活记忆；工作状态跨用户可见。
+- **触发条件**：独立 MySQL 集成测试：租约释放、迟到 job、forget/deny 写路径、服务重建。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#sameFactUpdatesAndLateJobsCannotOverwriteNewKnowledge`
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#leasesExcludeConcurrentTurnsAndIgnoreWrongRelease`
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#allWritePathsRespectDenialAndForgetWatermark`
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#forgottenMemoryCannotBeResurrectedByOldEvidence`
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#workStateSurvivesServiceRecreationAndRemainsUserScoped`
+  - [JUnit] `com.aierp.erp.memory.MemoryStoreIntegrationTest#upgradeRetiresConflictingLegacyAnchorsWithoutChangingConfirmedFacts`
+
+### BUG-047 同轮工具结果缓存跨权限串数据 / 参数顺序不同重复调用
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：不同 ef_scope 用户命中同一缓存看到对方数据；同一轮相同工具+参数重复执行；实时/工作记忆类工具被跨轮共享。
+- **触发条件**：ToolResultCache 以相同参数、不同 ToolDataScope 调用；参数顺序不同；过期条目。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.ToolResultCacheTest#scopeIsolationAndArgumentOrderNormalization`
+  - [JUnit] `com.aierp.erp.memory.ToolResultCacheTest#dynamicWorkMemoryAndDatacenterToolsAreNotSharedAcrossTurns`
+  - [JUnit] `com.aierp.erp.memory.ToolResultCacheTest#sameTurnCacheAvoidsDuplicateInvocationAndKeepsTraceRecords`
+  - [JUnit] `com.aierp.erp.memory.ToolResultCacheTest#expiredSharedEntryIsRecomputed`
+
+### BUG-048 大工具结果分页返回时丢失数字或截断
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`8392d56`（2026-11-19）
+- **症状**：工具返回大 JSON 被分页时数字精度丢失/内容被截断，模型读到错误数据。
+- **触发条件**：工具返回超过单页限制的长结果，连续分页读取。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.memory.MemoryToolsTest#largeWorkResultsArePagedWithoutLosingDigits`
+
+### BUG-049 AI 简报叙事编造数字，未降级为确定性模板
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`690ba19`（2026-12-19）
+- **症状**：模型叙事里出现输入指标中不存在的数字（幻觉数值）仍作为 SUCCESS 返回给用户。
+- **触发条件**：模型输出含编造数字；模型超时/空返回。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.BriefNarrativeServiceTest#inventedNumberFallsBackToDeterministicTemplate`
+  - [JUnit] `com.aierp.erp.insight.BriefNarrativeServiceTest#missingModelTimeoutAndBlankOutputFallBack`
+  - [JUnit] `com.aierp.erp.insight.BriefNarrativeServiceTest#aiNarrativeAcceptedWhenEveryNumberTracesBackToInput`
+  - [JUnit] `com.aierp.erp.insight.BriefNarrativeServiceTest#whitelistAllowsPercentDecimalsAndThousandsSeparators`
+
+### BUG-050 AI 延迟追踪未持久化/跨用户可见，库存列表被误当业务链接
+- **模块**：AI/记忆/评测 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：ai_trace_run 的 total_ms/first_token_ms/tool_ms/model_ms 丢失；用户 A 能查到用户 B 的 trace 或看到别人的业务链接。
+- **触发条件**：SSE timing 事件与 ai_trace_run 落库；跨用户查询 trace。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.trace.AiTraceServiceTest#latencySplitIsStoredAndSummarized`
+  - [JUnit] `com.aierp.erp.trace.AiTraceServiceTest#runStoresModelStepToolResultAndHidesOtherUsers`
+  - [JUnit] `com.aierp.erp.trace.AiTraceServiceTest#inventoryListsDoNotBecomeBusinessLinks`
+
+### BUG-051 新增补货工具抢占旧工具路由（W02/T07 在线评测失败）
+- **模块**：AI/记忆/评测 ｜ **级别**：L5 ｜ **修复**：`690ba19`（2026-12-19）
+- **症状**：问「现在有哪些库存需要补货」被路由到 getReplenishmentForecast 而非 getReplenishmentSuggestions；问「预计一周内缺货 SKU」被旧工具占用。
+- **触发条件**：真实模型在线评测 W02/T07 题。
+- **自动验证**：
+  - [在线评测题] `evaluation/ai-eval-set.json` → W02
+  - [在线评测题] `evaluation/ai-eval-set.json` → T07
+
+### BUG-052 支付为 0 时退款率空值被说成 0 / 未说明无值
+- **模块**：AI/记忆/评测 ｜ **级别**：L5 ｜ **修复**：`5d9e2db`（2026-12-17）
+- **症状**：支付金额为 0、refundRate 为空时，回答把退款率当 0% 展示或未说明无法计算。
+- **触发条件**：在线评测 T03（指定区间）遇到空退款率。
+- **自动验证**：
+  - [在线评测题] `evaluation/ai-eval-set.json` → T03
+  - [静态片段] `evaluation/ai-eval.ps1` 包含「为空且回答未说明无值」
+
+### BUG-053 评测数值校验假阴性：全文数字匹配，错位数字也能通过
+- **模块**：AI/记忆/评测 ｜ **级别**：L3 ｜ **修复**：`06eda9e`（2026-12-17）
+- **症状**：回答把支付金额 50、成功退款 300、净销售额 250 张冠李戴，或只堆砌数字没有指标名，原校验仍判通过。
+- **触发条件**：ai-eval 离线反例自测构造数值互换/仅堆数字/表格列错位回答。
+- **自动验证**：
+  - [脚本] `evaluation/ai-eval.ps1` → 「正例：指标名与对应数值绑定通过」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：支付金额/成功退款数值互换被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：仅堆砌数字缺少指标名被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：表格本期/上期列错位被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：洞察回答缺少规则建议内容被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：洞察回答异常日期错误被拒」
+
+### BUG-054 决策唯一键未区分店铺，scoped 与全域决策互相覆盖状态
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`60f86e0`（2026-12-19）
+- **症状**：给店铺生成的简报建议复用了全域决策 ID，采纳单店建议改变了全域建议状态；不同店铺同类型建议只有一条。
+- **触发条件**：先全域生成简报，再按 shop=1:1 生成；或反之。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#scopedBriefDecisionsAreIsolatedFromGlobalAndLegacyRowsAreReused`
+
+### BUG-055 旧版决策键数据迁移/新旧键冲突导致重复记录或阻断后续建议
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`a167ad2`（2026-12-19）
+- **症状**：旧版不含店铺的 suggestion_key 升级后重复生成记录；新旧键冲突时阻塞同一批后续建议生成。
+- **触发条件**：表中存在旧版 suggestion_key、店铺决策先于全域决策生成等场景。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#globalFirstMigratesLegacyShopAndCreatesIndependentDecision`
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#duplicateScopedKeyDoesNotBlockGlobalOrFollowingSuggestions`
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#duplicateScopedKeyReusesCanonicalDecisionAndKeepsHistory`
+
+### BUG-056 积压回看判定错误：库存只降一点就认为改善
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`60f86e0`（2026-12-19）
+- **症状**：积压建议（OVERSTOCK）回看时只要可售天数比原来低就判 IMPROVED，即使仍处于严重积压区间。
+- **触发条件**：积压建议回看；库存从 700 天降到 100 天（仍 >60 天）。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#overstockReviewOnlyImprovesWhenExitingOverstockZone`
+
+### BUG-057 采纳前就开始算回看窗口，采纳后立刻被判定效果
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`d83a4bb`（2026-12-19）
+- **症状**：建议采纳几天后才执行，回看却把采纳日之前的销售数据算进 after 窗口，导致误判。
+- **触发条件**：建议生成后延迟多日才采纳，再触发回看。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#lateAdoptionSalesReviewUsesPostAdoptionWindow`
+
+### BUG-058 指定历史批次的查询回退到最新批次
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`60f86e0`（2026-12-19）
+- **症状**：按 batchId 查历史简报/指标时找不到却拿最新快照顶上，历史回看结果失真。
+- **触发条件**：请求一个不存在/已归档的 batchId。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#requestedBatchNeverFallsBackToOtherHistoricalBatch`
+
+### BUG-059 补货预测口径：最小起订量/箱规、在途采购、店铺规则、缺数据源
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`d83a4bb`（2026-12-19）
+- **症状**：补货量没先满足起订量再按箱规取整；未扣减在途采购/已审核单据；店铺专属补货规则不生效；缺数据源时把未知量当 0 且无告警。
+- **触发条件**：配置 reorder 规则与审批中采购单、在途采购单；分店铺规则；缺少历史销量列。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#forecastAppliesMinOrderBeforePackRounding`
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#forecastDeductsInTransitPurchaseAndApprovedDocumentsOnly`
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#forecastUsesShopSpecificReorderRules`
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#missingSourcesKeepKnownQuantitiesAndWarn`
+
+### BUG-060 经营分析 SSE 广播与站内通知未按权限过滤
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`60f86e0`（2026-12-19）
+- **症状**：无 insight 权限的账号能收到 SSE 经营分析广播；通知列表可见 source=insight 消息；已读操作会批量清掉经营消息。
+- **触发条件**：无权限账号登录后监听 SSE / 查询通知 / 单条已读 / 全部已读。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightRegressionTest#sseBroadcastFilterAndInsightAccessHelper`
+  - [脚本] `evaluation/e2e-insight.ps1` → 「无权限账号读简报列表被拒绝」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「无权限账号读决策列表被拒绝」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「无权限账号读取通知列表不包含经营分析消息（source=insight）」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「无权限账号单条已读不会清除经营消息」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「无权限账号全部已读保留经营消息」
+
+### BUG-061 归因不闭合：Δ净销售额 ≠ 当期-基期 ≠ Δ支付金额 − Δ成功退款
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`690ba19`（2026-12-19）
+- **症状**：归因结果与期间差值对不上；按店铺拆分的 Δ 合计不等于总 Δ；SKU 权重分摊不闭合；退款率效应分解错误。
+- **触发条件**：生成周期对比归因，分别按店铺/SKU/退款率结构拆解。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.AttributionServiceTest#netSalesDeltaClosesExactlyAndDecomposesByShop`
+  - [JUnit] `com.aierp.erp.insight.AttributionServiceTest#skuAttributionAllocatesByWeightAndCloses`
+  - [JUnit] `com.aierp.erp.insight.AttributionServiceTest#refundRateDecomposesIntoVolumeAndDenominatorEffects`
+  - [脚本] `evaluation/e2e-insight.ps1` → 「归因接口闭合：Δ净销售额 = 当期-基期 = Δ支付金额 − Δ成功退款」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「按店铺拆分的 Δ净销售额 合计等于总 Δ净销售额」
+
+### BUG-062 经营简报核心指标/退款率/客单价与数据中台不一致
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`690ba19`（2026-12-19）
+- **症状**：简报的净销售额/支付/退款/订单数与同批次中台指标不同，退款率或客单价公式错误。
+- **触发条件**：生成每日经营简报并与同 batch 中台指标对照。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.BusinessBriefServiceTest#briefMatchesDataCenterMetricsAndExposesComparisonsAndRisks`
+  - [JUnit] `com.aierp.erp.insight.BusinessBriefServiceTest#forecastComputesDaysOfStockAndSuggestedQuantity`
+  - [JUnit] `com.aierp.erp.insight.BusinessBriefServiceTest#forecastHonorsReorderRulesWindowAndShopFilter`
+  - [脚本] `evaluation/e2e-insight.ps1` → 「简报核心指标与数据中台同批次指标一致（净销售额/支付/退款/订单数）」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「简报退款率/客单价按公式计算」
+
+### BUG-063 简报生成不幂等/通知重复推送、决策状态机非法流转、回看判定缺失
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L1 ｜ **修复**：`690ba19`（2026-12-19）
+- **症状**：重复生成写多条简报/建议/通知；已采纳建议可再采纳或拒绝；回看 DEFERRED/IMPROVED/NO_CHANGE/WORSENED/INSUFFICIENT_DATA 覆盖不全；已拒绝建议被回看。
+- **触发条件**：同一天重复 generate；重复 adopt/reject；无新快照强制回看；恢复期新快照回看；重复回看。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.insight.InsightFlowTest#generatePersistsBriefDecisionsAndAlertsIdempotently`
+  - [JUnit] `com.aierp.erp.insight.InsightFlowTest#alertServiceHonorsSwitchAndDedupesEveryEvent`
+  - [JUnit] `com.aierp.erp.insight.InsightFlowTest#decisionStateMachineRejectsIllegalTransitions`
+  - [JUnit] `com.aierp.erp.insight.InsightFlowTest#reviewOutcomesCoverDeferredImprovedNoChangeWorsenedAndInsufficient`
+  - [脚本] `evaluation/e2e-insight.ps1` → 「重复生成返回已有简报 generated=false」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「重复生成不重复落库、不重复推送」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「已采纳建议不可重复采纳」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「已采纳建议不可再拒绝」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「无新快照时回看全部顺延 deferred（不误判效果）」
+  - [脚本] `evaluation/e2e-insight.ps1` → 「缺货建议回看判定 IMPROVED 且结论含「判定：改善」」
+
+### BUG-064 T07 缺货回答校验过松：窗口错/否认缺货/漏 SKU/等级错/并列天数对调仍通过
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L3 ｜ **修复**：`a167ad2`（2026-12-19）
+- **症状**：在线评测脚本对缺货回答只用宽松关键词，统计窗口 30 天、回答说“无缺货风险”、漏第 13 个 SKU、HIGH/WARN 对调或并列句天数绑错都能通过。
+- **触发条件**：ai-eval.ps1 离线反例自测（3c 段）与 T07 在线题。
+- **自动验证**：
+  - [在线评测题] `evaluation/ai-eval-set.json` → T07
+  - [脚本] `evaluation/ai-eval.ps1` → 「正例：T07 统计窗口/风险方向/缺货 SKU 完整性与可售天数一致通过」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 使用 30 天窗口即使 SKU/天数齐全也被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 回答「SKU-A 没有缺货风险」被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 遗漏部分缺货 SKU 被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 可售天数错误被拒」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 缺少第 13 个 SKU」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 不能将已识别的缺货 SKU 归为 OK」
+  - [脚本] `evaluation/ai-eval.ps1` → 「反例：T07 工具只返回部分风险 SKU」
+
+### BUG-065 健康检查接口被 JWT 过滤器拦截返回 401
+- **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：匿名调用 GET /api/ops/health 与 /api/ops/health/live 返回 401，监控探针与负载均衡无法探活。
+- **触发条件**：不带 Authorization 头访问健康检查路径。
+- **自动验证**：
+  - [JUnit] `com.aierp.security.JwtAnonymousPathsTest#opsHealthEndpointsAreAnonymousButNotTheirSubPaths`
+  - [JUnit] `com.aierp.security.JwtAnonymousPathsTest#pathsMerelyContainingLoginOrConfigDoNotBypassToken`
+  - [脚本] `ops/monitor/monitor.ps1` → 「/api/ops/health」
+
+### BUG-066 健康检查异常降级判断错误或泄漏 Redis 连接串
+- **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`dcdf64d`（2026-12-18）
+- **症状**：数据库 DOWN 时仍报 UP 或 Redis 失败被误判成 DB DOWN；Redis 不可用时异常文本（含连接串）被返回给调用方。
+- **触发条件**：Mock 依赖状态：DB job 过期/失败、Redis PONG/抛异常。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.ops.OpsHealthServiceTest#healthyWhenDatabaseJobFreshAndRedisPong`
+  - [JUnit] `com.aierp.erp.ops.OpsHealthServiceTest#failedOrStaleSyncDegradesAndBrokenDatabaseIsDown`
+  - [JUnit] `com.aierp.erp.ops.OpsHealthServiceTest#redisFailureDegradesButDoesNotMarkDatabaseDown`
+
+### BUG-067 仓库残留明文凭据（京东云打印调试 URL、拼多多/抖店 Token 示例注释）
+- **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`61b6bd4`（2026-12-20）
+- **症状**：跟踪的源码注释中出现 access_token/refresh_token 明文、调试 URL 带真实凭据参数，公开仓库泄露。
+- **触发条件**：git tracked 文本文件中出现 pk-/sk- 私有 key、UUID 形式 token 或长 token 字面量。
+- **自动验证**：
+  - [卫生检查] `evaluation/regression/hygiene-check.ps1` → H-01
+  - [静态片段] `open-sdk/src/main/java/com/aierp/open/dou/model/Token.java` 包含「access_token : &lt;redacted&gt;」
+- **备注**：61b6bd4 清理了京东云打印调试 URL 与拼多多示例 token；2026-12-20 新增卫生门禁 H-01 时又扫出抖店 Token.java 示例注释中的明文 token 并脱敏（working-tree）。
+
+### BUG-068 docker-compose 漏挂数据库迁移（系统配置菜单缺失）
+- **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`2b241dc`（2026-12-17）
+- **症状**：docker compose 首次初始化的库缺少 20261215 系统配置菜单迁移，菜单不显示。
+- **触发条件**：对比 docs/migrations/*.sql 与 docker-compose.yml 的 volumes 挂载。
+- **自动验证**：
+  - [卫生检查] `evaluation/regression/hygiene-check.ps1` → H-02
+
+### BUG-069 数仓脚本硬编码旧项目绝对路径，仓库移动后运行失败
+- **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`789444b`（2026-12-17）
+- **症状**：_patch.py 写死旧目录 C:/Users/.../Desktop/AI_ERP/...；my.ini/启动脚本的 datadir 不随仓库位置解析；换目录后数仓启动/生成数据找不到文件。
+- **触发条件**：仓库移动/拷贝到其他目录后运行 warehouse/rt/start_rt.ps1 或 etl 脚本。
+- **自动验证**：
+  - [卫生检查] `evaluation/regression/hygiene-check.ps1` → H-03
+
+### BUG-070 运营测试每个方法新建 TCP 连接，本地端口耗尽
+- **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`d9a769d`（2026-12-18）
+- **症状**：OperationsTest 连续创建 DriverManagerDataSource 连接导致本地端口/缓冲区耗尽，跑全量后端测试偶发失败。
+- **触发条件**：无 MySQL 测试库 env（H2）或本地重复跑 OperationsTest。
+- **自动验证**：
+  - [静态片段] `erp-api/src/test/java/com/aierp/erp/operations/OperationsTest.java` 包含「复用连接池避免每次都新建 TCP 连接」
+  - [静态片段] `erp-api/src/test/java/com/aierp/erp/operations/OperationsTest.java` 包含「new HikariDataSource()」
+
+### BUG-071 T07 误判排除名单、剩余库存、未来缺货风险及日期归属
+- **模块**：AI 经营分析（Insight） ｜ **级别**：L3 ｜ **修复**：`48399e3`（2026-12-20）
+- **症状**：漏掉 WARN 的排除名单和错填的预警等级可通过，带加粗的补货目标、条件预警及后置交期标签被误拒。
+- **触发条件**：两种库存工具返回相同风险 SKU 时，对同一组回答分别执行 3c 正反例自测。
+- **自动验证**：
+  - [脚本] `evaluation/ai-eval.ps1` → 「T07 双工具」
+  - [在线评测题] `evaluation/ai-eval-set.json` → T07
+
+### BUG-072 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL）
+- **模块**：订单 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-20）
+- **症状**：/order/list?pageNum=1&pageSize=10 返回的是主键顺序的旧订单，而不是按 order_time 倒序的最新订单；深分页基准中列表与游标同页 ID 不一致。
+- **触发条件**：PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#pageOrderFromPageQueryIsWrittenIntoPagedSql`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#multipleOrdersKeepGivenColumnAndDirection`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#existingOrderByInOriginalSqlIsNotDuplicated`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#unsafeOrderColumnIsIgnored`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#qualifiedColumnAliasIsAllowed`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#pageWithoutOrdersIsUnchangedExceptLimit`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#orderTimeTieBreakUsesIdDescForStablePaging`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#shallowOrderPageKeepsPlainLimitButDeepPageUsesDeferredJoin`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#deepPageWithJoinExpressionOrExplicitOrderFallsBackToPlainLimit`
+
+</details>
+

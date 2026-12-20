@@ -1,0 +1,33 @@
+#!/bin/sh
+# AI ERP 本地回归门禁：推送前自动跑 L2 全量本地回归（全部后端单元/回归测试 + 前端单测 + 台账/卫生校验）
+# 临时跳过（不推荐）：SKIP_REGRESSION=1 git push ...
+if [ "${SKIP_REGRESSION:-0}" = "1" ]; then
+  echo "[regression] SKIP_REGRESSION=1，跳过 L2 全量回归"
+  exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+PWSH=""
+if [ -f "$ROOT/.githooks/local-env.sh" ]; then
+  . "$ROOT/.githooks/local-env.sh"
+fi
+if [ -z "$PWSH" ]; then
+  PWSH="$(command -v pwsh 2>/dev/null || true)"
+fi
+if [ -z "$PWSH" ] && [ -x "/c/Program Files/PowerShell/7/pwsh.exe" ]; then
+  PWSH="/c/Program Files/PowerShell/7/pwsh.exe"
+fi
+if [ -z "$PWSH" ]; then
+  echo "[regression] 未找到 pwsh（PowerShell 7），跳过 L2 全量回归。可运行 evaluation/regression/install-hooks.ps1 记录本机 pwsh 路径。"
+  exit 0
+fi
+
+echo "[regression] pre-push：运行 L2 全量本地回归（约 1~2 分钟）..."
+"$PWSH" -NoProfile -File "$ROOT/evaluation/regression/run-regression.ps1" -Level L2
+code=$?
+if [ $code -ne 0 ]; then
+  echo ""
+  echo "[regression] L2 未通过，推送被阻止。请修复失败项后重试（可先本地运行 evaluation/run-all.ps1 查看详情）。"
+  echo "[regression] 紧急跳过（不推荐）：SKIP_REGRESSION=1 git push ..."
+fi
+exit $code

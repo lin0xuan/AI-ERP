@@ -48,6 +48,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# 兼容 pwsh -File 单参数传参：-OnlineCaseIds "W02,T07" 与直接数组均解析为题号列表
+$OnlineCaseIds = @($OnlineCaseIds | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+. (Join-Path $PSScriptRoot "regression\test-guard.ps1")
+Assert-IsolatedTestEnvironment -ScriptName $MyInvocation.MyCommand.Name -BaseUrl $BaseUrl -MysqlHost $MysqlHost -MysqlPort $MysqlPort -Database $Database
 # 原生 mysql 客户端输出 UTF-8；显式统一控制台/管道编码，避免非 UTF-8 代码页（如 GBK）下中文 JSON 转义引号被破坏导致校验误判。
 try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
 $OutputEncoding = [System.Text.Encoding]::UTF8

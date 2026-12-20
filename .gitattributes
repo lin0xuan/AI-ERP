@@ -1,0 +1,2 @@
+# Git hooks 必须保持 LF（Windows 检出时也不能变成 CRLF，否则 sh 无法执行）
+.githooks/* text eol=lf

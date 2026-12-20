@@ -7,11 +7,11 @@ import lombok.Data;
 public class Token {
 
     /**
-     * access_token : a0f642c9-58b5-4fbb-b319-649887c41b5e
+     * access_token : &lt;redacted&gt;
      * encrypt_operator :
      * expires_in : 449056
      * operator_name :
-     * refresh_token : 4d9f5c0f-c35f-495e-aeaf-577118e8c22b
+     * refresh_token : &lt;redacted&gt;
      * scope : SCOPE
      * shop_biz_type : 0
      * shop_id : 90158786

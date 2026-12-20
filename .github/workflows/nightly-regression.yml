@@ -1,0 +1,229 @@
+name: Nightly Regression
+
+# 每晚回归：白天每次提交已经跑 L1/L2/L3，这里补跑代价更高的 L4 压力测试与 L5 AI 评测（含真实模型在线评测）。
+# 也支持在 Actions 页面手动触发。在线 AI 评测需要仓库 Secret：SILICONFLOW_API_KEY（未配置时自动只跑离线层）。
+
+on:
+  schedule:
+    - cron: "30 19 * * *" # 每天 19:30 UTC = 北京时间 03:30
+  workflow_dispatch:
+    inputs:
+      bench_rows:
+        description: "L4 分页基准写入行数（默认 1000000）"
+        required: false
+        default: "1000000"
+      online_ai:
+        description: "L5 是否运行在线 AI 评测（需配置 SILICONFLOW_API_KEY secret）"
+        type: boolean
+        default: true
+
+concurrency:
+  group: nightly-regression
+  cancel-in-progress: false
+
+jobs:
+  l4-stress:
+    name: L4 并发压测与百万行分页基准
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # 本 job 使用独立 MySQL 服务(23316)/Redis/后端(18088 隔离端口)；隔离标志不能绕过库名/端口护栏
+      AI_ERP_ISOLATED_TEST_ENV: "1"
+      SERVER_PORT: "18088"
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 23316:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 初始化业务库（表结构 + 全部迁移）
+        run: |
+          mysql -h 127.0.0.1 -P 23316 -uroot <<'SQL'
+          CREATE DATABASE `qihang_erp_test` CHARACTER SET utf8mb4;
+          CREATE USER 'ci'@'%' IDENTIFIED BY 'ci_pw';
+          GRANT ALL PRIVILEGES ON `qihang_erp_test`.* TO 'ci'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test < docs/qihang-erp.sql
+          # 20261217_ewaybill_lock_fields.sql 已并入 docs/qihang-erp.sql，fresh init 时跳过以免列重复
+          for f in $(ls docs/migrations/*.sql | sort); do
+            case "$f" in *20261217_ewaybill_lock_fields.sql) echo "skip $f (already in dump)"; continue;; esac
+            echo "apply $f"; mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test < "$f"
+          done
+          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test <<'SQL'
+          UPDATE sys_user SET password='$2a$10$oP2xEXNEhjEdBSOCoxCtY.z5msd5dMgQCTd42SUFu0vNTipucGoMq' WHERE user_name='admin';
+          SQL
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: 打包后端（跳过单测）
+        run: mvn -B -ntp -DskipTests package
+
+      - name: 启动后端并等待就绪
+        env:
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:23316/qihang_erp_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+          SPRING_DATASOURCE_USERNAME: ci
+          SPRING_DATASOURCE_PASSWORD: ci_pw
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: "6379"
+          JWT_SECRET: ci-only-jwt-secret-not-for-production-0123456789
+        run: |
+          nohup java -jar erp-api/target/ai-erp-api-4.1.0.jar > backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18088/api/sys-api/login || true)
+            if [ "$code" = "200" ]; then echo "backend ready after ${i} tries"; exit 0; fi
+            sleep 2
+          done
+          echo "backend failed to start"; tail -n 120 backend.log; exit 1
+
+      - name: 导入测评数据并准备压测账号
+        run: |
+          pwsh -NoProfile -File evaluation/import-catalog.ps1 -OrderCount 2500 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test
+          pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
+
+      - name: 运行 L4 压力回归（并发压测 + 分页基准）
+        env:
+          BENCH_ROWS: ${{ inputs.bench_rows || '1000000' }}
+        run: |
+          pwsh -NoProfile -File evaluation/run-all.ps1 -Level L4 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088 -BenchRows "${BENCH_ROWS}"
+
+      - name: 上传回归报告与日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-regression-l4
+          path: |
+            evaluation/results/regression-*
+            backend.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  l5-ai:
+    name: L5 AI 评测（离线 + 在线）
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SILICONFLOW_API_KEY: ${{ secrets.SILICONFLOW_API_KEY }}
+      # 本 job 使用独立 MySQL 服务(23316)/Redis/后端(18088 隔离端口)；隔离标志不能绕过库名/端口护栏
+      AI_ERP_ISOLATED_TEST_ENV: "1"
+      SERVER_PORT: "18088"
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 23316:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 初始化业务库（表结构 + 全部迁移）
+        run: |
+          mysql -h 127.0.0.1 -P 23316 -uroot <<'SQL'
+          CREATE DATABASE `qihang_erp_test` CHARACTER SET utf8mb4;
+          CREATE USER 'ci'@'%' IDENTIFIED BY 'ci_pw';
+          GRANT ALL PRIVILEGES ON `qihang_erp_test`.* TO 'ci'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test < docs/qihang-erp.sql
+          for f in $(ls docs/migrations/*.sql | sort); do
+            case "$f" in *20261217_ewaybill_lock_fields.sql) echo "skip $f (already in dump)"; continue;; esac
+            echo "apply $f"; mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test < "$f"
+          done
+          mysql -h 127.0.0.1 -P 23316 -uroot --default-character-set=utf8mb4 qihang_erp_test <<'SQL'
+          UPDATE sys_user SET password='$2a$10$oP2xEXNEhjEdBSOCoxCtY.z5msd5dMgQCTd42SUFu0vNTipucGoMq' WHERE user_name='admin';
+          SQL
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: 打包后端（跳过单测）
+        run: mvn -B -ntp -DskipTests package
+
+      - name: 启动后端并等待就绪
+        env:
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:23316/qihang_erp_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+          SPRING_DATASOURCE_USERNAME: ci
+          SPRING_DATASOURCE_PASSWORD: ci_pw
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: "6379"
+          JWT_SECRET: ci-only-jwt-secret-not-for-production-0123456789
+          SILICONFLOW_API_KEY: ${{ secrets.SILICONFLOW_API_KEY }}
+        run: |
+          nohup java -jar erp-api/target/ai-erp-api-4.1.0.jar > backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18088/api/sys-api/login || true)
+            if [ "$code" = "200" ]; then echo "backend ready after ${i} tries"; exit 0; fi
+            sleep 2
+          done
+          echo "backend failed to start"; tail -n 120 backend.log; exit 1
+
+      - name: 准备评测数据（测评目录 + E2E 账号 + 经营分析演示快照）
+        run: |
+          pwsh -NoProfile -File evaluation/import-catalog.ps1 -OrderCount 2500 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test
+          pwsh -NoProfile -File evaluation/e2e-closure.ps1 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
+          pwsh -NoProfile -File evaluation/seed-demo-analysis.ps1 -Stage before -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088
+
+      - name: 运行 L5 AI 评测（离线层始终执行；配置密钥且允许时追加在线层）
+        env:
+          RUN_ONLINE: ${{ github.event_name == 'schedule' && 'true' || inputs.online_ai }}
+        run: |
+          ARGS=(-Level L5 -MysqlPath mysql -MysqlPort 23316 -MysqlUser ci -MysqlPassword ci_pw -Database qihang_erp_test -BaseUrl http://127.0.0.1:18088)
+          if [ "${RUN_ONLINE}" = "true" ] && [ -n "${SILICONFLOW_API_KEY:-}" ]; then
+            echo "在线 AI 评测：开启（SILICONFLOW_API_KEY 已配置）"
+            ARGS+=(-Online)
+          else
+            echo "在线 AI 评测：跳过（未开启或未配置 SILICONFLOW_API_KEY secret）"
+          fi
+          pwsh -NoProfile -File evaluation/run-all.ps1 "${ARGS[@]}"
+
+      - name: 上传回归报告与日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-regression-l5
+          path: |
+            evaluation/results/regression-*
+            evaluation/results/ai-eval-*.json
+            backend.log
+          if-no-files-found: ignore
+          retention-days: 14

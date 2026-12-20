@@ -7,7 +7,7 @@ import org.junit.jupiter.api.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -26,10 +26,9 @@ class DataCenterServiceTest {
     static final long TIME=DAY.atStartOfDay(DataCenterService.ZONE).toEpochSecond();
     @BeforeEach void setup() {
         String url=System.getenv("DATA_CENTER_TEST_JDBC_URL");
-        if(url!=null && !url.matches("jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/datacenter_test[a-zA-Z0-9_]*.*"))
-            throw new IllegalStateException("测试仅允许独立 datacenter_test 数据库");
-        var ds=new DriverManagerDataSource(url==null?"jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1": url, "root",
-                url == null ? "" : System.getenv().getOrDefault("DATA_CENTER_TEST_JDBC_PASSWORD", ""));
+        com.aierp.erp.testutil.TestDbUrlGuard.requireIsolated(url,"datacenter_test");
+        var ds=new SingleConnectionDataSource(url==null?"jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1": url, "root",
+                url == null ? "" : System.getenv().getOrDefault("DATA_CENTER_TEST_JDBC_PASSWORD", ""), true);
         jdbc=new JdbcTemplate(ds);
         if(url!=null) {
             for(var source:DataSources.ALL) jdbc.execute("DROP TABLE IF EXISTS "+source.table());

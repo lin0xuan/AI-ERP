@@ -83,5 +83,12 @@
             <artifactId>ai-erp-service</artifactId>
             <version>4.1.0</version>
         </dependency>
+        <!-- 单元测试（JUnit 5 + MockHttpServletRequest/ReflectionTestUtils） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <version>${spring-boot.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
