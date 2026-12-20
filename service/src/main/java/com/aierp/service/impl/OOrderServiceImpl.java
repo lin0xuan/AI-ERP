@@ -147,7 +147,9 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
 //                queryWrapper.gt(OOrder::getErpPushResult, 200);
 //            }
 //        }
-        pageQuery.setOrderByColumn("order_time");
+        // 排序与游标分页保持同一稳定口径：order_time 相同时用 id 倒序打破平局，避免翻页重复/漏单。
+        // 对应复合索引 docs/migrations/20261220_order_time_id_index.sql: (order_time, id)
+        pageQuery.setOrderByColumn("order_time,id");
         pageQuery.setIsAsc("desc");
         Page<OOrder> pages = orderMapper.selectPage(pageQuery.build(), queryWrapper);
 
@@ -212,7 +214,9 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
                 .ne(OOrder::getDistStatus, 2)//没有全部分配
                 ;
 
-        pageQuery.setOrderByColumn("order_time");
+        // 排序与游标分页保持同一稳定口径：order_time 相同时用 id 倒序打破平局，避免翻页重复/漏单。
+        // 对应复合索引 docs/migrations/20261220_order_time_id_index.sql: (order_time, id)
+        pageQuery.setOrderByColumn("order_time,id");
         pageQuery.setIsAsc("desc");
         Page<OOrder> pages = orderMapper.selectPage(pageQuery.build(), queryWrapper);
 

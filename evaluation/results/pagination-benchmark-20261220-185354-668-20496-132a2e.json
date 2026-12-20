@@ -1,0 +1,117 @@
+{
+  "at": "2026-12-20T18:53:54",
+  "baseUrl": "http://127.0.0.1:18088",
+  "database": "qihang_erp_test",
+  "rows": 1002500,
+  "benchRows": 1000000,
+  "samples": 200,
+  "deepSamples": 20,
+  "pageSize": 10,
+  "maxPage": 100250,
+  "seedSeconds": 33.2,
+  "cursorIndexPresent": true,
+  "orderTimeIndexPresent": true,
+  "success": 200,
+  "failed": 0,
+  "firstFail": "",
+  "latencyMs": {
+    "avg": 287.0,
+    "p50": 285.6,
+    "p95": 425.7,
+    "p99": 484.4,
+    "max": 515.8,
+    "throughputReqPerSec": 3.5
+  },
+  "deepPaging": {
+    "samples": 20,
+    "avg": 407.0,
+    "p50": 395.6,
+    "p95": 448.9,
+    "p99": 496.0,
+    "max": 496.0
+  },
+  "offsetRandomPaging": {
+    "success": 200,
+    "failed": 0,
+    "verified": 200,
+    "sqlFailures": 0,
+    "latencyMs": {
+      "avg": 287.0,
+      "p50": 285.6,
+      "p95": 425.7,
+      "p99": 484.4,
+      "max": 515.8,
+      "throughputReqPerSec": 3.5
+    }
+  },
+  "deepComparison": {
+    "pageFrom": 90225,
+    "pageSize": 10,
+    "offset": {
+      "samples": 20,
+      "avg": 407.0,
+      "p50": 395.6,
+      "p95": 448.9,
+      "p99": 496.0,
+      "max": 496.0
+    },
+    "cursor": {
+      "samples": 20,
+      "avg": 8.5,
+      "p50": 8.1,
+      "p95": 10.7,
+      "p99": 11.6,
+      "max": 11.6
+    },
+    "offsetSuccess": 20,
+    "offsetFailed": 0,
+    "offsetFirstFail": "",
+    "offsetSqlFailures": 0,
+    "cursorSuccess": 20,
+    "cursorFailed": 0,
+    "cursorFirstFail": "",
+    "cursorSqlFailures": 0,
+    "boundarySqlFailures": 0,
+    "samePageIdsPlanned": 5,
+    "samePageIdsChecked": 5,
+    "samePageIdsMatched": 5,
+    "cursorFirstPageWithTotalMs": 131.4,
+    "cursorRequestNote": "后续页 includeTotal=false，仅索引键集范围扫描；首页按需统计一次总数"
+  },
+  "dataValidation": {
+    "fullPageSize": 10,
+    "requireValidUniqueIds": true,
+    "verifyWithIndependentSql": true,
+    "randomPlanned": 200,
+    "randomVerified": 200,
+    "offsetDeepPlanned": 20,
+    "offsetDeepVerified": 20,
+    "cursorDeepPlanned": 20,
+    "cursorDeepVerified": 20,
+    "boundaryQueryFailures": 0,
+    "firstPageOk": true,
+    "firstPageProblem": "",
+    "continuousPages": 3,
+    "continuousStartPage": 99383,
+    "continuousOffsetOk": true,
+    "continuousOffsetProblem": "",
+    "continuousCursorOk": true,
+    "continuousCursorProblem": ""
+  },
+  "explainAnalyze": {
+    "offset": 902240,
+    "usesOrderTimeIndex": true,
+    "hasSort": false,
+    "output": "-> Limit/Offset: 10/902240 row(s)  (cost=97031 rows=10) (actual time=266..266 rows=10 loops=1)\\n    -> Covering index scan on o_order using idx_order_time_id (reverse)  (cost=97031 rows=902250) (actual time=0.0274..241 rows=902250 loops=1)\\n"
+  },
+  "performanceThresholdsMs": {
+    "offsetRandomP95": 2000.0,
+    "offsetDeepP95": 2000.0,
+    "cursorDeepP95": 200.0
+  },
+  "acceptanceIssues": [],
+  "cleanup": {
+    "ok": true,
+    "detail": "deleteExit=0 verifyExit=0 remaining=0"
+  }
+}

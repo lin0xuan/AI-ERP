@@ -20,6 +20,7 @@ services:
       - ./docs/migrations/20261122_ai_trace.sql:/docker-entrypoint-initdb.d/07-ai-trace.sql:ro
       - ./docs/migrations/20261215_system_config_menu.sql:/docker-entrypoint-initdb.d/08-system-config-menu.sql:ro
       - ./docs/migrations/20261218_order_cursor_index.sql:/docker-entrypoint-initdb.d/09-order-cursor-index.sql:ro
+      - ./docs/migrations/20261220_order_time_id_index.sql:/docker-entrypoint-initdb.d/09b-order-time-id-index.sql:ro
       - ./docs/migrations/20261218_data_center_incremental.sql:/docker-entrypoint-initdb.d/10-data-center-incremental.sql:ro
       - ./docs/migrations/20261218_ai_trace_latency.sql:/docker-entrypoint-initdb.d/11-ai-trace-latency.sql:ro
       - ./docs/migrations/20261220_insight_brief.sql:/docker-entrypoint-initdb.d/12-insight-brief.sql:ro
