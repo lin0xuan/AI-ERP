@@ -1041,7 +1041,7 @@
         { "type": "hygiene", "id": "H-01" },
         { "type": "file-contains", "file": "open-sdk/src/main/java/com/aierp/open/dou/model/Token.java", "text": "access_token : &lt;redacted&gt;" }
       ],
-      "notes": "61b6bd4 清理了京东云打印调试 URL 与拼多多示例 token；2026-12-20 新增卫生门禁 H-01 时又扫出抖店 Token.java 示例注释中的明文 token 并脱敏（working-tree）。"
+      "notes": "61b6bd4 清理了京东云打印调试 URL 与拼多多示例 token；2026-12-20 新增卫生门禁 H-01 时又扫出抖店 Token.java 示例注释中的明文 token 并脱敏（1bba56a）。"
     },
     {
       "id": "BUG-068",
@@ -1103,7 +1103,7 @@
       "title": "订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL）",
       "symptom": "/order/list?pageNum=1&pageSize=10 返回的是主键顺序的旧订单，而不是按 order_time 倒序的最新订单；深分页基准中列表与游标同页 ID 不一致。",
       "trigger": "PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。",
-      "fixCommit": "working-tree",
+      "fixCommit": "a6a5daf",
       "fixedAt": "2026-12-20",
       "level": "L1",
       "checks": [

@@ -92,7 +92,7 @@
 | BUG-069 | 运维/仓库卫生 | 数仓脚本硬编码旧项目绝对路径，仓库移动后运行失败 | 仓库移动/拷贝到其他目录后运行 warehouse/rt/start_rt.ps1 或 etl 脚本。 | `789444b` (2026-12-17) | L1 | 卫生检查 H-03 | 已覆盖 |
 | BUG-070 | 运维/仓库卫生 | 运营测试每个方法新建 TCP 连接，本地端口耗尽 | 无 MySQL 测试库 env（H2）或本地重复跑 OperationsTest。 | `d9a769d` (2026-12-18) | L1 | OperationsTest.java 静态片段（2） | 已覆盖 |
 | BUG-071 | AI 经营分析（Insight） | T07 误判排除名单、剩余库存、未来缺货风险及日期归属 | 两种库存工具返回相同风险 SKU 时，对同一组回答分别执行 3c 正反例自测。 | `48399e3` (2026-12-20) | L3 | ai-eval.ps1；评测题 T07 | 已覆盖 |
-| BUG-072 | 订单 | 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL） | PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。 | `working-tree` (2026-12-20) | L1 | MyBatisPaginationInterceptorTest.java（9） | 已覆盖 |
+| BUG-072 | 订单 | 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL） | PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。 | `a6a5daf` (2026-12-20) | L1 | MyBatisPaginationInterceptorTest.java（9） | 已覆盖 |
 
 ## 断言明细
 
@@ -735,7 +735,7 @@
 - **自动验证**：
   - [卫生检查] `evaluation/regression/hygiene-check.ps1` → H-01
   - [静态片段] `open-sdk/src/main/java/com/aierp/open/dou/model/Token.java` 包含「access_token : &lt;redacted&gt;」
-- **备注**：61b6bd4 清理了京东云打印调试 URL 与拼多多示例 token；2026-12-20 新增卫生门禁 H-01 时又扫出抖店 Token.java 示例注释中的明文 token 并脱敏（working-tree）。
+- **备注**：61b6bd4 清理了京东云打印调试 URL 与拼多多示例 token；2026-12-20 新增卫生门禁 H-01 时又扫出抖店 Token.java 示例注释中的明文 token 并脱敏（1bba56a）。
 
 ### BUG-068 docker-compose 漏挂数据库迁移（系统配置菜单缺失）
 - **模块**：运维/仓库卫生 ｜ **级别**：L1 ｜ **修复**：`2b241dc`（2026-12-17）
@@ -768,7 +768,7 @@
   - [在线评测题] `evaluation/ai-eval-set.json` → T07
 
 ### BUG-072 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL）
-- **模块**：订单 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-20）
+- **模块**：订单 ｜ **级别**：L1 ｜ **修复**：`a6a5daf`（2026-12-20）
 - **症状**：/order/list?pageNum=1&pageSize=10 返回的是主键顺序的旧订单，而不是按 order_time 倒序的最新订单；深分页基准中列表与游标同页 ID 不一致。
 - **触发条件**：PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。
 - **自动验证**：
