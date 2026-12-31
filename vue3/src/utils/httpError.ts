@@ -16,19 +16,19 @@ export function resolveHttpError(status: number | undefined, serverMsg?: unknown
 }
 
 /**
- * 并发 401 去重守卫：同一时间只打开一个重新登录确认框；
+ * 通用单飞确认框守卫：同一时间只打开一个确认框；支持异步 onConfirm（完成后才释放锁）。
  * 用户点取消会捕获 Promise 拒绝（不产生 unhandled rejection）并在 finally 中复位锁。
  */
-export function createReloginGuard() {
+export function createConfirmOnceGuard() {
   let open = false
   return {
     isOpen: () => open,
-    async run(openDialog: () => Promise<unknown>, onConfirm: () => void): Promise<boolean> {
+    async run(openDialog: () => Promise<unknown>, onConfirm: () => void | Promise<void>): Promise<boolean> {
       if (open) return false
       open = true
       try {
         await openDialog()
-        onConfirm()
+        await onConfirm()
         return true
       } catch {
         return false
@@ -37,4 +37,18 @@ export function createReloginGuard() {
       }
     },
   }
+}
+
+/**
+ * 并发 401 去重守卫。
+ */
+export function createReloginGuard() {
+  return createConfirmOnceGuard()
+}
+
+/**
+ * 业务码 1401（平台/店铺 Token 过期）单飞守卫：防止批量或并发拉取同时弹出多个授权确认框。
+ */
+export function createShopReauthGuard() {
+  return createConfirmOnceGuard()
 }

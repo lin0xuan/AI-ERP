@@ -63,4 +63,6 @@ const router = createRouter({
   routes: constantRoutes,
 })
 
+export { dynamicRoutes } from './dynamicRoutes'
+
 export default router

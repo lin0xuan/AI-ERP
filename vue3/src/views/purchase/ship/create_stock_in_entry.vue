@@ -25,10 +25,10 @@
         </el-col>
         <el-col :span="24">
           <el-form-item label="采购日期" prop="orderDate">
-            <el-date-picker v-model="form.orderDate" clearable disabled type="date" value-format="yyyy-MM-dd" placeholder="请选择订单日期" style="width: 220px" />
+            <el-date-picker v-model="form.orderDate" clearable disabled type="date" value-format="YYYY-MM-DD" placeholder="请选择订单日期" style="width: 220px" />
           </el-form-item>
           <el-form-item label="发货日期">
-            <el-date-picker v-model="form.supplierDeliveryTime" clearable disabled type="date" value-format="yyyy-MM-dd" placeholder="" style="width: 220px" />
+            <el-date-picker v-model="form.supplierDeliveryTime" clearable disabled type="date" value-format="YYYY-MM-DD" placeholder="" style="width: 220px" />
           </el-form-item>
         </el-col>
         <el-col :span="24">
@@ -90,7 +90,7 @@
       <el-form ref="stockInFormRef" :model="stockInForm" size="small" :rules="stockInRules" :inline="true" label-width="128px">
         <el-row style="margin-top: 20px">
           <el-form-item label="收货日期">
-            <el-date-picker v-model="stockInForm.receiptTime" clearable type="date" value-format="yyyy-MM-dd" placeholder="" style="width: 220px" />
+            <el-date-picker v-model="stockInForm.receiptTime" clearable type="date" value-format="YYYY-MM-DD" placeholder="" style="width: 220px" />
           </el-form-item>
         </el-row>
         <el-row>
@@ -138,6 +138,7 @@ import { listAllSupplier } from '@/api/goods/supplier'
 import { myAvailableList } from '@/api/wms/warehouse'
 import { getUserProfile } from '@/api/system/user'
 import ImagePreview from '@/components/ImagePreview/index.vue'
+import dayjs from 'dayjs'
 
 const route = useRoute()
 const router = useRouter()
@@ -220,7 +221,7 @@ function submitForm() {
       createStockInEntry(params).then((res: any) => {
         if (res.code === 200) {
           ElMessage.success('入库单创建成功')
-          router.push('/purchase/purchase_ship_list')
+          router.push('/purchase/purchase_stock_in_list')
         } else {
           ElMessage.error(res.msg || '创建失败')
           submitting.value = false
@@ -237,7 +238,7 @@ onMounted(() => {
     supplierList.value = response.rows || []
   })
   loadWarehouses()
-  stockInForm.receiptTime = new Date().toISOString().slice(0, 10)
+  stockInForm.receiptTime = dayjs().format('YYYY-MM-DD')
   getDetail()
 })
 </script>

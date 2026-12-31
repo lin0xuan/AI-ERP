@@ -358,7 +358,10 @@ function handleSelectionChange(selection: any[]) {
 }
 
 function handleAdd() {
-  router.push('/shop/shop_order_create?shopType=' + (props.shopType || '') + '&shopId=' + (queryParams.shopId || ''))
+  router.push({
+    path: '/sale/shop_order_create',
+    query: { shopType: props.shopType || '', shopId: queryParams.shopId || '' },
+  })
 }
 
 function handlePull() {
@@ -368,23 +371,9 @@ function handlePull() {
   }
   pullLoading.value = true
   pullOrder({ shopId: queryParams.shopId, startTime: queryParams.startTime }).then((res: any) => {
-    if (res.code === 200) {
-      ElMessage.success(JSON.stringify(res))
-      pullLoading.value = false
-      getList()
-    } else if (res.code === 1401) {
-      ElMessageBox.confirm('Token已过期，需要重新授权！请前往店铺列表重新获取授权！', '系统提示', {
-        confirmButtonText: '前往授权',
-        cancelButtonText: '取消',
-        type: 'warning',
-      }).then(() => {
-        router.push({ path: '/shop/list', query: { type: 3 } })
-      }).catch(() => {})
-    } else {
-      ElMessage.error(JSON.stringify(res))
-      pullLoading.value = false
-    }
-  }).catch(() => {
+    ElMessage.success(res.msg || '操作成功')
+    getList()
+  }).catch(() => {}).finally(() => {
     pullLoading.value = false
   })
 }
@@ -392,23 +381,9 @@ function handlePull() {
 function handlePullUpdate(row: any) {
   pullLoading.value = true
   pullOrderDetail({ shopId: row.shopId, orderId: row.orderId }).then((res: any) => {
-    if (res.code === 200) {
-      ElMessage.success(JSON.stringify(res))
-      pullLoading.value = false
-      getList()
-    } else if (res.code === 1401) {
-      ElMessageBox.confirm('Token已过期，需要重新授权！请前往店铺列表重新获取授权！', '系统提示', {
-        confirmButtonText: '前往授权',
-        cancelButtonText: '取消',
-        type: 'warning',
-      }).then(() => {
-        router.push({ path: '/shop/list', query: { type: 3 } })
-      }).catch(() => {})
-    } else {
-      ElMessage.error(JSON.stringify(res))
-      pullLoading.value = false
-    }
-  }).catch(() => {
+    ElMessage.success(res.msg || '操作成功')
+    getList()
+  }).catch(() => {}).finally(() => {
     pullLoading.value = false
   })
 }

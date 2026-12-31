@@ -33,6 +33,9 @@
     "ControllerSecurityGateTest",
     "SysOpenAuthSecurityTest",
     "NonAdminAuthorizationMatrixTest",
-    "ShopPlatformSecretSecurityTest"
+    "ShopPlatformSecretSecurityTest",
+    "SysMenuRouteNameTest",
+    "JacksonLocalDateTimeConfigTest",
+    "PurchaseDateAndTimeRangeHttpTest"
   ]
 }

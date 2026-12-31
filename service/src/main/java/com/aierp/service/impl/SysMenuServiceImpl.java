@@ -164,31 +164,41 @@ public class SysMenuServiceImpl implements ISysMenuService
     @Override
     public List<RouterVo> buildMenus(List<SysMenu> menus)
     {
+        return buildMenus(menus, StringUtils.EMPTY, new HashSet<String>());
+    }
+
+    private List<RouterVo> buildMenus(List<SysMenu> menus, String parentFullPath, Set<String> usedNames)
+    {
         List<RouterVo> routers = new LinkedList<RouterVo>();
         for (SysMenu menu : menus)
         {
             RouterVo router = new RouterVo();
             router.setHidden("1".equals(menu.getVisible()));
-            router.setName(getRouteName(menu));
-            router.setPath(getRouterPath(menu));
+            String routerPath = getRouterPath(menu);
+            String fullPath = resolveFullRoutePath(parentFullPath, routerPath);
+            router.setPath(routerPath);
             router.setComponent(getComponent(menu));
             router.setQuery(menu.getQuery());
             router.setMeta(new MetaVo(menu.getMenuName(), menu.getIcon(), StringUtils.equals("1", menu.getIsCache()), menu.getPath()));
             List<SysMenu> cMenus = menu.getChildren();
             if (StringUtils.isNotEmpty(cMenus) && UserConstants.TYPE_DIR.equals(menu.getMenuType()))
             {
+                router.setName(dedupeRouteName(getRouteName(menu, fullPath), menu.getMenuId(), usedNames));
                 router.setAlwaysShow(true);
                 router.setRedirect("noRedirect");
-                router.setChildren(buildMenus(cMenus));
+                router.setChildren(buildMenus(cMenus, fullPath, usedNames));
             }
             else if (isMenuFrame(menu))
             {
+                // 顶级内嵌菜单外层是 Layout 容器路由（path=/），不设 name 避免空字符串或同名覆盖子路由
+                router.setName(null);
                 router.setMeta(null);
                 List<RouterVo> childrenList = new ArrayList<RouterVo>();
                 RouterVo children = new RouterVo();
                 children.setPath(menu.getPath());
                 children.setComponent(menu.getComponent());
-                children.setName(StringUtils.capitalize(menu.getPath()));
+                String childFullPath = resolveFullRoutePath(fullPath, menu.getPath());
+                children.setName(dedupeRouteName(getRouteName(menu, childFullPath), menu.getMenuId(), usedNames));
                 children.setMeta(new MetaVo(menu.getMenuName(), menu.getIcon(), StringUtils.equals("1", menu.getIsCache()), menu.getPath()));
                 children.setQuery(menu.getQuery());
                 childrenList.add(children);
@@ -196,21 +206,94 @@ public class SysMenuServiceImpl implements ISysMenuService
             }
             else if (menu.getParentId().intValue() == 0 && isInnerLink(menu))
             {
+                router.setName(dedupeRouteName(buildPascalRouteName(fullPath, menu.getMenuId()), menu.getMenuId(), usedNames));
                 router.setMeta(new MetaVo(menu.getMenuName(), menu.getIcon()));
                 router.setPath("/");
                 List<RouterVo> childrenList = new ArrayList<RouterVo>();
                 RouterVo children = new RouterVo();
-                String routerPath = innerLinkReplaceEach(menu.getPath());
-                children.setPath(routerPath);
+                String innerRouterPath = innerLinkReplaceEach(menu.getPath());
+                children.setPath(innerRouterPath);
                 children.setComponent(UserConstants.INNER_LINK);
-                children.setName(StringUtils.capitalize(routerPath));
+                String childFullPath = resolveFullRoutePath("/", innerRouterPath);
+                children.setName(dedupeRouteName(buildPascalRouteName(childFullPath, menu.getMenuId()), menu.getMenuId(), usedNames));
                 children.setMeta(new MetaVo(menu.getMenuName(), menu.getIcon(), menu.getPath()));
                 childrenList.add(children);
                 router.setChildren(childrenList);
             }
+            else
+            {
+                router.setName(dedupeRouteName(getRouteName(menu, fullPath), menu.getMenuId(), usedNames));
+            }
             routers.add(router);
         }
         return routers;
+    }
+
+    private String resolveFullRoutePath(String parentFullPath, String routePath)
+    {
+        if (StringUtils.isEmpty(routePath))
+        {
+            return StringUtils.isEmpty(parentFullPath) ? "/" : cleanFullPath(parentFullPath);
+        }
+        if (routePath.startsWith("/"))
+        {
+            return cleanFullPath(routePath);
+        }
+        String base = StringUtils.isEmpty(parentFullPath) ? "/" : parentFullPath;
+        if (!base.endsWith("/"))
+        {
+            base = base + "/";
+        }
+        return cleanFullPath(base + routePath);
+    }
+
+    private String cleanFullPath(String path)
+    {
+        String result = path;
+        while (result.contains("//"))
+        {
+            result = result.replace("//", "/");
+        }
+        while (result.length() > 1 && result.endsWith("/"))
+        {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result;
+    }
+
+    private String dedupeRouteName(String baseName, Long menuId, Set<String> usedNames)
+    {
+        String candidate = StringUtils.isEmpty(baseName) ? "Menu" + (menuId != null ? menuId : "") : baseName;
+        String unique = candidate;
+        int suffix = 2;
+        while (usedNames.contains(unique))
+        {
+            String idPart = menuId != null ? String.valueOf(menuId) + "_" : "";
+            unique = candidate + "_" + idPart + (suffix++);
+        }
+        usedNames.add(unique);
+        return unique;
+    }
+
+    private String buildPascalRouteName(String fullPath, Long menuId)
+    {
+        String raw = fullPath == null ? "" : fullPath.split("[?#]")[0];
+        String[] tokens = raw.split("[/\\\\_\\-:.]+");
+        StringBuilder sb = new StringBuilder();
+        for (String token : tokens)
+        {
+            String cleanToken = token.replaceAll("[^A-Za-z0-9]", "");
+            if (cleanToken.isEmpty())
+            {
+                continue;
+            }
+            sb.append(StringUtils.capitalize(cleanToken));
+        }
+        if (sb.length() == 0)
+        {
+            sb.append("Menu").append(menuId != null ? menuId : "Root");
+        }
+        return sb.toString();
     }
 
     /**
@@ -367,13 +450,23 @@ public class SysMenuServiceImpl implements ISysMenuService
      */
     public String getRouteName(SysMenu menu)
     {
-        String routerName = StringUtils.capitalize(menu.getPath());
-        // 非外链并且是一级目录（类型为目录）
         if (isMenuFrame(menu))
         {
-            routerName = StringUtils.EMPTY;
+            return null;
         }
-        return routerName;
+        return buildPascalRouteName(menu.getPath(), menu.getMenuId());
+    }
+
+    /**
+     * 按完整路由路径生成带父级命名空间的唯一路由名，避免不同目录下同末段 path（如 config、overview）互相覆盖
+     */
+    public String getRouteName(SysMenu menu, String fullPath)
+    {
+        if (isMenuFrame(menu))
+        {
+            return null;
+        }
+        return buildPascalRouteName(fullPath, menu.getMenuId());
     }
 
     /**

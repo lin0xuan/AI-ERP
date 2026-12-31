@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-31 ｜ 共 **87** 条（L1=77、L3=7、L4=1、L5=2） ｜ 登记断言 **316** 条
+> 数据更新：2026-12-31 ｜ 共 **95** 条（L1=85、L3=7、L4=1、L5=2） ｜ 登记断言 **353** 条
 
 ## 分级与触发
 
@@ -100,19 +100,27 @@
 | BUG-077 | 售后 | 手动添加售后 addRefund 拆箱 NPE、跨店错列更新 o_order_item 且不同步 ERP o_refund（M-04） | ShopRefundController /addRefund 对平台订单子项发起手动售后时。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2） | 已覆盖 |
 | BUG-078 | 售后 | oms_shop_refund 双时间列混写哨兵值 update_time=0 与 update_on=NULL（L-08） | saveRefund 插入分支与 addRefund 写 oms_shop_refund 时间字段时。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java；ShopRefundServiceImpl.java 静态片段 | 已覆盖 |
 | BUG-079 | 售后 | 6 个未接线平台专属死 *RefundIngress 与 ORefundService 死声明滞留容器及枚举 CANCEL 码错写 COMPLETE（7.1） | 后续开发者误将活链路接到旧平台专属 Ingress 或调用 EnumShopOrderStatus.getStatus(code) 时。 | `75098a2` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java；PlatformRefundStatusMapper.java 静态片段 | 已覆盖 |
-| BUG-080 | 安全-方法级鉴权 | 业务控制器大面积缺失 @PreAuthorize 导致任意登录用户可越权出入库/手动发货/改绑SKU/删店铺商品/改售后，且无静态门禁兜底（H-03 A面） | 持有任意有效普通后台账号Token直接调用出入库、手动发货、SKU改绑、售后处理、店铺商品删除等未加注解的接口。 | `working-tree` (2026-12-31) | L1 | ControllerSecurityGateTest.java（4） | 已覆盖 |
-| BUG-081 | 安全-权限树 | 69个接口与大量前端 v-hasPermi 权限码在 sys_menu 树中不存在F节点，角色权限树无勾选项导致非超管恒403/按钮消失（H-03 B面） | 非超管角色访问带@PreAuthorize但权限码未入树的接口（如system:role:*、goods:goods:*）或管理员试图在角色管理中授权。 | `working-tree` (2026-12-31) | L1 | ControllerSecurityGateTest.java；NonAdminAuthorizationMatrixTest.java（3）；docker-compose.yml 静态片段；20261231_permission_f_nodes.sql 静态片段 | 已覆盖 |
-| BUG-082 | 安全-密钥与上传保护 | SysOpenAuth全类无鉴权且明文返回AppSecret、edit批量赋值可篡改密钥与白名单；ShopPlatform泄露appSecret且掩码会覆盖真密钥（H-03关联密钥泄露） | 普通登录账号调用 /api/sys-api/openAuth/* 或 /api/oms-api/shop/platform* 读取或覆盖密钥配置。 | `working-tree` (2026-12-31) | L1 | SysOpenAuthSecurityTest.java（5）；ShopPlatformSecretSecurityTest.java（3）；ImageUploadController.java 静态片段 | 已覆盖 |
-| BUG-083 | 安全-认证入口与白名单 | AuthenticationExceptionHandler返回HTTP 200且body code=500并透内部异常消息；JWT过滤器与Security白名单不一致且endsWith后缀放行；CI/Nightly探活依赖错误200（M-03） | 请求落在JWT跳过名单但不在permitAll的HTTP方法/路径组合，或CI/Nightly在修好401后执行健康探活。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（2）；JwtAnonymousPathsTest.java（4）；ci.yml 静态片段；nightly-regression.yml 静态片段 | 已覆盖 |
-| BUG-084 | 安全-CORS跨域 | CORS配置 allowedOriginPattern(*) 且 allowCredentials=true、方法与请求头全通配（L-04①） | 跨域请求来自非受信站点Origin，或结合URL token等方式进行跨域凭证读取。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；application.yml 静态片段 | 已覆盖 |
-| BUG-085 | 安全-403响应与前端拦截 | 未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②） | 已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；httpError.test.ts（4）；SecurityConfig.java 静态片段 | 已覆盖 |
-| BUG-086 | 安全-Token解析 | TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05） | 运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（3）；TokenService.java 静态片段 | 已覆盖 |
-| BUG-087 | 回归测试框架 | 分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败 | Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。 | `working-tree` (2026-12-31) | L1 | selftest-runner.ps1 静态片段 | 已覆盖 |
+| BUG-080 | 安全-方法级鉴权 | 业务控制器大面积缺失 @PreAuthorize 导致任意登录用户可越权出入库/手动发货/改绑SKU/删店铺商品/改售后，且无静态门禁兜底（H-03 A面） | 持有任意有效普通后台账号Token直接调用出入库、手动发货、SKU改绑、售后处理、店铺商品删除等未加注解的接口。 | `11019ab` (2026-12-31) | L1 | ControllerSecurityGateTest.java（4） | 已覆盖 |
+| BUG-081 | 安全-权限树 | 69个接口与大量前端 v-hasPermi 权限码在 sys_menu 树中不存在F节点，角色权限树无勾选项导致非超管恒403/按钮消失（H-03 B面） | 非超管角色访问带@PreAuthorize但权限码未入树的接口（如system:role:*、goods:goods:*）或管理员试图在角色管理中授权。 | `11019ab` (2026-12-31) | L1 | ControllerSecurityGateTest.java；NonAdminAuthorizationMatrixTest.java（3）；docker-compose.yml 静态片段；20261231_permission_f_nodes.sql 静态片段 | 已覆盖 |
+| BUG-082 | 安全-密钥与上传保护 | SysOpenAuth全类无鉴权且明文返回AppSecret、edit批量赋值可篡改密钥与白名单；ShopPlatform泄露appSecret且掩码会覆盖真密钥（H-03关联密钥泄露） | 普通登录账号调用 /api/sys-api/openAuth/* 或 /api/oms-api/shop/platform* 读取或覆盖密钥配置。 | `11019ab` (2026-12-31) | L1 | SysOpenAuthSecurityTest.java（5）；ShopPlatformSecretSecurityTest.java（3）；ImageUploadController.java 静态片段 | 已覆盖 |
+| BUG-083 | 安全-认证入口与白名单 | AuthenticationExceptionHandler返回HTTP 200且body code=500并透内部异常消息；JWT过滤器与Security白名单不一致且endsWith后缀放行；CI/Nightly探活依赖错误200（M-03） | 请求落在JWT跳过名单但不在permitAll的HTTP方法/路径组合，或CI/Nightly在修好401后执行健康探活。 | `11019ab` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（2）；JwtAnonymousPathsTest.java（4）；ci.yml 静态片段；nightly-regression.yml 静态片段 | 已覆盖 |
+| BUG-084 | 安全-CORS跨域 | CORS配置 allowedOriginPattern(*) 且 allowCredentials=true、方法与请求头全通配（L-04①） | 跨域请求来自非受信站点Origin，或结合URL token等方式进行跨域凭证读取。 | `11019ab` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；application.yml 静态片段 | 已覆盖 |
+| BUG-085 | 安全-403响应与前端拦截 | 未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②） | 已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。 | `11019ab` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；httpError.test.ts（4）；SecurityConfig.java 静态片段 | 已覆盖 |
+| BUG-086 | 安全-Token解析 | TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05） | 运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。 | `11019ab` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（3）；TokenService.java 静态片段 | 已覆盖 |
+| BUG-087 | 回归测试框架 | 分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败 | Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。 | `11019ab` (2026-12-31) | L1 | selftest-runner.ps1 静态片段 | 已覆盖 |
+| BUG-088 | 系统菜单与前端路由（H-02） | 动态路由 name 取末段 capitalize 致同名末段菜单（Config/Overview）冲突互顶、嵌套路由 name 丢失或空串、标签页串页与目标页 404 | seed dump 72 条菜单 + 4 个菜单迁移共 ≥70 个 M/C 菜单同树加载时，末段 path 同名（config、overview）即触发路由名碰撞与相互覆盖。 | `working-tree` (2026-12-31) | L1 | SysMenuRouteNameTest.java（3）；uiRouteAndFormatGates.test.ts（2）；SysMenuServiceImpl.java 静态片段 | 已覆盖 |
+| BUG-089 | 采购与入库时间契约（H-04） | 采购裸 LocalDateTime 字段无 Jackson 格式兼容致空格/纯日期入参 HTTP 400、UTC toISOString 默认日期跨日偏移、确认入库跳转不存在页面 | 接口调用方或前端表单传空格分隔日期时间或纯日期字符串；UTC+8 凌晨时段打开入库/采购页；确认入库成功后点击跳转。 | `working-tree` (2026-12-31) | L1 | JacksonLocalDateTimeConfigTest.java（5）；PurchaseDateAndTimeRangeHttpTest.java（4）；uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
+| BUG-090 | 隐藏权限路由与角色分配入口（MH-02） | dynamicRoutes 未接入权限路由生成、用户列表“分配角色”handleAuthRole 仅写 TODO、选择用户 /select 无显式子路由致入口断链或全员可达 | 点击用户管理行内分配角色按钮、访问 /system/user-auth/role/:id、/system/role-auth/user/:roleId 及其 /select、/system/dict-data/index/:dictId。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（3）；dynamicRoutes.ts 静态片段；index.vue 静态片段 | 已覆盖 |
+| BUG-091 | 日期控件格式规范（MH-03） | el-date-picker value-format 使用小写 yyyy/dd（dayjs 非日期 token）致提交字面值或错误日期字符串 | 供应商、采购订单创建/详情/列表、采购发货/入库单、参数配置、字典、角色页面任意日期选择控件选值或清空后重选。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；index.vue 静态片段；list.vue 静态片段 | 已覆盖 |
+| BUG-092 | 参数/字典/角色时间筛选（MH-04） | 参数配置用 addDateRange 传 params[beginTime] 而 SysConfig 只有顶层 beginTime/endTime 致筛选完全失效；字典/角色 XML 列上套 date_format 致索引失效 | 参数配置列表选择日期范围点击搜索；字典类型或角色列表按创建时间范围过滤。 | `working-tree` (2026-12-31) | L1 | PurchaseDateAndTimeRangeHttpTest.java；uiRouteAndFormatGates.test.ts；SysDictTypeMapper.xml 静态片段；SysRoleMapper.xml 静态片段 | 已覆盖 |
+| BUG-093 | 店铺授权与拉单提示（MH-05） | 手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗 | 店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2）；request.ts 静态片段；index.vue 静态片段 | 已覆盖 |
+| BUG-094 | 前端孤儿页面清理（L-02） | purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库 | 开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
+| BUG-095 | 前端全仓路由可达性（审计扩展发现） | 链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list | 商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；categoryAttribute.vue 静态片段 | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 87 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 95 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -866,7 +874,7 @@
   - [静态片段] `common/src/main/java/com/aierp/enums/PlatformRefundStatusMapper.java` 包含「class PlatformRefundStatusMapper」
 
 ### BUG-080 业务控制器大面积缺失 @PreAuthorize 导致任意登录用户可越权出入库/手动发货/改绑SKU/删店铺商品/改售后，且无静态门禁兜底（H-03 A面）
-- **模块**：安全-方法级鉴权 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-方法级鉴权 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：A组9个及B组6个核心Controller大量Mapping方法既无@PreAuthorize也无权限守卫；前端按钮无v-hasPermi或有v-hasPermi而后端不校验，普通登录账号可直接调用写接口。
 - **触发条件**：持有任意有效普通后台账号Token直接调用出入库、手动发货、SKU改绑、售后处理、店铺商品删除等未加注解的接口。
 - **自动验证**：
@@ -876,7 +884,7 @@
   - [JUnit] `com.aierp.erp.security.ControllerSecurityGateTest#whitelistMatchersContainNoWildcardPatternsAndUseExactPaths`
 
 ### BUG-081 69个接口与大量前端 v-hasPermi 权限码在 sys_menu 树中不存在F节点，角色权限树无勾选项导致非超管恒403/按钮消失（H-03 B面）
-- **模块**：安全-权限树 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-权限树 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：叠加迁移后 sys_menu 仅19个含冒号权限码，39个@PreAuthorize码与28个v-hasPermi码未入树；PermissionService仅精确匹配不支持通配，只有userId=1有*:*:*。
 - **触发条件**：非超管角色访问带@PreAuthorize但权限码未入树的接口（如system:role:*、goods:goods:*）或管理员试图在角色管理中授权。
 - **自动验证**：
@@ -888,7 +896,7 @@
   - [静态片段] `docs/migrations/20261231_permission_f_nodes.sql` 包含「WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE perms = 'shop:shop:edit');」
 
 ### BUG-082 SysOpenAuth全类无鉴权且明文返回AppSecret、edit批量赋值可篡改密钥与白名单；ShopPlatform泄露appSecret且掩码会覆盖真密钥（H-03关联密钥泄露）
-- **模块**：安全-密钥与上传保护 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-密钥与上传保护 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：SysOpenAuth 5个接口无任何权限校验、返回实体含明文appSecret、edit直接updateById前端实体；ShopController getPlatform/platformList返回明文appSecret，edit传掩码会把真密钥改成******；ImageUploadController未限定POST。
 - **触发条件**：普通登录账号调用 /api/sys-api/openAuth/* 或 /api/oms-api/shop/platform* 读取或覆盖密钥配置。
 - **自动验证**：
@@ -903,7 +911,7 @@
   - [静态片段] `erp-api/src/main/java/com/aierp/erp/controller/sys/ImageUploadController.java` 包含「@AuthenticatedOnly」
 
 ### BUG-083 AuthenticationExceptionHandler返回HTTP 200且body code=500并透内部异常消息；JWT过滤器与Security白名单不一致且endsWith后缀放行；CI/Nightly探活依赖错误200（M-03）
-- **模块**：安全-认证入口与白名单 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-认证入口与白名单 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：未认证请求经部分路径进入EntryPoint后返回HTTP 200+code=500与英文Spring Security异常；JWT跳过名单不区分GET/POST且url.endsWith放行任意后缀；CI探活GET /api/sys-api/login期望200。
 - **触发条件**：请求落在JWT跳过名单但不在permitAll的HTTP方法/路径组合，或CI/Nightly在修好401后执行健康探活。
 - **自动验证**：
@@ -917,7 +925,7 @@
   - [静态片段] `.github/workflows/nightly-regression.yml` 包含「/api/ops/health/live」
 
 ### BUG-084 CORS配置 allowedOriginPattern(*) 且 allowCredentials=true、方法与请求头全通配（L-04①）
-- **模块**：安全-CORS跨域 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-CORS跨域 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：SecurityConfig corsConfigurationSource 使用 addAllowedOriginPattern("*")、allowCredentials(true) 与全通配方法/请求头，任意Origin均被回显放行。
 - **触发条件**：跨域请求来自非受信站点Origin，或结合URL token等方式进行跨域凭证读取。
 - **自动验证**：
@@ -925,7 +933,7 @@
   - [静态片段] `erp-api/src/main/resources/application.yml` 包含「allowed-origins: ${SECURITY_CORS_ALLOWED_ORIGINS:」
 
 ### BUG-085 未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②）
-- **模块**：安全-403响应与前端拦截 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-403响应与前端拦截 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：@PreAuthorize拒绝后走默认AccessDeniedHandlerImpl产生容器默认错误页；request.ts非401分支用error.message弹英文提示；多个并发401各弹一个确认框且取消产生unhandled rejection。
 - **触发条件**：已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。
 - **自动验证**：
@@ -937,7 +945,7 @@
   - [静态片段] `security/src/main/java/com/aierp/security/SecurityConfig.java` 包含「.accessDeniedHandler(accessDeniedExceptionHandler)」
 
 ### BUG-086 TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05）
-- **模块**：安全-Token解析 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：安全-Token解析 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：getToken硬编码读Authorization头并用token.replace全局替换所有Bearer子串；不带Bearer的裸串直接拿去查Redis；@Value header字段被注释，修改token.header不生效且JwtAuthenticationTokenFilter留死字段TOKEN_HEADER。
 - **触发条件**：运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。
 - **自动验证**：
@@ -947,12 +955,105 @@
   - [静态片段] `security/src/main/java/com/aierp/security/TokenService.java` 包含「bearer.substring(Constants.TOKEN_PREFIX.length())」
 
 ### BUG-087 分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败
-- **模块**：回归测试框架 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：回归测试框架 ｜ **级别**：L1 ｜ **修复**：`11019ab`（2026-12-31）
 - **症状**：SELF 中“fixture 分页基准：空数据/错误数据/边界SQL失败均 exit1，正常数据 exit0”随机断言失败：cursorDeepVerified 偶发为 1 而非 0，与业务代码改动无关。
 - **触发条件**：Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。
 - **自动验证**：
   - [静态片段] `evaluation/regression/selftest-runner.ps1` 包含「if ($mode -eq 'bad-hasmore') { $hasMore = (-not $realHasMore) }」
 - **备注**：按 AGENTS.md 第2节说明测试框架断言/fixture调整原因并经仓库所有者全权授权确认：未删除、未修改、未放宽 selftest-runner.ps1 中任何 Assert 断言（cursorDeepVerified -eq 0、exitCode=1、firstPageOk=false、issues含 hasMore=false，期望=true 等全部原样保留且原样通过）；仅将 fixture 的故障注入从“恒写 hasMore=false（在真实无下一页的末页恰好等于真值、漏注故障）”改为“反转真实 hasMore（每页都返回错误的 hasMore）”，故障注入覆盖面严格增强（100% 页注错而非仅非末页注错），确定性消除末页随机蒙对。修复后完整 SELF 实测 24/24 PASS、exit 0。
+
+### BUG-088 动态路由 name 取末段 capitalize 致同名末段菜单（Config/Overview）冲突互顶、嵌套路由 name 丢失或空串、标签页串页与目标页 404
+- **模块**：系统菜单与前端路由（H-02） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：/ai/config 与 /system/config、/operations/overview 与 /data-center/overview 生成同名路由（Config、Overview），vue-router addRoute 后注册的同 name 路由顶掉先注册者，先注册菜单点击 404；菜单布局层 name='' 与子路由重名引发告警；前端缺少按完整路径生成命名空间路由名的防御。
+- **触发条件**：seed dump 72 条菜单 + 4 个菜单迁移共 ≥70 个 M/C 菜单同树加载时，末段 path 同名（config、overview）即触发路由名碰撞与相互覆盖。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.menu.SysMenuRouteNameTest#collidingLeafSegmentsGetNamespacedRouteNames`
+  - [JUnit] `com.aierp.erp.menu.SysMenuRouteNameTest#menuFrameWrapperDoesNotForceEmptyNameCollisionAndLeafNamesAreUnique`
+  - [JUnit] `com.aierp.erp.menu.SysMenuRouteNameTest#realSeedAndMigrationMenusProduceUniqueNamesAndAllCriticalUrlsResolve`
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：normalizeMenuRoutes 对同名末段菜单生成唯一名称且与注册顺序无关（H-02）」
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：真实菜单树 + 权限过滤 dynamicRoutes 在 vue-router 中零重名且关键 URL 与隐藏参数路由全部可达」
+  - [静态片段] `service/src/main/java/com/aierp/service/impl/SysMenuServiceImpl.java` 包含「buildPascalRouteName」
+- **备注**：后端 buildMenus 共享全树 usedNames，按完整 URL 分词生成 PascalCase 路由名（/ai/config→AiConfig、/system/config→SystemConfig），isMenuFrame 外层容器 name 置 null；前端新增纯 TS routeHelpers.ts 以同样命名空间规则兜底，GenerateRoutes 清理上一次注册的 registeredRouteNames 与 CatchAllRoute 再统一注册，避免切换账号残留旧路由。
+
+### BUG-089 采购裸 LocalDateTime 字段无 Jackson 格式兼容致空格/纯日期入参 HTTP 400、UTC toISOString 默认日期跨日偏移、确认入库跳转不存在页面
+- **模块**：采购与入库时间契约（H-04） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：PUT /purchase/ship/confirmReceipt、PUT /purchase/updateStatus（supplierDeliveryTime）、POST /purchase/ship/createStockInEntry（receiptTime）传 '2026-12-31 10:20:30' 或 '2026-12-31' 时 Jackson 默认 ISO 解析抛 InvalidFormatException 返回 400；前端 3 处用 new Date().toISOString().slice(0,10) 在东八区 00:00–08:00 默认成昨天；create_stock_in_entry.vue 成功后跳 /purchase/purchase_ship_list 落到 404。
+- **触发条件**：接口调用方或前端表单传空格分隔日期时间或纯日期字符串；UTC+8 凌晨时段打开入库/采购页；确认入库成功后点击跳转。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.config.JacksonLocalDateTimeConfigTest#confirmReceiptShipEntityParsesSpaceDateOnlyAndIsoStrings`
+  - [JUnit] `com.aierp.erp.config.JacksonLocalDateTimeConfigTest#optionRequestAndStockInBoParseDateOnlyAndMinutePrecision`
+  - [JUnit] `com.aierp.erp.config.JacksonLocalDateTimeConfigTest#invalidCalendarDatesAndGarbageStringsAreRejected`
+  - [JUnit] `com.aierp.erp.config.JacksonLocalDateTimeConfigTest#blankAndNullValuesBecomeNullWithoutBreakingOtherFields`
+  - [JUnit] `com.aierp.erp.config.JacksonLocalDateTimeConfigTest#explicitOffsetAndEpochMillisUseGmtPlusEight`
+  - [JUnit] `com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest#confirmReceiptHttpParsesSpaceAndDateOnlyStringsIntoEntity`
+  - [JUnit] `com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest#confirmReceiptHttpRejectsInvalidCalendarAndGarbageWith400BeforeService`
+  - [JUnit] `com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest#updateStatusHttpParsesDateOnlySupplierDeliveryAndRejectsBadWith400`
+  - [JUnit] `com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest#createStockInHttpParsesReceiptDateOnlyIntoBoAndRejectsBadWith400`
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「本地默认日期门禁：采购页面默认日期禁止用 UTC toISOString 切片造成跨日偏移」
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「孤儿页与死链门禁：假入库页和 product_lib 孤儿目录已清理，正式页面完整且返回列表死链已修复」
+- **备注**：全局 Jackson 3 JsonMapperBuilderCustomizer 注册宽松 LocalDateTime 反序列化（支持 yyyy-MM-dd HH:mm:ss[.SSS]、yyyy-MM-dd HH:mm、yyyy-MM-dd、ISO、带偏移转 GMT+8、epoch 毫秒；非法日历日如 2026-02-30 仍 HTTP 400），不覆盖字段级显式 @JsonFormat；前端统一 dayjs().format('YYYY-MM-DD')，入库成功跳真实菜单 URL /purchase/purchase_stock_in_list（菜单 2121）。
+
+### BUG-090 dynamicRoutes 未接入权限路由生成、用户列表“分配角色”handleAuthRole 仅写 TODO、选择用户 /select 无显式子路由致入口断链或全员可达
+- **模块**：隐藏权限路由与角色分配入口（MH-02） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：index.ts 导出 dynamicRoutes 但 permission.ts GenerateRoutes 从不合并，AuthRole/AuthUser/Data 隐藏页刷新或直接输入 URL 即 404；若全局无过滤注册则未授权用户也能进入；用户管理 handleAuthRole 只有 TODO 注释点击无反应；authUser.vue 点击添加用户 router.push 到 /select 无对应路由落 404。
+- **触发条件**：点击用户管理行内分配角色按钮、访问 /system/user-auth/role/:id、/system/role-auth/user/:roleId 及其 /select、/system/dict-data/index/:dictId。
+- **自动验证**：
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：dynamicRoutes 包含用户角色、角色用户（含选择用户）、字典数据权限路由并由 router 导出」
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「用户分配角色入口门禁：handleAuthRole 不再保留 TODO 且跳转到 user-auth/role 路由」
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）」
+  - [静态片段] `vue3/src/router/dynamicRoutes.ts` 包含「AuthUserSelect」
+  - [静态片段] `vue3/src/views/system/user/index.vue` 包含「'/system/user-auth/role/' +」
+- **备注**：dynamicRoutes.ts 通过懒加载声明三棵权限路由（system:user:edit / system:role:edit / system:dict:list），permission.ts 按 userStore.permissions 过滤并 ensureUniqueRouteNames 后与后端菜单路由统一注册；按审计备选方案保留 selectUser.vue 整页形态并显式注册 /system/role-auth/user/:roleId(\d+)/select 子路由（meta.activeMenu=/system/role），AppMain 按 route.path 作 key 保证返回 AuthUser 时重新拉取已分配用户。
+
+### BUG-091 el-date-picker value-format 使用小写 yyyy/dd（dayjs 非日期 token）致提交字面值或错误日期字符串
+- **模块**：日期控件格式规范（MH-03） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：全仓 18 处 value-format="yyyy-MM-dd" 或 "yyyy-MM-dd HH:mm:ss" 在 Element Plus dayjs 格式化下不被识别为年/日 token（dayjs 规范为大写 YYYY、DD），导致日期筛选与表单提交值不是预期 yyyy-MM-dd 字符串。
+- **触发条件**：供应商、采购订单创建/详情/列表、采购发货/入库单、参数配置、字典、角色页面任意日期选择控件选值或清空后重选。
+- **自动验证**：
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「日期格式门禁：value-format 严禁小写 yyyy 或 dd（dayjs token 规范）」
+  - [静态片段] `vue3/src/views/system/dict/index.vue` 包含「value-format="YYYY-MM-DD"」
+  - [静态片段] `vue3/src/views/purchase/order/list.vue` 包含「value-format="YYYY-MM-DD"」
+- **备注**：18 处 value-format 全部改为 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss（含删除孤儿 stock_in.vue 中 1 处）；其中传纯日期给 LocalDateTime 的 3 处与全局 Jackson 宽松解析（支持 yyyy-MM-dd）闭环一致并有 HTTP 测试覆盖。
+
+### BUG-092 参数配置用 addDateRange 传 params[beginTime] 而 SysConfig 只有顶层 beginTime/endTime 致筛选完全失效；字典/角色 XML 列上套 date_format 致索引失效
+- **模块**：参数/字典/角色时间筛选（MH-04） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：参数配置页选创建时间后请求带 params[beginTime] 而 SysConfig 顶层 beginTime/endTime 为 null，查询不过滤时间；SysDictTypeMapper.xml 与 SysRoleMapper.xml 对 create_time 列使用 date_format(...,'%y%m%d') 函数包裹，无法走索引且 '%y' 两位年份在跨世纪比较时错误。
+- **触发条件**：参数配置列表选择日期范围点击搜索；字典类型或角色列表按创建时间范围过滤。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest#configDictRoleTimeRangeHttpBindExpectedParameterLocations`
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「时间筛选门禁：参数配置传顶层 beginTime/endTime，字典与角色 SQL 去掉列上 date_format 函数」
+  - [静态片段] `mapper/src/main/resources/mapper/sys/SysDictTypeMapper.xml` 包含「concat(#{params.beginTime}, ' 00:00:00')」
+  - [静态片段] `mapper/src/main/resources/mapper/sys/SysRoleMapper.xml` 包含「concat(#{params.beginTime}, ' 00:00:00')」
+- **备注**：SysConfig 用顶层 beginTime/endTime（后端 DateHelper.normalizeDateRange 拼 00:00:00 / 23:59:59，MockMvc 正例断言 LambdaQueryWrapper SQL 含 >= 与 <= 且参数值为 2026-01-01 00:00:00 / 2026-12-31 23:59:59、反例断言旧 params[beginTime] 不拼条件）；SysDictType/SysRole 继承 BaseEntity 有 params Map，保留 addDateRange 与 params[beginTime] 绑定，XML 去列上函数改 create_time >= concat(#{params.beginTime}, ' 00:00:00') / <= concat(..., ' 23:59:59')；已在隔离真实 MySQL 23316 建表插 5 个边界点实测整月与单日范围结果精确无误（临时库已 DROP、实例已关停）。
+
+### BUG-093 手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗
+- **模块**：店铺授权与拉单提示（MH-05） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：shop/order/index.vue handleAdd 跳 /shop/shop_order_create（真实菜单 URL 是 /sale/shop_order_create，菜单 155）404；handlePull 收到非 200 时 request.ts 已统一 reject 并弹红错，then 内 res.code===200 / 1401 分支永不执行；即便弹 1401 确认框跳 /shop/list 也不存在；用户点取消还触发 .catch 无复位 loading；并发多个 1401 同时弹多个确认框。
+- **触发条件**：店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。
+- **自动验证**：
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「店铺跳转与过期门禁：手动添加跳 /sale/shop_order_create，1401 在拦截器收口且去重弹窗跳 /channel/shop_list」
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）」
+  - [静态片段] `vue3/src/utils/request.ts` 包含「shopReauthGuard.run(」
+  - [静态片段] `vue3/src/views/shop/order/index.vue` 包含「'/sale/shop_order_create'」
+- **备注**：httpError.ts 抽 createConfirmOnceGuard（open 锁 + finally 复位 + 吞取消不抛未处理 rejection），createReloginGuard 与 createShopReauthGuard 各自独立实例；request.ts 在业务码非 200 分支优先拦截 code===1401，用 shopReauthGuard 去重弹窗跳真实授权菜单 /channel/shop_list（菜单 308，去掉不被 shop/index.vue 消费的 type query），返回 rejected promise 交页面 finally 复位 loading；shop/order、shop/goods/goods_list、shop/refund 三页清理不可达死分支与 JSON.stringify 弹窗，成功提示改 res.msg || 默认中文文案。
+
+### BUG-094 purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库
+- **模块**：前端孤儿页面清理（L-02） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：purchase/order/stock_in.vue 点击确认入库不调用任何后端接口、仅 setTimeout 模拟成功后提示入库完成，误导开发者/使用者；goods/product_lib/ 下 5 个页面无任何菜单与代码引用，属历史遗留死代码。
+- **触发条件**：开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。
+- **自动验证**：
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「孤儿页与死链门禁：假入库页和 product_lib 孤儿目录已清理，正式页面完整且返回列表死链已修复」
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）」
+- **备注**：git rm 删除 purchase/order/stock_in.vue 与 goods/product_lib/（add_sku.vue、create_new.vue、goods_list.vue、index.vue、sku_list.vue）；删除前全仓大小写/连字符变体 grep 确认 product_lib、add_sku 0 外部引用、0 菜单引用；正式页面 wms/stockIn/stock_in.vue、wms/stockIn/index.vue、goods/goods_list.vue、goods/create_new.vue、goods/index.vue、goods/spec/index.vue 保留并在门禁测试中断言存在。
+
+### BUG-095 链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list
+- **模块**：前端全仓路由可达性（审计扩展发现） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：goods/category/categoryAttribute.vue handleValue 跳转 /goods/goods_category/attributeValue（驼峰），而真实隐藏菜单 412 的 path 为 goods_category/attribute_value，点击后落入 catch-all 404；shop/goods/goods_list.vue 内还有不可达 1401 分支跳 /shop/list。
+- **触发条件**：商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。
+- **自动验证**：
+  - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）」
+  - [静态片段] `vue3/src/views/goods/category/categoryAttribute.vue` 包含「'/goods/goods_category/attribute_value'」
+- **备注**：categoryAttribute.vue 改跳菜单 412 真实 URL /goods/goods_category/attribute_value（query attributeId/attributeName 与目标组件 categoryAttributeValue.vue 的 Number(route.query.attributeId) 读取一致）；新增的前端路由可达性门禁测试扫描全仓 router.push / router.replace / <router-link> 字符串字面量与可静态求值的 + 拼接表达式，用真实 vue-router createMemoryHistory + 真实菜单树解析断言均不落入 /:pathMatch(.*)*。
 
 </details>
 

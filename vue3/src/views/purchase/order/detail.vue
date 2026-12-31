@@ -13,7 +13,7 @@
       </el-col>
       <el-col :span="8">
         <el-form-item label="创建时间">
-          <el-date-picker clearable v-model="form.createTime" disabled type="datetime" value-format="yyyy-MM-dd HH:mm:ss" />
+          <el-date-picker clearable v-model="form.createTime" disabled type="datetime" value-format="YYYY-MM-DD HH:mm:ss" />
         </el-form-item>
       </el-col>
       <el-col :span="8">
@@ -43,7 +43,7 @@
       </el-col>
       <el-col :span="8">
         <el-form-item label="供应商发货日期">
-          <el-date-picker clearable v-model="form.supplierDeliveryTime" disabled type="datetime" value-format="yyyy-MM-dd HH:mm:ss" />
+          <el-date-picker clearable v-model="form.supplierDeliveryTime" disabled type="datetime" value-format="YYYY-MM-DD HH:mm:ss" />
         </el-form-item>
       </el-col>
 

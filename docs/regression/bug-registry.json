@@ -1234,7 +1234,7 @@
       "title": "业务控制器大面积缺失 @PreAuthorize 导致任意登录用户可越权出入库/手动发货/改绑SKU/删店铺商品/改售后，且无静态门禁兜底（H-03 A面）",
       "symptom": "A组9个及B组6个核心Controller大量Mapping方法既无@PreAuthorize也无权限守卫；前端按钮无v-hasPermi或有v-hasPermi而后端不校验，普通登录账号可直接调用写接口。",
       "trigger": "持有任意有效普通后台账号Token直接调用出入库、手动发货、SKU改绑、售后处理、店铺商品删除等未加注解的接口。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1250,7 +1250,7 @@
       "title": "69个接口与大量前端 v-hasPermi 权限码在 sys_menu 树中不存在F节点，角色权限树无勾选项导致非超管恒403/按钮消失（H-03 B面）",
       "symptom": "叠加迁移后 sys_menu 仅19个含冒号权限码，39个@PreAuthorize码与28个v-hasPermi码未入树；PermissionService仅精确匹配不支持通配，只有userId=1有*:*:*。",
       "trigger": "非超管角色访问带@PreAuthorize但权限码未入树的接口（如system:role:*、goods:goods:*）或管理员试图在角色管理中授权。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1268,7 +1268,7 @@
       "title": "SysOpenAuth全类无鉴权且明文返回AppSecret、edit批量赋值可篡改密钥与白名单；ShopPlatform泄露appSecret且掩码会覆盖真密钥（H-03关联密钥泄露）",
       "symptom": "SysOpenAuth 5个接口无任何权限校验、返回实体含明文appSecret、edit直接updateById前端实体；ShopController getPlatform/platformList返回明文appSecret，edit传掩码会把真密钥改成******；ImageUploadController未限定POST。",
       "trigger": "普通登录账号调用 /api/sys-api/openAuth/* 或 /api/oms-api/shop/platform* 读取或覆盖密钥配置。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1289,7 +1289,7 @@
       "title": "AuthenticationExceptionHandler返回HTTP 200且body code=500并透内部异常消息；JWT过滤器与Security白名单不一致且endsWith后缀放行；CI/Nightly探活依赖错误200（M-03）",
       "symptom": "未认证请求经部分路径进入EntryPoint后返回HTTP 200+code=500与英文Spring Security异常；JWT跳过名单不区分GET/POST且url.endsWith放行任意后缀；CI探活GET /api/sys-api/login期望200。",
       "trigger": "请求落在JWT跳过名单但不在permitAll的HTTP方法/路径组合，或CI/Nightly在修好401后执行健康探活。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1309,7 +1309,7 @@
       "title": "CORS配置 allowedOriginPattern(*) 且 allowCredentials=true、方法与请求头全通配（L-04①）",
       "symptom": "SecurityConfig corsConfigurationSource 使用 addAllowedOriginPattern(\"*\")、allowCredentials(true) 与全通配方法/请求头，任意Origin均被回显放行。",
       "trigger": "跨域请求来自非受信站点Origin，或结合URL token等方式进行跨域凭证读取。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1323,7 +1323,7 @@
       "title": "未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②）",
       "symptom": "@PreAuthorize拒绝后走默认AccessDeniedHandlerImpl产生容器默认错误页；request.ts非401分支用error.message弹英文提示；多个并发401各弹一个确认框且取消产生unhandled rejection。",
       "trigger": "已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1341,7 +1341,7 @@
       "title": "TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05）",
       "symptom": "getToken硬编码读Authorization头并用token.replace全局替换所有Bearer子串；不带Bearer的裸串直接拿去查Redis；@Value header字段被注释，修改token.header不生效且JwtAuthenticationTokenFilter留死字段TOKEN_HEADER。",
       "trigger": "运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1357,13 +1357,154 @@
       "title": "分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败",
       "symptom": "SELF 中“fixture 分页基准：空数据/错误数据/边界SQL失败均 exit1，正常数据 exit0”随机断言失败：cursorDeepVerified 偶发为 1 而非 0，与业务代码改动无关。",
       "trigger": "Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。",
-      "fixCommit": "working-tree",
+      "fixCommit": "11019ab",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
         { "type": "file-contains", "file": "evaluation/regression/selftest-runner.ps1", "text": "if ($mode -eq 'bad-hasmore') { $hasMore = (-not $realHasMore) }" }
       ],
       "notes": "按 AGENTS.md 第2节说明测试框架断言/fixture调整原因并经仓库所有者全权授权确认：未删除、未修改、未放宽 selftest-runner.ps1 中任何 Assert 断言（cursorDeepVerified -eq 0、exitCode=1、firstPageOk=false、issues含 hasMore=false，期望=true 等全部原样保留且原样通过）；仅将 fixture 的故障注入从“恒写 hasMore=false（在真实无下一页的末页恰好等于真值、漏注故障）”改为“反转真实 hasMore（每页都返回错误的 hasMore）”，故障注入覆盖面严格增强（100% 页注错而非仅非末页注错），确定性消除末页随机蒙对。修复后完整 SELF 实测 24/24 PASS、exit 0。"
+    },
+    {
+      "id": "BUG-088",
+      "module": "系统菜单与前端路由（H-02）",
+      "title": "动态路由 name 取末段 capitalize 致同名末段菜单（Config/Overview）冲突互顶、嵌套路由 name 丢失或空串、标签页串页与目标页 404",
+      "symptom": "/ai/config 与 /system/config、/operations/overview 与 /data-center/overview 生成同名路由（Config、Overview），vue-router addRoute 后注册的同 name 路由顶掉先注册者，先注册菜单点击 404；菜单布局层 name='' 与子路由重名引发告警；前端缺少按完整路径生成命名空间路由名的防御。",
+      "trigger": "seed dump 72 条菜单 + 4 个菜单迁移共 ≥70 个 M/C 菜单同树加载时，末段 path 同名（config、overview）即触发路由名碰撞与相互覆盖。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.menu.SysMenuRouteNameTest", "method": "collidingLeafSegmentsGetNamespacedRouteNames" },
+        { "type": "junit", "class": "com.aierp.erp.menu.SysMenuRouteNameTest", "method": "menuFrameWrapperDoesNotForceEmptyNameCollisionAndLeafNamesAreUnique" },
+        { "type": "junit", "class": "com.aierp.erp.menu.SysMenuRouteNameTest", "method": "realSeedAndMigrationMenusProduceUniqueNamesAndAllCriticalUrlsResolve" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：normalizeMenuRoutes 对同名末段菜单生成唯一名称且与注册顺序无关（H-02）" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：真实菜单树 + 权限过滤 dynamicRoutes 在 vue-router 中零重名且关键 URL 与隐藏参数路由全部可达" },
+        { "type": "file-contains", "file": "service/src/main/java/com/aierp/service/impl/SysMenuServiceImpl.java", "text": "buildPascalRouteName" }
+      ],
+      "notes": "后端 buildMenus 共享全树 usedNames，按完整 URL 分词生成 PascalCase 路由名（/ai/config→AiConfig、/system/config→SystemConfig），isMenuFrame 外层容器 name 置 null；前端新增纯 TS routeHelpers.ts 以同样命名空间规则兜底，GenerateRoutes 清理上一次注册的 registeredRouteNames 与 CatchAllRoute 再统一注册，避免切换账号残留旧路由。"
+    },
+    {
+      "id": "BUG-089",
+      "module": "采购与入库时间契约（H-04）",
+      "title": "采购裸 LocalDateTime 字段无 Jackson 格式兼容致空格/纯日期入参 HTTP 400、UTC toISOString 默认日期跨日偏移、确认入库跳转不存在页面",
+      "symptom": "PUT /purchase/ship/confirmReceipt、PUT /purchase/updateStatus（supplierDeliveryTime）、POST /purchase/ship/createStockInEntry（receiptTime）传 '2026-12-31 10:20:30' 或 '2026-12-31' 时 Jackson 默认 ISO 解析抛 InvalidFormatException 返回 400；前端 3 处用 new Date().toISOString().slice(0,10) 在东八区 00:00–08:00 默认成昨天；create_stock_in_entry.vue 成功后跳 /purchase/purchase_ship_list 落到 404。",
+      "trigger": "接口调用方或前端表单传空格分隔日期时间或纯日期字符串；UTC+8 凌晨时段打开入库/采购页；确认入库成功后点击跳转。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.config.JacksonLocalDateTimeConfigTest", "method": "confirmReceiptShipEntityParsesSpaceDateOnlyAndIsoStrings" },
+        { "type": "junit", "class": "com.aierp.erp.config.JacksonLocalDateTimeConfigTest", "method": "optionRequestAndStockInBoParseDateOnlyAndMinutePrecision" },
+        { "type": "junit", "class": "com.aierp.erp.config.JacksonLocalDateTimeConfigTest", "method": "invalidCalendarDatesAndGarbageStringsAreRejected" },
+        { "type": "junit", "class": "com.aierp.erp.config.JacksonLocalDateTimeConfigTest", "method": "blankAndNullValuesBecomeNullWithoutBreakingOtherFields" },
+        { "type": "junit", "class": "com.aierp.erp.config.JacksonLocalDateTimeConfigTest", "method": "explicitOffsetAndEpochMillisUseGmtPlusEight" },
+        { "type": "junit", "class": "com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest", "method": "confirmReceiptHttpParsesSpaceAndDateOnlyStringsIntoEntity" },
+        { "type": "junit", "class": "com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest", "method": "confirmReceiptHttpRejectsInvalidCalendarAndGarbageWith400BeforeService" },
+        { "type": "junit", "class": "com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest", "method": "updateStatusHttpParsesDateOnlySupplierDeliveryAndRejectsBadWith400" },
+        { "type": "junit", "class": "com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest", "method": "createStockInHttpParsesReceiptDateOnlyIntoBoAndRejectsBadWith400" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "本地默认日期门禁：采购页面默认日期禁止用 UTC toISOString 切片造成跨日偏移" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "孤儿页与死链门禁：假入库页和 product_lib 孤儿目录已清理，正式页面完整且返回列表死链已修复" }
+      ],
+      "notes": "全局 Jackson 3 JsonMapperBuilderCustomizer 注册宽松 LocalDateTime 反序列化（支持 yyyy-MM-dd HH:mm:ss[.SSS]、yyyy-MM-dd HH:mm、yyyy-MM-dd、ISO、带偏移转 GMT+8、epoch 毫秒；非法日历日如 2026-02-30 仍 HTTP 400），不覆盖字段级显式 @JsonFormat；前端统一 dayjs().format('YYYY-MM-DD')，入库成功跳真实菜单 URL /purchase/purchase_stock_in_list（菜单 2121）。"
+    },
+    {
+      "id": "BUG-090",
+      "module": "隐藏权限路由与角色分配入口（MH-02）",
+      "title": "dynamicRoutes 未接入权限路由生成、用户列表“分配角色”handleAuthRole 仅写 TODO、选择用户 /select 无显式子路由致入口断链或全员可达",
+      "symptom": "index.ts 导出 dynamicRoutes 但 permission.ts GenerateRoutes 从不合并，AuthRole/AuthUser/Data 隐藏页刷新或直接输入 URL 即 404；若全局无过滤注册则未授权用户也能进入；用户管理 handleAuthRole 只有 TODO 注释点击无反应；authUser.vue 点击添加用户 router.push 到 /select 无对应路由落 404。",
+      "trigger": "点击用户管理行内分配角色按钮、访问 /system/user-auth/role/:id、/system/role-auth/user/:roleId 及其 /select、/system/dict-data/index/:dictId。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：dynamicRoutes 包含用户角色、角色用户（含选择用户）、字典数据权限路由并由 router 导出" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "用户分配角色入口门禁：handleAuthRole 不再保留 TODO 且跳转到 user-auth/role 路由" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）" },
+        { "type": "file-contains", "file": "vue3/src/router/dynamicRoutes.ts", "text": "AuthUserSelect" },
+        { "type": "file-contains", "file": "vue3/src/views/system/user/index.vue", "text": "'/system/user-auth/role/' +" }
+      ],
+      "notes": "dynamicRoutes.ts 通过懒加载声明三棵权限路由（system:user:edit / system:role:edit / system:dict:list），permission.ts 按 userStore.permissions 过滤并 ensureUniqueRouteNames 后与后端菜单路由统一注册；按审计备选方案保留 selectUser.vue 整页形态并显式注册 /system/role-auth/user/:roleId(\\d+)/select 子路由（meta.activeMenu=/system/role），AppMain 按 route.path 作 key 保证返回 AuthUser 时重新拉取已分配用户。"
+    },
+    {
+      "id": "BUG-091",
+      "module": "日期控件格式规范（MH-03）",
+      "title": "el-date-picker value-format 使用小写 yyyy/dd（dayjs 非日期 token）致提交字面值或错误日期字符串",
+      "symptom": "全仓 18 处 value-format=\"yyyy-MM-dd\" 或 \"yyyy-MM-dd HH:mm:ss\" 在 Element Plus dayjs 格式化下不被识别为年/日 token（dayjs 规范为大写 YYYY、DD），导致日期筛选与表单提交值不是预期 yyyy-MM-dd 字符串。",
+      "trigger": "供应商、采购订单创建/详情/列表、采购发货/入库单、参数配置、字典、角色页面任意日期选择控件选值或清空后重选。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "日期格式门禁：value-format 严禁小写 yyyy 或 dd（dayjs token 规范）" },
+        { "type": "file-contains", "file": "vue3/src/views/system/dict/index.vue", "text": "value-format=\"YYYY-MM-DD\"" },
+        { "type": "file-contains", "file": "vue3/src/views/purchase/order/list.vue", "text": "value-format=\"YYYY-MM-DD\"" }
+      ],
+      "notes": "18 处 value-format 全部改为 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss（含删除孤儿 stock_in.vue 中 1 处）；其中传纯日期给 LocalDateTime 的 3 处与全局 Jackson 宽松解析（支持 yyyy-MM-dd）闭环一致并有 HTTP 测试覆盖。"
+    },
+    {
+      "id": "BUG-092",
+      "module": "参数/字典/角色时间筛选（MH-04）",
+      "title": "参数配置用 addDateRange 传 params[beginTime] 而 SysConfig 只有顶层 beginTime/endTime 致筛选完全失效；字典/角色 XML 列上套 date_format 致索引失效",
+      "symptom": "参数配置页选创建时间后请求带 params[beginTime] 而 SysConfig 顶层 beginTime/endTime 为 null，查询不过滤时间；SysDictTypeMapper.xml 与 SysRoleMapper.xml 对 create_time 列使用 date_format(...,'%y%m%d') 函数包裹，无法走索引且 '%y' 两位年份在跨世纪比较时错误。",
+      "trigger": "参数配置列表选择日期范围点击搜索；字典类型或角色列表按创建时间范围过滤。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.web.PurchaseDateAndTimeRangeHttpTest", "method": "configDictRoleTimeRangeHttpBindExpectedParameterLocations" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "时间筛选门禁：参数配置传顶层 beginTime/endTime，字典与角色 SQL 去掉列上 date_format 函数" },
+        { "type": "file-contains", "file": "mapper/src/main/resources/mapper/sys/SysDictTypeMapper.xml", "text": "concat(#{params.beginTime}, ' 00:00:00')" },
+        { "type": "file-contains", "file": "mapper/src/main/resources/mapper/sys/SysRoleMapper.xml", "text": "concat(#{params.beginTime}, ' 00:00:00')" }
+      ],
+      "notes": "SysConfig 用顶层 beginTime/endTime（后端 DateHelper.normalizeDateRange 拼 00:00:00 / 23:59:59，MockMvc 正例断言 LambdaQueryWrapper SQL 含 >= 与 <= 且参数值为 2026-01-01 00:00:00 / 2026-12-31 23:59:59、反例断言旧 params[beginTime] 不拼条件）；SysDictType/SysRole 继承 BaseEntity 有 params Map，保留 addDateRange 与 params[beginTime] 绑定，XML 去列上函数改 create_time >= concat(#{params.beginTime}, ' 00:00:00') / <= concat(..., ' 23:59:59')；已在隔离真实 MySQL 23316 建表插 5 个边界点实测整月与单日范围结果精确无误（临时库已 DROP、实例已关停）。"
+    },
+    {
+      "id": "BUG-093",
+      "module": "店铺授权与拉单提示（MH-05）",
+      "title": "手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗",
+      "symptom": "shop/order/index.vue handleAdd 跳 /shop/shop_order_create（真实菜单 URL 是 /sale/shop_order_create，菜单 155）404；handlePull 收到非 200 时 request.ts 已统一 reject 并弹红错，then 内 res.code===200 / 1401 分支永不执行；即便弹 1401 确认框跳 /shop/list 也不存在；用户点取消还触发 .catch 无复位 loading；并发多个 1401 同时弹多个确认框。",
+      "trigger": "店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "店铺跳转与过期门禁：手动添加跳 /sale/shop_order_create，1401 在拦截器收口且去重弹窗跳 /channel/shop_list" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）" },
+        { "type": "file-contains", "file": "vue3/src/utils/request.ts", "text": "shopReauthGuard.run(" },
+        { "type": "file-contains", "file": "vue3/src/views/shop/order/index.vue", "text": "'/sale/shop_order_create'" }
+      ],
+      "notes": "httpError.ts 抽 createConfirmOnceGuard（open 锁 + finally 复位 + 吞取消不抛未处理 rejection），createReloginGuard 与 createShopReauthGuard 各自独立实例；request.ts 在业务码非 200 分支优先拦截 code===1401，用 shopReauthGuard 去重弹窗跳真实授权菜单 /channel/shop_list（菜单 308，去掉不被 shop/index.vue 消费的 type query），返回 rejected promise 交页面 finally 复位 loading；shop/order、shop/goods/goods_list、shop/refund 三页清理不可达死分支与 JSON.stringify 弹窗，成功提示改 res.msg || 默认中文文案。"
+    },
+    {
+      "id": "BUG-094",
+      "module": "前端孤儿页面清理（L-02）",
+      "title": "purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库",
+      "symptom": "purchase/order/stock_in.vue 点击确认入库不调用任何后端接口、仅 setTimeout 模拟成功后提示入库完成，误导开发者/使用者；goods/product_lib/ 下 5 个页面无任何菜单与代码引用，属历史遗留死代码。",
+      "trigger": "开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "孤儿页与死链门禁：假入库页和 product_lib 孤儿目录已清理，正式页面完整且返回列表死链已修复" },
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）" }
+      ],
+      "notes": "git rm 删除 purchase/order/stock_in.vue 与 goods/product_lib/（add_sku.vue、create_new.vue、goods_list.vue、index.vue、sku_list.vue）；删除前全仓大小写/连字符变体 grep 确认 product_lib、add_sku 0 外部引用、0 菜单引用；正式页面 wms/stockIn/stock_in.vue、wms/stockIn/index.vue、goods/goods_list.vue、goods/create_new.vue、goods/index.vue、goods/spec/index.vue 保留并在门禁测试中断言存在。"
+    },
+    {
+      "id": "BUG-095",
+      "module": "前端全仓路由可达性（审计扩展发现）",
+      "title": "链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list",
+      "symptom": "goods/category/categoryAttribute.vue handleValue 跳转 /goods/goods_category/attributeValue（驼峰），而真实隐藏菜单 412 的 path 为 goods_category/attribute_value，点击后落入 catch-all 404；shop/goods/goods_list.vue 内还有不可达 1401 分支跳 /shop/list。",
+      "trigger": "商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "frontend", "file": "vue3/tests/uiRouteAndFormatGates.test.ts", "name": "路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）" },
+        { "type": "file-contains", "file": "vue3/src/views/goods/category/categoryAttribute.vue", "text": "'/goods/goods_category/attribute_value'" }
+      ],
+      "notes": "categoryAttribute.vue 改跳菜单 412 真实 URL /goods/goods_category/attribute_value（query attributeId/attributeName 与目标组件 categoryAttributeValue.vue 的 Number(route.query.attributeId) 读取一致）；新增的前端路由可达性门禁测试扫描全仓 router.push / router.replace / <router-link> 字符串字面量与可静态求值的 + 拼接表达式，用真实 vue-router createMemoryHistory + 真实菜单树解析断言均不落入 /:pathMatch(.*)*。"
     }
   ]
 }

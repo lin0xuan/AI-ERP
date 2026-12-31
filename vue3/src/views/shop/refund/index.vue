@@ -280,8 +280,8 @@ function handlePull() {
   if (!queryParams.shopId) { ElMessage.warning('请先选择店铺'); return }
   pullLoading.value = true
   pullRefund({ shopId: queryParams.shopId }).then((res: any) => {
-    if (res.code === 200) { ElMessage.success(JSON.stringify(res)); getList() }
-    else ElMessage.error(res.msg || '拉取失败')
+    ElMessage.success(res.msg || '拉取成功')
+    getList()
     pullLoading.value = false
   }).catch(() => { pullLoading.value = false })
 }

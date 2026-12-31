@@ -13,7 +13,7 @@
         </el-select>
       </el-form-item>
       <el-form-item label="创建时间">
-        <el-date-picker v-model="dateRange" style="width: 240px" value-format="yyyy-MM-dd" type="daterange" range-separator="-" start-placeholder="开始日期" end-placeholder="结束日期" />
+        <el-date-picker v-model="dateRange" style="width: 240px" value-format="YYYY-MM-DD" type="daterange" range-separator="-" start-placeholder="开始日期" end-placeholder="结束日期" />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>搜索</el-button>
@@ -97,7 +97,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Plus, Edit, Delete } from '@element-plus/icons-vue'
 import { listConfig, getConfig, delConfig, addConfig, updateConfig, refreshCache } from '@/api/system/config'
-import { parseTime, addDateRange } from '@/utils/zhijian'
+import { parseTime } from '@/utils/zhijian'
 import { useDict } from '@/composables/useDict'
 import RightToolbar from '@/components/RightToolbar/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
@@ -145,7 +145,8 @@ onMounted(() => { getList() })
 
 function getList() {
   loading.value = true
-  listConfig(addDateRange({ ...queryParams }, dateRange.value)).then((res: any) => {
+  const range = Array.isArray(dateRange.value) ? dateRange.value : []
+  listConfig({ ...queryParams, beginTime: range[0] || undefined, endTime: range[1] || undefined }).then((res: any) => {
     configList.value = res.rows || []
     total.value = res.total || 0
     loading.value = false

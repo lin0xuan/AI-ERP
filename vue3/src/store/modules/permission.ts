@@ -1,7 +1,14 @@
 import { defineStore } from 'pinia'
-import router, { constantRoutes } from '@/router'
+import router, { constantRoutes, dynamicRoutes } from '@/router'
 import { getRouters } from '@/api/menu'
 import type { MenuRecord } from '@/api/menu'
+import { useUserStore } from './user'
+import {
+  collectRouteNames,
+  ensureUniqueRouteNames,
+  filterDynamicRoutesByPermission,
+  normalizeMenuRoutes,
+} from '@/router/routeHelpers'
 
 const viewModules = import.meta.glob('../../views/**/*.vue')
 
@@ -30,60 +37,49 @@ function loadView(view: string) {
   return () => import('@/views/error/ComponentNotFound.vue')
 }
 
-function cleanPath(path: string): string {
-  if (!path) return ''
-  let result = path
-  while (result.includes('//')) {
-    result = result.replace('//', '/')
-  }
-  if (result.endsWith('/')) {
-    result = result.slice(0, -1)
-  }
-  return result
-}
-
-function resolveRoutePath(path: string, parentPath: string): string {
-  if (!path) return parentPath || ''
-  if (path.startsWith('/')) return cleanPath(path)
-  if (!parentPath || parentPath === '/') {
-    return cleanPath('/' + path)
-  }
-  let result = parentPath
-  if (!result.endsWith('/')) result += '/'
-  result += path
-  return cleanPath(result)
-}
-
-function filterAsyncRouter(routes: MenuRecord[], parentPath: string = ''): any[] {
-  return routes
-    .filter((route) => route.component || route.children?.length)
-    .map((route) => {
-      const r: Record<string, any> = { ...route }
-      r.path = resolveRoutePath(r.path, parentPath)
-      if (r.component) {
-        r.component = loadView(r.component)
-      }
-      if (r.children?.length) {
-        r.children = filterAsyncRouter(r.children, r.path)
-      } else {
-        delete r.children
-        delete r.redirect
-      }
-      return r
-    })
-}
-
 export const usePermissionStore = defineStore('permission', {
   state: () => ({
     routes: [] as any[],
     addRoutes: [] as any[],
+    registeredRouteNames: [] as string[],
   }),
   actions: {
     async GenerateRoutes() {
+      const userStore = useUserStore()
       const res = await getRouters()
-      const rewriteRoutes = filterAsyncRouter(res.data || [])
-      rewriteRoutes.push({ path: '/:pathMatch(.*)*', redirect: '/404', hidden: true })
-      rewriteRoutes.forEach((route) => router.addRoute(route))
+      const usedNames = new Set<string>()
+
+      // 1. 后端菜单路由：按完整 URL 生成唯一命名空间化 name（不受同级注册顺序影响）
+      const menuRoutes = normalizeMenuRoutes(
+        (res.data || []) as MenuRecord[],
+        '',
+        loadView,
+        usedNames,
+      )
+
+      // 2. 前端固定参数型路由：按当前用户权限过滤（含 *:*:* 超管通配）并与菜单路由去重
+      const permissionRoutes = ensureUniqueRouteNames(
+        filterDynamicRoutesByPermission(dynamicRoutes as any[], userStore.permissions || []),
+        usedNames,
+      )
+      const rewriteRoutes = [...menuRoutes, ...permissionRoutes]
+
+      // 3. 先清理上次会话注册的所有命名动态路由（含嵌套子路由名），再统一注册，避免切号残留与重名覆盖
+      const toRemove = new Set<string>([...this.registeredRouteNames, 'CatchAllRoute'])
+      for (const name of toRemove) {
+        if (router.hasRoute(name)) router.removeRoute(name)
+      }
+
+      const catchAllRoute = {
+        path: '/:pathMatch(.*)*',
+        name: 'CatchAllRoute',
+        redirect: '/404',
+        hidden: true,
+      }
+      const allToRegister = [...rewriteRoutes, catchAllRoute]
+      allToRegister.forEach((route) => router.addRoute(route as any))
+
+      this.registeredRouteNames = collectRouteNames(allToRegister)
       this.addRoutes = rewriteRoutes
       this.routes = constantRoutes.concat(rewriteRoutes)
       return rewriteRoutes
