@@ -27,12 +27,6 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import com.aierp.service.impl.refund.JdRefundIngress;
-import com.aierp.service.impl.refund.JdvcRefundIngress;
-import com.aierp.service.impl.refund.TaoRefundIngress;
-import com.aierp.service.impl.refund.PddRefundIngress;
-import com.aierp.service.impl.refund.DouRefundIngress;
-import com.aierp.service.impl.refund.WeiRefundIngress;
 import com.aierp.service.impl.refund.ShopRefundIngress;
 
 /**
@@ -60,55 +54,7 @@ public class ORefundServiceImpl extends ServiceImpl<ORefundMapper, ORefund>
     private final ErpWarehouseMapper erpWarehouseMapper;
     private final ErpSupplierMapper goodsSupplierMapper;
     private final ShopRefundMapper shopRefundMapper;
-    private final JdRefundIngress jdRefundIngress;
-    private final JdvcRefundIngress jdvcRefundIngress;
-    private final TaoRefundIngress taoRefundIngress;
-    private final PddRefundIngress pddRefundIngress;
-    private final DouRefundIngress douRefundIngress;
-    private final WeiRefundIngress weiRefundIngress;
     private final ShopRefundIngress shopRefundIngress;
-
-//    private final PddApiService pddApiService;
-//    private final TaoApiService taoApiService;
-//    private final JdApiService jdApiService;
-//    private final DouApiService douApiService;
-//    private final WeiApiService weiApiService;
-
-    @Transactional(rollbackFor = Exception.class)
-    @Override
-    public ResultVo<Integer> jdRefundMessage(String serviceId,JSONObject refundDetail) {
-        return jdRefundIngress.jdRefundMessage(serviceId, refundDetail);
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    @Override
-    public ResultVo<Integer> jdvcRefundMessage(String returnId,JSONObject refundDetail) {
-        return jdvcRefundIngress.jdvcRefundMessage(returnId, refundDetail);
-    }
-
-    @Transactional
-    @Override
-    public ResultVo<Integer> taoRefundMessage(String refundId,JSONObject refundDetail) {
-        return taoRefundIngress.taoRefundMessage(refundId, refundDetail);
-    }
-
-    @Transactional
-    @Override
-    public ResultVo<Integer> pddRefundMessage(String refundId,JSONObject refundDetail) {
-        return pddRefundIngress.pddRefundMessage(refundId, refundDetail);
-    }
-
-    @Transactional
-    @Override
-    public ResultVo<Integer> douRefundMessage(String refundId,JSONObject refundDetail) {
-        return douRefundIngress.douRefundMessage(refundId, refundDetail);
-    }
-
-    @Transactional
-    @Override
-    public ResultVo<Integer> weiRefundMessage(String refundId,JSONObject refundDetail) {
-        return weiRefundIngress.weiRefundMessage(refundId, refundDetail);
-    }
 
     @Transactional(rollbackFor = Exception.class)
     @Override

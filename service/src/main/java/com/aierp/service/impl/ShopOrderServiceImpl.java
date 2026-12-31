@@ -1,6 +1,7 @@
 package com.aierp.service.impl;
 
 import com.aierp.common.*;
+import com.aierp.enums.EnumShopOrderStatus;
 import com.aierp.enums.EnumShopType;
 import com.aierp.mapper.*;
 import com.aierp.model.bo.ShopOrderCreateBo;
@@ -8,6 +9,7 @@ import com.aierp.model.bo.PosOrderCreateBo;
 import com.aierp.model.bo.VirtualOrderConfirmAndNewBo;
 import com.aierp.model.entity.*;
 import com.aierp.model.query.ShopOrderQueryBo;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.service.ShopGoodsSkuShipItemService;
 import com.aierp.service.ShopOrderService;
 import com.alibaba.fastjson2.util.DateUtils;
@@ -249,32 +251,28 @@ public class ShopOrderServiceImpl extends ServiceImpl<ShopOrderMapper, ShopOrder
     @Override
     public ResultVo<Long> saveOrder(Long shopId,Long merchantId,Integer shopType, ShopOrder order) {
         if (order == null) return ResultVo.error(ResultVoEnum.SystemException);
+        if (!StringUtils.hasText(order.getOrderId())) return ResultVo.error("订单号orderId不能为空");
+        if (shopId == null) return ResultVo.error("店铺ID不能为空");
 
-//        OShop shop = shopService.getById(shopId);
-//        if (shop == null) return ResultVo.error("店铺不存在");
         order.setShopId(shopId);
         order.setMerchantId(merchantId);
         order.setShopType(shopType);
+        if (order.getOrderAmount() == null) order.setOrderAmount(0);
+        if (order.getGoodsAmount() == null) order.setGoodsAmount(order.getOrderAmount());
+        if (order.getPaymentAmount() == null) order.setPaymentAmount(order.getOrderAmount());
+        if (order.getOrderMode() == null) order.setOrderMode(0);
+        if (order.getOrderStatus() == null) order.setOrderStatus(EnumShopOrderStatus.NEW.getStatus());
+        // 子单统一归一化：subOrderId（缺失时确定性生成）、数量、单价、实付、行金额非空
+        OrderItemNormalizer.normalizeItems(order);
 
         List<ShopOrder> shopOrderList = this.baseMapper.selectList(new LambdaQueryWrapper<ShopOrder>()
                 .eq(ShopOrder::getOrderId, order.getOrderId())
                 .eq(ShopOrder::getShopId, shopId)
         );
-        Long shopOrderId=null;
-        if (shopOrderList != null && shopOrderList.size() > 0) {
-            // 存在，修改
-//            ShopOrder update = new ShopOrder();
-//            update.setId(shopOrderList.get(0).getId());
-//            update.setOrderStatus(order.getOrderStatus());
-//            update.setPlatformOrderStatusText(order.getPlatformOrderStatusText());
-//            update.setPlatformOrderStatus(order.getPlatformOrderStatus());
-//            update.setSellerMemo(order.getSellerMemo());
-//            update.setBuyerMemo(order.getBuyerMemo());
-//            update.setRemark(order.getRemark());
-//            update.setRefundStatus(order.getRefundStatus());
-//            update.setUpdateTime(order.getUpdateTime());
-//            update.setUpdateTimeText(order.getUpdateTimeText());
-//            update.setUpdateOn(LocalDateTime.now());
+        Long shopOrderId;
+        boolean isUpdate = shopOrderList != null && !shopOrderList.isEmpty();
+        if (isUpdate) {
+            // 存在，修改：空字符串转 null，依靠 MP 非空策略避免清空收货信息/已收敛子单字段
             if(StringUtils.isEmpty(order.getProvince())) order.setProvince(null);
             if(StringUtils.isEmpty(order.getCity())) order.setCity(null);
             if(StringUtils.isEmpty(order.getTown())) order.setTown(null);
@@ -291,11 +289,11 @@ public class ShopOrderServiceImpl extends ServiceImpl<ShopOrderMapper, ShopOrder
             shopOrderId = order.getId();
         } else {
             // 不存在，新增
-            order.setOrderType(0);
-            order.setOrderMode(0);
+            if (order.getOrderType() == null) order.setOrderType(0);
             order.setErpShipStatus(0);
             order.setConfirmStatus(0);
             order.setCreateOn(LocalDateTime.now());
+            order.setUpdateOn(LocalDateTime.now());
             this.baseMapper.insert(order);
             shopOrderId = order.getId();
             // 如果平台会员ID存在，则添加会员到会员表
@@ -318,61 +316,59 @@ public class ShopOrderServiceImpl extends ServiceImpl<ShopOrderMapper, ShopOrder
                 shopMemberMapper.insert(shopMember);
             }
         }
-        // 添加订单item
+
+        // 保存子单（严格限定本 shopId，杜绝跨店串改同 orderId/subOrderId 的子单）
         for (ShopOrderItem item : order.getItems()) {
+            if (item == null) continue;
             item.setShopId(shopId);
             item.setShopType(order.getShopType());
             item.setMerchantId(order.getMerchantId());
+            if (!StringUtils.hasText(item.getOrderId())) item.setOrderId(order.getOrderId());
             if (StringUtils.hasText(item.getSkuId())) {
                 List<ShopGoodsSku> shopGoodsSkuList = shopGoodsSkuMapper.selectList(new LambdaQueryWrapper<ShopGoodsSku>()
                         .eq(ShopGoodsSku::getSkuId, item.getSkuId())
                         .eq(ShopGoodsSku::getShopId, shopId)
                 );
-                if (shopGoodsSkuList != null&&!shopGoodsSkuList.isEmpty()) {
+                if (shopGoodsSkuList != null && !shopGoodsSkuList.isEmpty()) {
                     item.setErpGoodsId(shopGoodsSkuList.get(0).getErpGoodsId());
                     item.setErpGoodsSkuId(shopGoodsSkuList.get(0).getErpGoodsSkuId());
                 }
-            } else {
-                List<ShopGoods> shopGoodsList = shopGoodsMapper.selectList(new LambdaQueryWrapper<ShopGoods>().eq(ShopGoods::getProductId, item.getProductId()));
-                if (!shopGoodsList.isEmpty()) {
+            } else if (StringUtils.hasText(item.getProductId())) {
+                List<ShopGoods> shopGoodsList = shopGoodsMapper.selectList(
+                        new LambdaQueryWrapper<ShopGoods>()
+                                .eq(ShopGoods::getProductId, item.getProductId())
+                                .eq(ShopGoods::getShopId, shopId));
+                if (shopGoodsList != null && !shopGoodsList.isEmpty()) {
                     item.setErpGoodsId(shopGoodsList.get(0).getErpGoodsId());
                     item.setErpGoodsSkuId(0L);
                 }
             }
-            List<ShopOrderItem> orderItems = null;
 
-            if(StringUtils.hasText(item.getSubOrderId())){
-                // 用子订单号查询订单item
-                orderItems = itemMapper.selectList(
-                        new LambdaQueryWrapper<ShopOrderItem>()
-                                .eq(ShopOrderItem::getOrderId, item.getOrderId())
-                                .eq(ShopOrderItem::getSubOrderId, item.getSubOrderId())
-                );
-            }else {
-                // 有skuid查询订单item
-                orderItems = itemMapper.selectList(
-                        new LambdaQueryWrapper<ShopOrderItem>()
-                                .eq(ShopOrderItem::getOrderId, item.getOrderId())
-                                .eq(ShopOrderItem::getProductId, item.getProductId())
-                                .eq(StringUtils.hasText(item.getSkuId()), ShopOrderItem::getSkuId, item.getSkuId())
-                );
-            }
+            List<ShopOrderItem> orderItems = itemMapper.selectList(
+                    new LambdaQueryWrapper<ShopOrderItem>()
+                            .eq(ShopOrderItem::getShopId, shopId)
+                            .eq(ShopOrderItem::getOrderId, order.getOrderId())
+                            .eq(ShopOrderItem::getSubOrderId, item.getSubOrderId())
+                            .last("LIMIT 2"));
 
-            if (orderItems != null && orderItems.size() > 0) {
-                // 更新
+            LocalDateTime now = LocalDateTime.now();
+            if (orderItems != null && !orderItems.isEmpty()) {
+                // 更新：若入参未带 refundStatus 则留 null，保留库中已收敛售后状态
                 item.setId(orderItems.get(0).getId());
                 item.setShopOrderId(shopOrderId);
-                item.setUpdateOn(LocalDateTime.now());
+                item.setUpdateOn(now);
                 itemMapper.updateById(item);
             } else {
-                // 新增
+                // 新增：显式无售后/售后关闭默认状态 1（EnumShopOrderRefundStatus.NOT_REFUND）
+                if (item.getRefundStatus() == null) item.setRefundStatus(1);
                 item.setShopOrderId(shopOrderId);
-                item.setCreateOn(LocalDateTime.now());
+                item.setCreateOn(now);
+                item.setUpdateOn(now);
                 itemMapper.insert(item);
             }
         }
 
-        if (shopOrderList != null && shopOrderList.size() > 0) {
+        if (isUpdate) {
             return ResultVo.error(ResultVoEnum.DataExist, "订单已经存在，更新成功",shopOrderId);
         } else {
             return ResultVo.success(shopOrderId);

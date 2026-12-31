@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -77,14 +79,12 @@ public class JdShopPull {
             var r = JdOrderApiHelper.pullOrder(s, e, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var t : r.getList()) {
-                try { var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), jdOrder(t));
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else upd++;
-                } catch (Exception ex) { log.error("JD订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, jdOrder(t), "JD", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "JD", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "JD:" + ex.getMessage(), begin); }
     }
     private ShopOrder jdOrder(JdOrderListResponse t) {
@@ -109,11 +109,12 @@ public class JdShopPull {
         if (t.getItemInfoList() != null) for (var it : t.getItemInfoList()) {
             ShopOrderItem i = new ShopOrderItem(); i.setOrderId(t.getOrderId());
             i.setProductId(it.getWareId()); i.setSkuId(it.getSkuId());
-            i.setTitle(it.getSkuName()); i.setQuantity(it.getItemTotal() != null ? Integer.parseInt(it.getItemTotal()) : 0);
+            i.setTitle(it.getSkuName()); i.setQuantity(parseQty(it.getItemTotal()));
             i.setSalePrice(kit.fen(it.getJdPrice())); i.setOuterSkuId(it.getOuterSkuId());
             i.setOrderTime(o.getOrderTime()); items.add(i);
         }
         o.setItems(items); o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     private Integer jdStatus(String s) {
@@ -129,10 +130,7 @@ public class JdShopPull {
         try {
             var r = JdOrderApiHelper.pullOrderDetail(Long.parseLong(orderId), p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), jdOrder(r.getData()));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            return kit.finishSingleOrder(shop, "JD", orderId, "{orderId:" + orderId + "}", begin, jdOrder(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "JD detail:" + ex.getMessage(), begin); }
     }
     private ShopOrder jdOrder(JdOrderDetailResponse t) {
@@ -157,11 +155,12 @@ public class JdShopPull {
         if (t.getItemInfoList() != null) for (var it : t.getItemInfoList()) {
             ShopOrderItem i = new ShopOrderItem(); i.setOrderId(t.getOrderId());
             i.setProductId(it.getWareId()); i.setSkuId(it.getSkuId());
-            i.setTitle(it.getSkuName()); i.setQuantity(it.getItemTotal() != null ? Integer.parseInt(it.getItemTotal()) : 0);
+            i.setTitle(it.getSkuName()); i.setQuantity(parseQty(it.getItemTotal()));
             i.setSalePrice(kit.fen(it.getJdPrice())); i.setOuterSkuId(it.getOuterSkuId());
             i.setOrderTime(o.getOrderTime()); items.add(i);
         }
         o.setItems(items); o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     public ResultVo<String> pullJdRefund(OShop shop, long begin) {
@@ -174,15 +173,12 @@ public class JdShopPull {
             var r = JdAfterSaleApiHelper.pullAfterSaleList(Long.parseLong(p.getSellerId()), st, et, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var rf : r.getList()) {
-                try { ShopRefund sr = jdRefund(rf);
-                    var rr = kit.shopRefundService.saveRefund(shop.getId(), sr);
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { log.error("JD退款保存失败", ex); fail++; }
+                Long id = kit.saveAndSyncRefund(shop, jdRefund(rf), "JD", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "JD", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "JD:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullJdRefundDetail(OShop shop, String afterId, long begin) {
@@ -197,21 +193,29 @@ public class JdShopPull {
                 if (rf.getApplyId() != null && afterId.equals(rf.getApplyId().toString())) { found = rf; break; }
             }
             if (found == null) return ResultVo.error("未找到售后单");
-            var rr = kit.shopRefundService.saveRefund(shop.getId(), jdRefund(found));
-            if (rr.getData() != null) kit.shopSyncService.syncRefund(rr.getData());
-            kit.logMsg(shop, "REFUND", "{afterId:" + afterId + "}", "{}", begin);
-            return ResultVo.success("售后[" + afterId + "]同步完成");
+            return kit.finishSingleRefund(shop, "JD", afterId, "{afterId:" + afterId + "}", begin, jdRefund(found), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "REFUND", "JD detail:" + ex.getMessage(), begin); }
     }
     private ShopRefund jdRefund(AfterSale rf) {
         ShopRefund r = new ShopRefund(); r.setPlatformType("JD");
         r.setAfterId(rf.getServiceId() != null ? rf.getServiceId().toString() : (rf.getApplyId() != null ? rf.getApplyId().toString() : null));
-        r.setType(rf.getCustomerExpect()); r.setRefundStatus(rf.getApproveResult());
+        r.setType(PlatformRefundStatusMapper.jdType(rf.getCustomerExpect()));
+        int st = PlatformRefundStatusMapper.jdStatus(rf.getServiceStatus());
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rf.getServiceStatus()));
+        String sname = StringUtils.hasText(rf.getServiceStatusName()) ? rf.getServiceStatusName() : PlatformRefundStatusMapper.jdStatusLabel(rf.getServiceStatus());
+        r.setStatusName(PlatformRefundStatusMapper.truncate(sname, 34));
+        // oms refund_status 是退款状态域（1待退款 2退款中 3成功 4失败 10关闭），绝不能写 approveResult
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
         r.setOrderId(rf.getOrderId() != null ? rf.getOrderId().toString() : null);
         r.setRefundAmount(kit.fen(rf.getActualPayPrice()));
+        r.setOrderAmount(kit.fen(rf.getActualPayPrice()));
+        int cnt = rf.getServiceCount() > 0 ? rf.getServiceCount() : 1;
+        r.setCount(cnt); r.setSellCount(cnt);
         r.setGoodsName(rf.getWareName()); r.setSkuId(rf.getSkuId() != null ? rf.getSkuId().toString() : null);
         r.setCreateTime(kit.ts(rf.getApplyTime())); r.setUpdateTime(kit.ts(rf.getUpdateDate()));
         r.setReturnDeliveryName(rf.getPickwareAddress());
+        r.setUserShipStatus(0); r.setDisputeRefundStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
     }
     public ResultVo<String> pullJdGoods(OShop shop, long begin) {
@@ -232,5 +236,23 @@ public class JdShopPull {
         } catch (Exception ex) { return kit.err(shop, "GOODS", "JD:" + ex.getMessage(), begin); }
     }
 
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
+    }
+
+    private static Integer parseQty(String s) {
+        try {
+            if (!StringUtils.hasText(s)) return 1;
+            int q = Integer.parseInt(s.trim());
+            return q > 0 ? q : 1;
+        } catch (Exception ex) {
+            return 1;
+        }
+    }
 
 }

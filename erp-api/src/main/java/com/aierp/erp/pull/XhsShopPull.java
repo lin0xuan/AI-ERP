@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -77,14 +79,12 @@ public class XhsShopPull {
             var r = xhsOrderApiHelper.pullOrderListVo(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), s, e);
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var t : r.getList()) {
-                try { var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), xhsOrder(t));
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else upd++;
-                } catch (Exception ex) { log.error("XHS订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, xhsOrder(t), "XHS", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "XHS", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "XHS:" + ex.getMessage(), begin); }
     }
     private ShopOrder xhsOrder(OrderResponse t) {
@@ -93,7 +93,8 @@ public class XhsShopPull {
         o.setOrderTime(t.getCreatedTime() != null ? t.getCreatedTime() / 1000 : null);
         o.setUpdateTime(t.getUpdateTime() != null ? t.getUpdateTime() / 1000 : null);
         o.setOrderTimeText(t.getCreatedTime() != null ? String.valueOf(t.getCreatedTime()) : null);
-        o.setOrderStatus(t.getOrderStatus());
+        o.setOrderStatus(PlatformRefundStatusMapper.xhsOrderStatus(t.getOrderStatus()));
+        o.setPlatformOrderStatus(t.getOrderStatus() != null ? String.valueOf(t.getOrderStatus()) : null);
         o.setRefundStatus(t.getOrderAfterSalesStatus());
         // 金额（分）
         o.setGoodsAmount(t.getTotalPayAmount() != null ? t.getTotalPayAmount() : 0);
@@ -126,6 +127,7 @@ public class XhsShopPull {
         }
         o.setItems(items);
         o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     public ResultVo<String> pullXhsOrderDetail(OShop shop, String orderId, long begin) {
@@ -133,10 +135,7 @@ public class XhsShopPull {
         try {
             var r = xhsOrderApiHelper.getOrderDetailVo(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), orderId);
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), xhsOrder(r.getData()));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            return kit.finishSingleOrder(shop, "XHS", orderId, "{orderId:" + orderId + "}", begin, xhsOrder(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "XHS detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullXhsRefund(OShop shop, long begin) {
@@ -149,14 +148,12 @@ public class XhsShopPull {
             var r = xhsRefundApiHelper.pullRefundListVo(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), st, et);
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var rf : r.getList()) {
-                try { var rr = kit.shopRefundService.saveRefund(shop.getId(), xhsRefund(rf));
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { log.error("XHS退款保存失败", ex); fail++; }
+                Long id = kit.saveAndSyncRefund(shop, xhsRefund(rf), "XHS", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "XHS", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "XHS:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullXhsRefundDetail(OShop shop, String afterId, long begin) {
@@ -164,31 +161,43 @@ public class XhsShopPull {
         try {
             var r = xhsRefundApiHelper.getRefundDetailVo(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), afterId);
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "REFUND", r.getMsg(), "{afterId:" + afterId + "}", begin);
-            var rr = kit.shopRefundService.saveRefund(shop.getId(), xhsRefund(r.getData()));
-            if (rr.getData() != null) kit.shopSyncService.syncRefund(rr.getData());
-            kit.logMsg(shop, "REFUND", "{afterId:" + afterId + "}", "{}", begin);
-            return ResultVo.success("售后[" + afterId + "]同步完成");
+            return kit.finishSingleRefund(shop, "XHS", afterId, "{afterId:" + afterId + "}", begin, xhsRefund(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "REFUND", "XHS detail:" + ex.getMessage(), begin); }
     }
     private ShopRefund xhsRefund(AfterSaleInfoResponse rf) {
         ShopRefund r = new ShopRefund(); r.setPlatformType("XHS");
         r.setAfterId(rf.getReturnsId());
-        r.setType(rf.getReturnType() != null ? (rf.getReturnType() == 5 || rf.getReturnType() == 4 ? 11 : 10) : 11);
-        r.setStatus(rf.getStatus());
+        r.setType(PlatformRefundStatusMapper.xhsType(rf.getReturnType()));
+        int st = PlatformRefundStatusMapper.xhsStatus(rf.getStatus());
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rf.getStatus()));
+        r.setStatusName(PlatformRefundStatusMapper.truncate(PlatformRefundStatusMapper.xhsStatusLabel(rf.getStatus()), 34));
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
         r.setOrderId(rf.getOrderId());
-        r.setCount(rf.getSkus() != null && !rf.getSkus().isEmpty() ? rf.getSkus().get(0).getAppliedCount() : 0);
-        // refundAmountYuan是元，转分
-        r.setRefundAmount((int) Math.round(rf.getRefundAmountYuan() * 100));
+        int refundFen = (int) Math.round(rf.getRefundAmountYuan() * 100);
+        int orderFen = (int) Math.round(rf.getAppliedSkusAmountYuan() * 100);
+        r.setRefundAmount(refundFen);
+        r.setOrderAmount(orderFen > 0 ? orderFen : refundFen);
+        int cnt = 1, sellCnt = 1;
         r.setCreateTime(rf.getApplyTime() != null ? rf.getApplyTime() : null);
         r.setUpdateTime(rf.getUpdatedAt() != null ? rf.getUpdatedAt() : null);
-        r.setReason(rf.getDesc());
-        if (rf.getSkus() != null && !rf.getSkus().isEmpty()) {
+        r.setReason(StringUtils.hasText(rf.getDesc()) ? rf.getDesc() : rf.getReasonNameZh());
+        if (rf.getSkus() != null && !rf.getSkus().isEmpty() && rf.getSkus().get(0) != null) {
             var sku = rf.getSkus().get(0);
             r.setSkuId(sku.getSkuId());
+            r.setOuterId(sku.getScskucode());
             r.setGoodsName(sku.getSkuName());
             r.setGoodsImage(sku.getImage());
             r.setGoodsPrice(sku.getPrice() != null ? (int) Math.round(sku.getPrice() * 100) : 0);
+            if (sku.getAppliedCount() != null && sku.getAppliedCount() > 0) cnt = sku.getAppliedCount();
+            sellCnt = sku.getBoughtCount() != null && sku.getBoughtCount() > 0 ? sku.getBoughtCount() : cnt;
+            if (orderFen <= 0 && sku.getAppliedTotalAmountYuan() != null) {
+                int lineFen = (int) Math.round(sku.getAppliedTotalAmountYuan() * 100);
+                if (lineFen > 0) r.setOrderAmount(lineFen);
+            }
         }
+        r.setCount(cnt); r.setSellCount(sellCnt);
+        r.setUserShipStatus(0); r.setDisputeRefundStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
     }
     public ResultVo<String> pullXhsGoods(OShop shop, long begin) {
@@ -222,6 +231,14 @@ public class XhsShopPull {
             skuList.add(sk);
         }
         sg.setSkuList(skuList); return sg;
+    }
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
     }
 
 }

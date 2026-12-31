@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -77,20 +79,18 @@ public class WeiShopPull {
             var r = WeiOrderApiHelper.pullOrderList(s, e, p.getAccessToken(), 10, 0);
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var t : r.getList()) {
-                try { var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), weiOrder(t));
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else upd++;
-                } catch (Exception ex) { log.error("WEI订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, weiOrder(t), "WEI", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "WEI", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "WEI:" + ex.getMessage(), begin); }
     }
     private ShopOrder weiOrder(Order t) {
         ShopOrder o = new ShopOrder(); o.setPlatformType("WEI");
         o.setOrderId(t.getOrder_id()); o.setOrderTime(t.getCreate_time()); o.setUpdateTime(t.getUpdate_time());
-        o.setOrderStatus(weiStatus(t.getStatus()));
+        o.setOrderStatus(weiStatus(t.getStatus())); o.setPlatformOrderStatus(t.getStatus() != null ? String.valueOf(t.getStatus()) : null);
         var d = t.getOrder_detail();
         if (d != null) {
             if (d.getPrice_info() != null) {
@@ -127,21 +127,19 @@ public class WeiShopPull {
             o.setItems(items);
         }
         o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     private Integer weiStatus(Integer s) {
         if (s == null) return 21;
-        return switch (s) { case 10 -> 21; case 20, 21 -> 1; case 22 -> 101; case 30 -> 2; case 100 -> 3; case 200 -> 11; case 250 -> 12; default -> s; };
+        return switch (s) { case 10 -> 21; case 20, 21 -> 1; case 22 -> 101; case 30 -> 2; case 100 -> 3; case 200 -> 11; case 250 -> 13; default -> PlatformRefundStatusMapper.weiOrderStatus(s); };
     }
     public ResultVo<String> pullWeiOrderDetail(OShop shop, String orderId, long begin) {
         var p = kit.chk(shop, 500); if (p == null) return kit.err(shop, "ORDER", "校验失败", begin);
         try {
             var r = WeiOrderApiHelper.pullOrderDetail(Long.parseLong(orderId), p.getAccessToken());
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), weiOrder(r.getData()));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            return kit.finishSingleOrder(shop, "WEI", orderId, "{orderId:" + orderId + "}", begin, weiOrder(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "WEI detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullWeiRefund(OShop shop, long begin) {
@@ -155,14 +153,12 @@ public class WeiShopPull {
             var r = WeiRefundApiHelper.pullRefundList(st, et, p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var rf : r.getList()) {
-                try { var rr = kit.shopRefundService.saveRefund(shop.getId(), weiRefund(rf));
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { log.error("WEI退款保存失败", ex); fail++; }
+                Long id = kit.saveAndSyncRefund(shop, weiRefund(rf), "WEI", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "WEI", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "WEI:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullWeiRefundDetail(OShop shop, String afterId, long begin) {
@@ -170,44 +166,46 @@ public class WeiShopPull {
         try {
             var r = WeiRefundApiHelper.pullRefundDetail(Long.parseLong(afterId), p.getAccessToken());
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "REFUND", r.getMsg(), "{afterId:" + afterId + "}", begin);
-            var rr = kit.shopRefundService.saveRefund(shop.getId(), weiRefund(r.getData()));
-            if (rr.getData() != null) kit.shopSyncService.syncRefund(rr.getData());
-            kit.logMsg(shop, "REFUND", "{afterId:" + afterId + "}", "{}", begin);
-            return ResultVo.success("售后[" + afterId + "]同步完成");
+            return kit.finishSingleRefund(shop, "WEI", afterId, "{afterId:" + afterId + "}", begin, weiRefund(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "REFUND", "WEI detail:" + ex.getMessage(), begin); }
     }
     private ShopRefund weiRefund(AfterSaleOrder rf) {
         ShopRefund r = new ShopRefund(); r.setPlatformType("WEI");
         r.setAfterId(rf.getAfter_sale_order_id());
         r.setOrderId(rf.getOrder_id());
-        r.setType("RETURN".equals(rf.getType()) ? 10 : 11);
-        r.setStatus(weiRefundStatus(rf.getStatus()));
+        r.setType(PlatformRefundStatusMapper.weiType(rf.getType()));
+        int st = PlatformRefundStatusMapper.weiStatus(rf.getStatus());
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rf.getStatus()));
+        r.setStatusName(PlatformRefundStatusMapper.truncate(PlatformRefundStatusMapper.weiStatusLabel(rf.getStatus()), 34));
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
+        int cnt = 0;
         if (rf.getProduct_info() != null) {
             r.setProductId(rf.getProduct_info().getProduct_id());
             r.setSkuId(rf.getProduct_info().getSku_id());
-            r.setCount(rf.getProduct_info().getCount());
+            Integer pc = rf.getProduct_info().getCount();
+            if (pc != null && pc > 0) cnt = pc;
         }
+        String innerReason = null;
+        int refundAmt = 0;
         if (rf.getRefund_info() != null) {
-            r.setRefundAmount(rf.getRefund_info().getIntValue("amount"));
-            r.setReason(rf.getRefund_info().getString("reason_text"));
+            refundAmt = rf.getRefund_info().getIntValue("amount");
+            innerReason = rf.getRefund_info().getString("reason_text");
         }
+        r.setRefundAmount(refundAmt);
+        r.setOrderAmount(refundAmt);
+        if (cnt <= 0) cnt = 1;
+        r.setCount(cnt); r.setSellCount(cnt);
         if (rf.getReturn_info() != null) {
             r.setReturnWaybillId(rf.getReturn_info().getWaybill_id());
             r.setReturnDeliveryId(rf.getReturn_info().getDelivery_id());
             r.setReturnDeliveryName(rf.getReturn_info().getDelivery_name());
         }
-        r.setReason(rf.getReason_text());
+        r.setReason(StringUtils.hasText(rf.getReason_text()) ? rf.getReason_text() : innerReason);
         r.setCreateTime(rf.getCreate_time() != null ? rf.getCreate_time().longValue() : null);
         r.setUpdateTime(rf.getUpdate_time() != null ? rf.getUpdate_time().longValue() : null);
+        r.setUserShipStatus(0); r.setDisputeRefundStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
-    }
-    private Integer weiRefundStatus(String s) {
-        if (s == null) return 1;
-        return switch (s) {
-            case "WAIT_SELLER_ACCEPT" -> 2; case "SELLER_ACCEPT_REFUND", "WAIT_SELLER_RECEIVE" -> 3;
-            case "REFUND_SUCCESS" -> 4; case "REFUND_CLOSE", "SELLER_REFUSE_REFUND" -> 1;
-            default -> 1;
-        };
     }
     public ResultVo<String> pullWeiGoods(OShop shop, long begin) {
         var p = kit.chk(shop, 500); if (p == null) return kit.err(shop, "GOODS", "校验失败", begin);
@@ -246,5 +244,13 @@ public class WeiShopPull {
         sg.setSkuList(skuList); return sg;
     }
 
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
+    }
 
 }

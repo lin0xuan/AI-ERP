@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -77,14 +79,12 @@ public class TaoShopPull {
             var r = TaoOrderApiHelper.pullOrderList(s, e, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (Object tObj : r.getList()) {
-                try { var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), taoOrder((JSONObject)(Object)tObj));
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else upd++;
-                } catch (Exception ex) { log.error("TAO订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, taoOrder((JSONObject)(Object)tObj), "TAO", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "TAO", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "TAO:" + ex.getMessage(), begin); }
     }
     private ShopOrder taoOrder(JSONObject t) {
@@ -114,6 +114,7 @@ public class TaoShopPull {
             it.setOrderTime(o.getOrderTime()); items.add(it);
         }
         o.setItems(items); o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     public ResultVo<String> pullTaoOrderDetail(OShop shop, String orderId, long begin) {
@@ -121,10 +122,7 @@ public class TaoShopPull {
         try {
             var r = TaoOrderApiHelper.pullOrderDetail(orderId, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0 || r.getList() == null || r.getList().isEmpty()) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), taoOrder((JSONObject)(Object)r.getList().get(0)));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            return kit.finishSingleOrder(shop, "TAO", orderId, "{orderId:" + orderId + "}", begin, taoOrder((JSONObject)(Object)r.getList().get(0)), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "TAO detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullTaoRefund(OShop shop, long begin) {
@@ -137,26 +135,39 @@ public class TaoShopPull {
             var r = TaoRefundApiHelper.pullRefund(st, et, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (Object rfObj : r.getList()) {
-                try { var rr = kit.shopRefundService.saveRefund(shop.getId(), taoRefund((JSONObject)(Object)rfObj));
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { log.error("TAO退款保存失败", ex); fail++; }
+                Long id = kit.saveAndSyncRefund(shop, taoRefund((JSONObject)(Object)rfObj), "TAO", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "TAO", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "TAO:" + ex.getMessage(), begin); }
     }
     private ShopRefund taoRefund(JSONObject rf) {
         ShopRefund r = new ShopRefund(); r.setPlatformType("TAO");
-        r.setAfterId(rf.getString("refund_id")); r.setType(rf.getIntValue("has_good_return") == 1 ? 10 : 11);
-        r.setStatus(rf.getIntValue("status")); r.setOrderId(rf.getString("tid"));
+        r.setAfterId(rf.getString("refund_id"));
+        r.setType(PlatformRefundStatusMapper.taoType(rf));
+        String rawStatus = rf.getString("status");
+        int st = PlatformRefundStatusMapper.taoStatus(rawStatus);
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rawStatus));
+        r.setStatusName(PlatformRefundStatusMapper.truncate(PlatformRefundStatusMapper.taoStatusLabel(rawStatus), 34));
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
+        r.setOrderId(rf.getString("tid"));
+        r.setSubOrderId(rf.getString("oid"));
         r.setProductId(rf.getString("num_iid")); r.setGoodsName(rf.getString("title"));
-        r.setGoodsImage(rf.getString("pic_path")); r.setSkuId(rf.getString("sku"));
-        r.setCount(rf.getIntValue("num")); r.setRefundAmount(kit.fen(rf.getString("refund_fee")));
-        r.setOrderAmount(kit.fen(rf.getString("total_fee")));
+        r.setGoodsImage(rf.getString("pic_path"));
+        String sku = rf.getString("sku"); r.setSkuId(StringUtils.hasText(sku) ? sku : rf.getString("sku_id"));
+        Integer num = rf.getInteger("num");
+        int cnt = num != null && num > 0 ? num : 1;
+        r.setCount(cnt); r.setSellCount(cnt);
+        r.setRefundAmount(kit.fen(rf.getString("refund_fee")));
+        String pay = rf.getString("payment");
+        int orderAmt = StringUtils.hasText(pay) ? kit.fen(pay) : kit.fen(rf.getString("total_fee"));
+        r.setOrderAmount(orderAmt > 0 ? orderAmt : r.getRefundAmount());
         r.setReason(rf.getString("reason")); r.setOuterId(rf.getString("outer_id"));
         r.setCreateTime(kit.ts(rf.getString("created"))); r.setUpdateTime(kit.ts(rf.getString("modified")));
+        r.setUserShipStatus(0); r.setDisputeRefundStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
     }
     public ResultVo<String> pullTaoRefundDetail(OShop shop, String refundId, long begin) {
@@ -164,10 +175,7 @@ public class TaoShopPull {
         try {
             var r = TaoRefundApiHelper.pullRefundDetail(Long.parseLong(refundId), p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "REFUND", r.getMsg(), "{refundId:" + refundId + "}", begin);
-            var rr = kit.shopRefundService.saveRefund(shop.getId(), taoRefund((JSONObject)(Object)r.getData()));
-            if (rr.getData() != null) kit.shopSyncService.syncRefund(rr.getData());
-            kit.logMsg(shop, "REFUND", "{refundId:" + refundId + "}", "{}", begin);
-            return ResultVo.success("售后[" + refundId + "]同步完成");
+            return kit.finishSingleRefund(shop, "TAO", refundId, "{refundId:" + refundId + "}", begin, taoRefund((JSONObject)(Object)r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "REFUND", "TAO detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullTaoGoods(OShop shop, long begin) {
@@ -196,6 +204,14 @@ public class TaoShopPull {
             skuList.add(sk);
         }
         sg.setSkuList(skuList); return sg;
+    }
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
     }
 
 }

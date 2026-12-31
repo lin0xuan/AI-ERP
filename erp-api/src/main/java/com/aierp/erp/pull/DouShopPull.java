@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -77,14 +79,12 @@ public class DouShopPull {
             var r = DouOrderApiHelper.pullOrderList(s.toEpochSecond(ZoneOffset.ofHours(8)) * 1000, e.toEpochSecond(ZoneOffset.ofHours(8)) * 1000, 1, 100, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var order : r.getList()) {
-                try { var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), douOrder(order));
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else upd++;
-                } catch (Exception ex) { log.error("DOU订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, douOrder(order), "DOU", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "DOU", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "DOU:" + ex.getMessage(), begin); }
     }
     private ShopOrder douOrder(com.aierp.open.dou.model.order.Order order) {
@@ -92,7 +92,9 @@ public class DouShopPull {
         o.setOrderId(order.getOrderId());
         o.setOrderTime(order.getCreateTime() != null ? order.getCreateTime() / 1000 : null);
         o.setUpdateTime(order.getUpdateTime() != null ? order.getUpdateTime() / 1000 : null);
-        o.setOrderStatus(order.getOrderStatus() != null ? order.getOrderStatus() : 0);
+        Integer rawOrderStatus = order.getOrderStatus();
+        o.setPlatformOrderStatus(rawOrderStatus == null ? null : String.valueOf(rawOrderStatus));
+        o.setOrderStatus(PlatformRefundStatusMapper.douOrderStatus(rawOrderStatus));
         o.setGoodsAmount(order.getOrderAmount() != null ? order.getOrderAmount().intValue() : 0);
         o.setOrderAmount(order.getOrderAmount() != null ? order.getOrderAmount().intValue() : 0);
         o.setFreight(order.getPostAmount() != null ? order.getPostAmount().intValue() : 0);
@@ -118,13 +120,16 @@ public class DouShopPull {
         if (order.getSkuOrderList() != null) for (var it : order.getSkuOrderList()) {
             ShopOrderItem i = new ShopOrderItem();
             i.setOrderId(order.getOrderId());
-            i.setSubOrderId(it.getMasterSkuOrderId());
+            i.setSubOrderId(StringUtils.hasText(it.getOrderId()) ? it.getOrderId() : null);
             i.setProductId(it.getProductIdStr());
             i.setSkuId(it.getSkuId() != null ? it.getSkuId().toString() : null);
             i.setTitle(it.getProductName());
             i.setImg(it.getProductPic());
             i.setQuantity(it.getItemNum());
-            i.setSalePrice(it.getOrderAmount() != null && it.getItemNum() > 0 ? it.getOrderAmount() / it.getItemNum() : 0);
+            Integer itemNum = it.getItemNum();
+            int lineAmt = it.getOrderAmount() != null ? it.getOrderAmount() : 0;
+            i.setSalePrice(itemNum != null && itemNum > 0 ? lineAmt / itemNum : lineAmt);
+            i.setItemAmount(lineAmt);
             i.setOuterSkuId(it.getOutSkuId());
             if (it.getSpec() != null && !it.getSpec().isEmpty()) {
                 StringBuilder sb = new StringBuilder();
@@ -135,6 +140,7 @@ public class DouShopPull {
             items.add(i);
         }
         o.setItems(items); o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     public ResultVo<String> pullDouOrderDetail(OShop shop, String orderId, long begin) {
@@ -142,10 +148,7 @@ public class DouShopPull {
         try {
             var r = DouOrderApiHelper.pullOrderDetail(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), orderId);
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), douOrder(r.getData()));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            return kit.finishSingleOrder(shop, "DOU", orderId, "{orderId:" + orderId + "}", begin, douOrder(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "DOU detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullDouRefund(OShop shop, long begin) {
@@ -158,15 +161,12 @@ public class DouShopPull {
             var r = DouRefundApiHelper.pullAfterSaleList(st.toEpochSecond(ZoneOffset.ofHours(8)) * 1000, et.toEpochSecond(ZoneOffset.ofHours(8)) * 1000, 1, 100, p.getAppKey(), p.getAppSecret(), p.getAccessToken());
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var rf : r.getList()) {
-                try { ShopRefund sr = douRefund(rf);
-                    var rr = kit.shopRefundService.saveRefund(shop.getId(), sr);
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { log.error("DOU退款保存失败", ex); fail++; }
+                Long id = kit.saveAndSyncRefund(shop, douRefund(rf), "DOU", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "DOU", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "DOU:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullDouRefundDetail(OShop shop, String afterId, long begin) {
@@ -175,29 +175,47 @@ public class DouShopPull {
     }
     private ShopRefund douRefund(com.aierp.open.dou.model.after.AfterSale rf) {
         ShopRefund r = new ShopRefund(); r.setPlatformType("DOU");
-        var af = rf.getAftersaleInfo();
+        var af = rf != null ? rf.getAftersaleInfo() : null;
+        Integer rawStatus = af != null ? af.getAftersaleStatus() : null;
+        int st = PlatformRefundStatusMapper.douStatus(rawStatus);
+        r.setType(af != null ? PlatformRefundStatusMapper.douType(af.getAftersaleType()) : 11);
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rawStatus));
+        r.setStatusName(PlatformRefundStatusMapper.truncate(PlatformRefundStatusMapper.douStatusLabel(rawStatus), 34));
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
+        int refundAmt = (af != null && af.getRefundAmount() != null) ? af.getRefundAmount() : 0;
+        r.setRefundAmount(refundAmt);
+        int cnt = af != null && af.getAftersaleNum() > 0 ? af.getAftersaleNum() : 0;
         if (af != null) {
             r.setAfterId(af.getAftersaleId());
-            r.setType(af.getAftersaleType());
-            r.setStatus(af.getAftersaleStatus());
-            r.setCount(af.getAftersaleNum());
-            r.setRefundAmount(af.getRefundAmount() != null ? af.getRefundAmount() : 0);
             r.setCreateTime(af.getCreateTime() != null ? af.getCreateTime().longValue() : null);
             r.setUpdateTime(af.getUpdateTime() != null ? af.getUpdateTime().longValue() : null);
             r.setReturnWaybillId(af.getReturnLogisticsCode());
             r.setReturnDeliveryName(af.getReturnLogisticsCompanyName());
         }
-        if (rf.getOrderInfo() != null) {
+        Integer sellCount = null;
+        if (rf != null && rf.getOrderInfo() != null) {
             r.setOrderId(rf.getOrderInfo().getShopOrderId());
             if (rf.getOrderInfo().getRelatedOrderInfo() != null && !rf.getOrderInfo().getRelatedOrderInfo().isEmpty()) {
                 var ro = rf.getOrderInfo().getRelatedOrderInfo().get(0);
-                r.setProductId(ro.getProductId() != null ? ro.getProductId().toString() : null);
-                r.setGoodsName(ro.getProductName()); r.setGoodsImage(ro.getProductImage());
-                r.setSkuId(ro.getShopSkuCode());
-                r.setCount(ro.getAftersaleItemNum());
+                if (ro != null) {
+                    r.setProductId(ro.getProductId() != null ? ro.getProductId().toString() : null);
+                    r.setGoodsName(ro.getProductName()); r.setGoodsImage(ro.getProductImage());
+                    // shopSkuCode 为编码占位，saveRefund 会按 skuOrderId 匹配 OMS 子单并替换为真实 skuId
+                    r.setSkuId(StringUtils.hasText(ro.getShopSkuCode()) ? ro.getShopSkuCode() : null);
+                    r.setOuterId(ro.getShopSkuCode());
+                    r.setSubOrderId(ro.getSkuOrderId());
+                    Integer rnum = ro.getAftersaleItemNum();
+                    if (rnum != null && rnum > 0) { cnt = rnum; sellCount = rnum; }
+                }
             }
         }
-        r.setReason(rf.getTextPart() != null ? rf.getTextPart().getReasonText() : null);
+        if (cnt <= 0) cnt = 1;
+        r.setCount(cnt);
+        r.setSellCount(sellCount != null && sellCount > 0 ? sellCount : cnt);
+        r.setOrderAmount(refundAmt);
+        r.setReason(rf != null && rf.getTextPart() != null ? rf.getTextPart().getReasonText() : null);
+        r.setUserShipStatus(0); r.setDisputeRefundStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
     }
     public ResultVo<String> pullDouGoods(OShop shop, long begin) {
@@ -237,5 +255,13 @@ public class DouShopPull {
         sg.setSkuList(skuList); return sg;
     }
 
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
+    }
 
 }

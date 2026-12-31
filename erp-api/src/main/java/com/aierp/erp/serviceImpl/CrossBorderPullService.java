@@ -58,30 +58,57 @@ public class CrossBorderPullService {
             int ins = 0;
             int upd = 0;
             int fail = 0;
+            String firstErr = null;
             for (JSONObject node : orders) {
                 try {
                     ShopOrder order = shop.getType() == EnumShopType.SHOPIFY.getIndex()
                             ? shopifyOrder(node) : amazonOrder(node);
                     if (!StringUtils.hasText(order.getOrderId())) {
                         fail++;
+                        if (firstErr == null) firstErr = "平台返回缺少订单号";
                         continue;
                     }
                     var saved = shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), order);
-                    if (saved.getData() != null && saved.getData() > 0) {
-                        shopSyncService.syncOrder(saved.getData());
+                    boolean saveOk = saved != null && saved.getData() != null && saved.getData() > 0
+                            && (saved.getCode() == 0 || saved.getCode() == 1800);
+                    if (!saveOk) {
+                        fail++;
+                        if (firstErr == null) firstErr = "订单保存失败:" + (saved == null ? "无响应" : saved.getMsg());
+                        continue;
                     }
-                    if (saved.getCode() == 0) ins++;
-                    else upd++;
+                    var sync = shopSyncService.syncOrder(saved.getData());
+                    if (sync == null || sync.getCode() != 0) {
+                        fail++;
+                        if (firstErr == null) firstErr = "订单汇聚ERP失败(id=" + saved.getData() + "):" + (sync == null ? "无响应" : sync.getMsg());
+                        continue;
+                    }
+                    if (saved.getCode() == 0) ins++; else upd++;
                     if (isRefunded(node, shop.getType())) {
-                        shopRefundService.saveRefund(shop.getId(), refundOf(shop, order));
+                        ShopRefund rfObj = refundOf(shop, order);
+                        var rr = shopRefundService.saveRefund(shop.getId(), rfObj);
+                        if (rr == null || rr.getCode() != 0 || rr.getData() == null) {
+                            fail++;
+                            if (firstErr == null) firstErr = "退款保存失败:" + (rr == null ? "无响应" : rr.getMsg());
+                            continue;
+                        }
+                        var rsync = shopSyncService.syncRefund(rr.getData());
+                        if (rsync == null || rsync.getCode() != 0) {
+                            fail++;
+                            if (firstErr == null) firstErr = "退款汇聚ERP失败:" + (rsync == null ? "无响应" : rsync.getMsg());
+                        }
                     }
                 } catch (Exception ex) {
                     log.warn("跨境订单保存失败 shopId={}: {}", shop.getId(), ex.getMessage());
+                    if (firstErr == null) firstErr = ex.getMessage();
                     fail++;
                 }
             }
-            log(shop, "ORDER", "{start:" + startTime + "}", "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            if (fail > 0) {
+                return fail(shop, "ORDER", "跨境订单同步存在失败：新增" + ins + "，更新" + upd + "，失败" + fail
+                        + (firstErr != null ? "；示例原因：" + firstErr : ""), begin);
+            }
+            log(shop, "ORDER", "{start:" + startTime + "}", "{ins:" + ins + ",upd:" + upd + ",fail:0}", begin);
+            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败0");
         } catch (Exception ex) {
             return fail(shop, "ORDER", ex.getMessage(), begin);
         }
@@ -98,7 +125,15 @@ public class CrossBorderPullService {
             ShopOrder order = amazonOrder(node);
             order.setOrderId(orderId);
             var saved = shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), order);
-            if (saved.getData() != null && saved.getData() > 0) shopSyncService.syncOrder(saved.getData());
+            boolean saveOk = saved != null && saved.getData() != null && saved.getData() > 0
+                    && (saved.getCode() == 0 || saved.getCode() == 1800);
+            if (!saveOk) {
+                return fail(shop, "ORDER", "订单[" + orderId + "]保存失败:" + (saved == null ? "无响应" : saved.getMsg()), begin);
+            }
+            var sync = shopSyncService.syncOrder(saved.getData());
+            if (sync == null || sync.getCode() != 0) {
+                return fail(shop, "ORDER", "订单[" + orderId + "]汇聚ERP失败:" + (sync == null ? "无响应" : sync.getMsg()), begin);
+            }
             log(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
             return ResultVo.success("订单[" + orderId + "]同步完成");
         } catch (Exception ex) {
@@ -237,9 +272,31 @@ public class CrossBorderPullService {
         refund.setShopId(shop.getId());
         refund.setMerchantId(shop.getMerchantId());
         refund.setShopType(shop.getType());
-        refund.setAfterId(order.getOrderId() + "-refund");
+        String afterId = order.getOrderId() + "-refund";
+        refund.setAfterId(afterId.length() > 50 ? afterId.substring(0, 50) : afterId);
         refund.setOrderId(order.getOrderId());
         refund.setStatus(4);
+        refund.setType(11);
+        refund.setRefundStatus(3);
+        refund.setStatusCode("PLATFORM_REFUNDED");
+        refund.setStatusName("平台订单退款");
+        refund.setRefundPhase("AFTER_SALE");
+        refund.setUserShipStatus(0);
+        refund.setDisputeRefundStatus(0);
+        int amt = order.getOrderAmount() != null ? order.getOrderAmount() : 0;
+        refund.setOrderAmount(amt);
+        refund.setRefundAmount(amt);
+        refund.setCount(1);
+        refund.setSellCount(1);
+        if (order.getItems() != null && !order.getItems().isEmpty()) {
+            ShopOrderItem first = order.getItems().get(0);
+            if (first != null) {
+                refund.setSubOrderId(first.getSubOrderId());
+                refund.setSkuId(first.getSkuId());
+                refund.setProductId(first.getProductId());
+                if (first.getItemAmount() != null) refund.setOrderAmount(first.getItemAmount());
+            }
+        }
         refund.setPlatformType(order.getPlatformType());
         return refund;
     }

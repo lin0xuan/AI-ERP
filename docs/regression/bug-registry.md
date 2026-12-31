@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-20 ｜ 共 **72** 条（L1=62、L3=7、L4=1、L5=2） ｜ 登记断言 **250** 条
+> 数据更新：2026-12-31 ｜ 共 **79** 条（L1=69、L3=7、L4=1、L5=2） ｜ 登记断言 **276** 条
 
 ## 分级与触发
 
@@ -93,11 +93,18 @@
 | BUG-070 | 运维/仓库卫生 | 运营测试每个方法新建 TCP 连接，本地端口耗尽 | 无 MySQL 测试库 env（H2）或本地重复跑 OperationsTest。 | `d9a769d` (2026-12-18) | L1 | OperationsTest.java 静态片段（2） | 已覆盖 |
 | BUG-071 | AI 经营分析（Insight） | T07 误判排除名单、剩余库存、未来缺货风险及日期归属 | 两种库存工具返回相同风险 SKU 时，对同一组回答分别执行 3c 正反例自测。 | `48399e3` (2026-12-20) | L3 | ai-eval.ps1；评测题 T07 | 已覆盖 |
 | BUG-072 | 订单 | 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL） | PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。 | `a6a5daf` (2026-12-20) | L1 | MyBatisPaginationInterceptorTest.java（9） | 已覆盖 |
+| BUG-073 | 订单/售后 | 平台拉单子项 refund_status 落 NULL 触发拆箱 NPE、缺确定性子单号与跨店子单串改（H-01） | 平台拉单写入 oms_shop_order_item/o_order_item 时子单 refund_status 为 NULL，或两店铺存在相同 orderId/subOrderId。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2）；PlatformRefundMappingContractTest.java；20261231_refund_status_default.sql 静态片段；docker-compose.yml 静态片段 | 已覆盖 |
+| BUG-074 | 售后 | 平台售后 oms_shop_refund 14 个 NOT NULL 列缺失导致 INSERT 必败与拉取假成功推进水位（H-05） | 平台售后报文缺子单/商品关联字段或金额字段为 null，或保存成功但 ERP 汇聚返回非 0 code。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2）；PlatformRefundMappingContractTest.java（2） | 已覆盖 |
+| BUG-075 | 售后 | 七大平台售后状态码/类型码未映射标准域与 statusCode/statusName/refundStatus/subOrderId 缺失（MH-01） | PDD/TAO/JD/DOU/WEI/KWAI/XHS 拉取售后调用各自 toRefund/xxxRefund 转换器时。 | `working-tree` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java（7） | 已覆盖 |
+| BUG-076 | 订单/售后 | 售后汇聚误关主单、售后关闭子单不回退、关闭码 11/13 混用与订单同步假成功（H-06） | ShopRefundIngress 或 ShopOrderMessageWork 同步售后/订单到 o_refund、o_order_item、o_order_stocking、o_order 时。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（3）；ShopRefundIngress.java 静态片段 | 已覆盖 |
+| BUG-077 | 售后 | 手动添加售后 addRefund 拆箱 NPE、跨店错列更新 o_order_item 且不同步 ERP o_refund（M-04） | ShopRefundController /addRefund 对平台订单子项发起手动售后时。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2） | 已覆盖 |
+| BUG-078 | 售后 | oms_shop_refund 双时间列混写哨兵值 update_time=0 与 update_on=NULL（L-08） | saveRefund 插入分支与 addRefund 写 oms_shop_refund 时间字段时。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java；ShopRefundServiceImpl.java 静态片段 | 已覆盖 |
+| BUG-079 | 售后 | 6 个未接线平台专属死 *RefundIngress 与 ORefundService 死声明滞留容器及枚举 CANCEL 码错写 COMPLETE（7.1） | 后续开发者误将活链路接到旧平台专属 Ingress 或调用 EnumShopOrderStatus.getStatus(code) 时。 | `working-tree` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java；PlatformRefundStatusMapper.java 静态片段 | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 72 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 79 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -781,6 +788,74 @@
   - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#orderTimeTieBreakUsesIdDescForStablePaging`
   - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#shallowOrderPageKeepsPlainLimitButDeepPageUsesDeferredJoin`
   - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#deepPageWithJoinExpressionOrExplicitOrderFallsBackToPlainLimit`
+
+### BUG-073 平台拉单子项 refund_status 落 NULL 触发拆箱 NPE、缺确定性子单号与跨店子单串改（H-01）
+- **模块**：订单/售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：平台拉取订单子项不写 refundStatus 落 NULL，手动申请售后 !=1 拆箱抛 NPE；PDD 等子单无 subOrderId 拼合成串对不上；子单查重缺 shopId 跨店误改。
+- **触发条件**：平台拉单写入 oms_shop_order_item/o_order_item 时子单 refund_status 为 NULL，或两店铺存在相同 orderId/subOrderId。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#saveOrderNormalizesItemDefaultsAndScopesDedupeByShop`
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#crossShopSubOrderNumNeverMutatesOtherShopItems`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#pddOrderItemsGetSubOrderIdAndDefaults`
+  - [静态片段] `docs/migrations/20261231_refund_status_default.sql` 包含「UPDATE o_order_item SET refund_status = 1 WHERE refund_status IS NULL」
+  - [静态片段] `docker-compose.yml` 包含「16-refund-status-default.sql」
+
+### BUG-074 平台售后 oms_shop_refund 14 个 NOT NULL 列缺失导致 INSERT 必败与拉取假成功推进水位（H-05）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：saveRefund 未兜底 order_amount/product_id/sku_id/order_status 等 NOT NULL 列报 Field doesn't have a default value；skuId 为 NULL 时重复插入；saveRefund/syncRefund 失败仍计成功并推进水位。
+- **触发条件**：平台售后报文缺子单/商品关联字段或金额字段为 null，或保存成功但 ERP 汇聚返回非 0 code。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#saveRefundFillsAllNotNullColumnsWithoutPlatformItemFields`
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#saveRefundIsIdempotentWhenSkuIdNull`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#pddPullRefundDoesNotReportSuccessWhenSaveFails`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#pddPullRefundDoesNotAdvanceWatermarkOrReportSuccessWhenSyncFails`
+
+### BUG-075 七大平台售后状态码/类型码未映射标准域与 statusCode/statusName/refundStatus/subOrderId 缺失（MH-01）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：PDD 原生状态码透传使退款中显示售后成功、关闭/成功单标签空白；TAO 字符串状态 getIntValue 归 0；JD 把 approveResult 写入 refund_status；refundStatus 默认 0 致中台漏算。
+- **触发条件**：PDD/TAO/JD/DOU/WEI/KWAI/XHS 拉取售后调用各自 toRefund/xxxRefund 转换器时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#pddRefundMapsRawStatusAndTypeToStandardDomain`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#taoRefundMapsStringStatusAndOidToSubOrderId`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#jdRefundMapsServiceStatusOrderAmountAndCount`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#douRefundMapsStatusTypeAndSkuOrderId`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#weiRefundMapsStatusesTypesAndUnknownSafely`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#xhsRefundMapsStatusAndReturnType`
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#kwaiRefundMapsUnknownStatusIntoStandardDomain`
+
+### BUG-076 售后汇聚误关主单、售后关闭子单不回退、关闭码 11/13 混用与订单同步假成功（H-06）
+- **模块**：订单/售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：查 refundStatus=1 空集或任一子单退成功即关主单；售后关闭后子单仍卡在 2；部分退数量也关主单；主单与子单跨店污染；同步失败仍返回成功。
+- **触发条件**：ShopRefundIngress 或 ShopOrderMessageWork 同步售后/订单到 o_refund、o_order_item、o_order_stocking、o_order 时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#shopOrderSyncKeepsNormalOrderOpenWithDefaultsAndIsIdempotent`
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#closedRefundRestoresItemStatusAndOnlyFullRefundClosesOrder`
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#crossShopSubOrderNumNeverMutatesOtherShopItems`
+  - [静态片段] `service/src/main/java/com/aierp/service/impl/refund/ShopRefundIngress.java` 包含「orderRefundConverger.reconcileOrder(shopId, orderNum);」
+
+### BUG-077 手动添加售后 addRefund 拆箱 NPE、跨店错列更新 o_order_item 且不同步 ERP o_refund（M-04）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：子单 refundStatus 为 NULL 时 !=1 抛 NPE；用 sub_order_id 比 sub_order_num 且不带 shopId 跨店误改；插入 oms_shop_refund 后不调汇聚导致 o_refund 无记录；无金额类型校验。
+- **触发条件**：ShopRefundController /addRefund 对平台订单子项发起手动售后时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#manualAddRefundPersistsOrefundAndConsistentTimestamps`
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#manualAddRefundRejectsInvalidTypeAmountAndProcessedStatusWithoutNpe`
+
+### BUG-078 oms_shop_refund 双时间列混写哨兵值 update_time=0 与 update_on=NULL（L-08）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：手动添加写 create_time 秒级而 update_time=0、update_on=NULL；saveRefund 插入分支不赋 updateOn，导致按 update_time/update_on 对账或报表漏算。
+- **触发条件**：saveRefund 插入分支与 addRefund 写 oms_shop_refund 时间字段时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#manualAddRefundPersistsOrefundAndConsistentTimestamps`
+  - [静态片段] `service/src/main/java/com/aierp/service/impl/ShopRefundServiceImpl.java` 包含「refund.setUpdateOn(now);」
+
+### BUG-079 6 个未接线平台专属死 *RefundIngress 与 ORefundService 死声明滞留容器及枚举 CANCEL 码错写 COMPLETE（7.1）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：Jd/Jdvc/Tao/Pdd/Dou/Wei RefundIngress 0 外部调用却注入 Spring，内部含硬写 2、空 orderNum 拼子单号、关单码混用等雷；EnumShopOrderStatus.CANCEL.code 误写 COMPLETE 使 getStatus("COMPLETE") 二义。
+- **触发条件**：后续开发者误将活链路接到旧平台专属 Ingress 或调用 EnumShopOrderStatus.getStatus(code) 时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#legacyPlatformRefundIngressDeadClassesAndMethodsRemoved`
+  - [静态片段] `common/src/main/java/com/aierp/enums/PlatformRefundStatusMapper.java` 包含「class PlatformRefundStatusMapper」
 
 </details>
 

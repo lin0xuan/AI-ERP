@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -78,31 +80,26 @@ public class PddShopPull {
             var r = PddOrderApiHelper.pullOrderList(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), ss, ee, 1, 100);
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getData() != null && r.getData().getOrderList() != null) for (var t : r.getData().getOrderList()) {
-                try { var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), toOrder(t));
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else if (sr.getCode() == 1800) upd++; else fail++;
-                } catch (Exception ex) { log.error("PDD订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, toOrder(t), "PDD", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "PDD", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "PDD:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullPddOrderDetail(OShop shop, String orderId, long begin) {
         var p = kit.chk(shop, 300); if (p == null) return kit.err(shop, "ORDER", "校验失败", begin);
         try {
             var r = PddOrderApiHelper.pullOrderDetail(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), orderId);
-            if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), toOrder(r.getData()));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
+            return kit.finishSingleOrder(shop, "PDD", orderId, "{orderId:" + orderId + "}", begin, toOrder(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "PDD detail:" + ex.getMessage(), begin); }
     }
     private ShopOrder toOrder(com.aierp.open.pdd.model.Order t) {
         ShopOrder o = new ShopOrder(); o.setPlatformType("PDD"); o.setOrderId(t.getOrderSn());
         o.setOrderTime(kit.ts(t.getCreatedTime())); o.setUpdateTime(kit.ts(t.getUpdatedAt()));
-        o.setOrderTimeText(t.getCreatedTime()); o.setOrderStatus(t.getOrderStatus()); o.setRefundStatus(t.getRefundStatus());
+        o.setOrderTimeText(t.getCreatedTime()); o.setOrderStatus(PlatformRefundStatusMapper.pddOrderStatus(t.getOrderStatus())); o.setPlatformOrderStatus(String.valueOf(t.getOrderStatus())); o.setRefundStatus(t.getRefundStatus());
         o.setGoodsAmount(kit.fen(t.getGoodsAmount())); o.setOrderAmount(kit.fen(t.getPayAmount())); o.setFreight(kit.fen(t.getPostage()));
         o.setPaymentAmount(kit.fen(t.getPayAmount())); o.setPayTime(kit.ts(t.getPayTime())); o.setPaymentMethod(t.getPayType());
         o.setDiscountAmount(kit.fen(t.getDiscountAmount())); o.setSellerDiscount(kit.fen(t.getSellerDiscount())); o.setPlatformDiscount(kit.fen(t.getPlatformDiscount()));
@@ -113,7 +110,8 @@ public class PddShopPull {
         List<ShopOrderItem> items = new ArrayList<>();
         if (t.getItemList() != null) for (var it : t.getItemList()) {
             ShopOrderItem i = new ShopOrderItem(); i.setOrderId(t.getOrderSn());
-            i.setProductId(String.valueOf(it.getGoodsId())); i.setSkuId(String.valueOf(it.getSkuId()));
+            Object gidObj = it.getGoodsId(); Object skuObj = it.getSkuId();
+            i.setProductId(gidObj == null ? null : String.valueOf(gidObj)); i.setSkuId(skuObj == null ? null : String.valueOf(skuObj));
             i.setTitle(it.getGoodsName()); i.setImg(it.getGoodsImg()); i.setQuantity(it.getGoodsCount());
             i.setSalePrice(kit.fen(it.getGoodsPrice())); i.setOuterProductId(it.getOuterGoodsId());
             i.setOuterSkuId(it.getOuterId()); i.setSkuName(it.getGoodsSpec()); i.setOrderTime(o.getOrderTime());
@@ -122,6 +120,7 @@ public class PddShopPull {
         o.setItems(items);
         // saveOrder 需要这些默认值
         o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     public ResultVo<String> pullPddRefund(OShop shop, long begin) {
@@ -135,28 +134,34 @@ public class PddShopPull {
             var r = PddRefundApiHelper.pullRefundList(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), ss, ee, 1, 20);
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var rf : r.getList()) {
-                try { var rr = kit.shopRefundService.saveRefund(shop.getId(), toRefund(rf));
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { fail++; log.error("PDD退款保存失败", ex); }
+                Long id = kit.saveAndSyncRefund(shop, toRefund(rf), "PDD", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "PDD", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "PDD:" + ex.getMessage(), begin); }
     }
     private ShopRefund toRefund(com.aierp.open.pdd.model.AfterSale rf) {
         ShopRefund r = new ShopRefund(); r.setPlatformType("PDD");
-        r.setAfterId(rf.getId() == null ? null : rf.getId().toString()); r.setType(rf.getAfterSalesType());
-        r.setStatus(rf.getAfterSalesStatus()); r.setOrderId(rf.getOrderSn());
+        r.setAfterId(rf.getId() == null ? null : rf.getId().toString());
+        r.setType(PlatformRefundStatusMapper.pddType(rf.getAfterSalesType()));
+        int st = PlatformRefundStatusMapper.pddStatus(rf.getAfterSalesStatus());
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rf.getAfterSalesStatus()));
+        r.setStatusName(PlatformRefundStatusMapper.truncate(PlatformRefundStatusMapper.pddStatusLabel(rf.getAfterSalesStatus()), 34));
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
+        r.setOrderId(rf.getOrderSn());
         r.setOrderAmount(kit.fen(rf.getOrderAmount()));
         r.setProductId(rf.getGoodsId() == null ? null : rf.getGoodsId().toString());
         r.setGoodsName(rf.getGoodsName()); r.setGoodsImage(rf.getGoodImage()); r.setSkuId(rf.getSkuId());
-        r.setCount(rf.getGoodsNumber()); r.setRefundAmount(kit.fen(rf.getRefundAmount()));
+        int cnt = rf.getGoodsNumber() != null && rf.getGoodsNumber() > 0 ? rf.getGoodsNumber() : 1;
+        r.setCount(cnt); r.setSellCount(cnt); r.setRefundAmount(kit.fen(rf.getRefundAmount()));
         r.setReturnWaybillId(rf.getTrackingNumber()); r.setReturnDeliveryName(rf.getShippingName());
         r.setCreateTime(kit.ts(rf.getCreatedTime())); r.setUpdateTime(kit.ts(rf.getUpdatedTime()));
         r.setReason(rf.getAfterSaleReason()); r.setOuterId(rf.getOuterId());
         r.setGoodsPrice(kit.fen(rf.getGoodsPrice())); r.setDisputeRefundStatus(rf.getDisputeRefundStatus());
+        r.setUserShipStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
     }
     public ResultVo<String> pullPddRefundDetail(OShop shop, String afterId, long begin) {
@@ -164,10 +169,8 @@ public class PddShopPull {
         try {
             var r = PddRefundApiHelper.pullRefundDetil(p.getAppKey(), p.getAppSecret(), p.getAccessToken(), afterId, null);
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), "{afterId:" + afterId + "}", begin);
-            var rr = kit.shopRefundService.saveRefund(shop.getId(), toRefund(r.getData()));
-            if (rr.getData() != null) kit.shopSyncService.syncRefund(rr.getData());
-            kit.logMsg(shop, "REFUND", "{afterId:" + afterId + "}", "{}", begin);
-            return ResultVo.success("售后[" + afterId + "]同步完成");
+            if (r.getData() == null) return kit.errLog(shop, "REFUND", "平台返回空售后详情", "{afterId:" + afterId + "}", begin);
+            return kit.finishSingleRefund(shop, "PDD", afterId, "{afterId:" + afterId + "}", begin, toRefund(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "REFUND", "PDD detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullPddGoods(OShop shop, Integer pullType, long begin) {
@@ -196,6 +199,14 @@ public class PddShopPull {
             if (!StringUtils.hasText(sg.getOuterProductId()) && StringUtils.hasText(s.getOuterGoodsId())) sg.setOuterProductId(s.getOuterGoodsId());
         }
         sg.setSkuList(skuList); return sg;
+    }
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
     }
 
 }

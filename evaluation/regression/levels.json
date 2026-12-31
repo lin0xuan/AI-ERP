@@ -26,6 +26,8 @@
     "ChatChartTest",
     "VendorSupplyServiceTest",
     "AiTraceServiceTest",
-    "JwtAnonymousPathsTest"
+    "JwtAnonymousPathsTest",
+    "PlatformRefundMappingContractTest",
+    "ShopRefundStateMachineIntegrationTest"
   ]
 }

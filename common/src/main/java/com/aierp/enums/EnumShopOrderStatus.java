@@ -15,7 +15,7 @@ public enum EnumShopOrderStatus {
     PART_SHIP("部分发货", "PART_SHIP",101),
     SHIPPED("已发货", "SHIPPED",2),
     COMPLETE("已完成", "COMPLETE",3),
-    CANCEL("已取消", "COMPLETE",11),
+    CANCEL("已取消", "CANCEL",11),
     REFUND("退款中", "REFUND",12),
     CLOSED("已关闭", "CLOSED",13),
     WAIT_PAY("待付款", "WAIT_PAY",21),

@@ -1,6 +1,8 @@
 package com.aierp.erp.pull;
 
 import com.aierp.common.ResultVo;
+import com.aierp.enums.PlatformRefundStatusMapper;
+import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.common.api.ShopApiParams;
 import com.aierp.erp.mq.MqConsumer;
 import com.aierp.erp.service.ShopApiCommon;
@@ -79,15 +81,12 @@ public class KwaiShopPull {
             var r = KwaiOrderApiHelper.pullOrderList(p.getAppKey(), p.getAppSecret(), p.getAppSecret(), p.getAccessToken(), stMs, etMs);
             if (r.getCode() != 0) return kit.errLog(shop, "ORDER", r.getMsg(), pp, begin);
             int ins = 0, upd = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var t : r.getList()) {
-                try { ShopOrder o = kwaiOrder(t);
-                    var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), o);
-                    if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-                    if (sr.getCode() == 0) ins++; else upd++;
-                } catch (Exception ex) { log.error("KWAI订单保存失败", ex); fail++; }
+                int res = kit.saveAndSyncOrder(shop, kwaiOrder(t), "KWAI", firstErr);
+                if (res == 1) ins++; else if (res == 2) upd++; else fail++;
             }
-            kit.logMsg(shop, "ORDER", pp, "{ins:" + ins + ",upd:" + upd + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "，更新" + upd + "，失败" + fail);
+            return kit.finishOrderBatch(shop, "KWAI", pp, begin, ins, upd, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "ORDER", "KWAI:" + ex.getMessage(), begin); }
     }
     private ShopOrder kwaiOrder(JSONObject t) {
@@ -95,7 +94,9 @@ public class KwaiShopPull {
         o.setOrderId(t.getString("orderId"));
         o.setOrderTime(t.getLong("createTime") != null ? t.getLong("createTime") / 1000 : null);
         o.setUpdateTime(t.getLong("updateTime") != null ? t.getLong("updateTime") / 1000 : null);
-        o.setOrderStatus(t.getIntValue("orderStatus") != 0 ? t.getIntValue("orderStatus") : 1);
+        Integer rawOrderStatus = t.getInteger("orderStatus");
+        o.setPlatformOrderStatus(rawOrderStatus == null ? null : String.valueOf(rawOrderStatus));
+        o.setOrderStatus(PlatformRefundStatusMapper.kwaiOrderStatus(rawOrderStatus));
         // 订单金额(分)
         JSONObject orderDetail = t.getJSONObject("orderDetail");
         if (orderDetail != null) {
@@ -121,11 +122,16 @@ public class KwaiShopPull {
             ShopOrderItem si = new ShopOrderItem(); si.setOrderId(t.getString("orderId"));
             si.setProductId(it.getString("productId")); si.setSkuId(it.getString("skuId"));
             si.setTitle(it.getString("name")); si.setImg(it.getString("pictureUrl"));
-            si.setQuantity(it.getIntValue("count")); si.setSalePrice(it.getIntValue("price") / (it.getIntValue("count") > 0 ? it.getIntValue("count") : 1));
+            Integer lineCount = it.getInteger("count");
+            int cntSafe = lineCount != null && lineCount > 0 ? lineCount : 1;
+            Integer linePrice = it.getInteger("price");
+            int totalFen = linePrice != null ? linePrice : 0;
+            si.setQuantity(cntSafe); si.setSalePrice(totalFen / cntSafe); si.setItemAmount(totalFen);
             si.setOrderTime(o.getOrderTime()); items.add(si);
         }
         o.setItems(items);
         o.setOrderType(0); o.setOrderMode(0); o.setErpShipStatus(0); o.setConfirmStatus(0);
+        finalizeItems(o);
         return o;
     }
     public ResultVo<String> pullKwaiOrderDetail(OShop shop, String orderId, long begin) {
@@ -133,10 +139,7 @@ public class KwaiShopPull {
         try {
             var r = KwaiOrderApiHelper.pullOrderDetail(p.getAppKey(), p.getAppSecret(), p.getAppSecret(), p.getAccessToken(), orderId);
             if (r.getCode() != 0 || r.getData() == null) return kit.errLog(shop, "ORDER", r.getMsg(), "{orderId:" + orderId + "}", begin);
-            var sr = kit.shopOrderService.saveOrder(shop.getId(), shop.getMerchantId(), shop.getType(), kwaiOrder(r.getData()));
-            if (sr.getData() != null && sr.getData() > 0) kit.shopSyncService.syncOrder(sr.getData());
-            kit.logMsg(shop, "ORDER", "{orderId:" + orderId + "}", "{}", begin);
-            return ResultVo.success("订单[" + orderId + "]同步完成");
+            return kit.finishSingleOrder(shop, "KWAI", orderId, "{orderId:" + orderId + "}", begin, kwaiOrder(r.getData()), new StringBuilder());
         } catch (Exception ex) { return kit.err(shop, "ORDER", "KWAI detail:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullKwaiRefund(OShop shop, long begin) {
@@ -151,14 +154,12 @@ public class KwaiShopPull {
             var r = KwaiRefundApiHelper.pullRefundList(p.getAppKey(), p.getAppSecret(), p.getAppSecret(), p.getAccessToken(), stMs, etMs);
             if (r.getCode() != 0) return kit.errLog(shop, "REFUND", r.getMsg(), pp, begin);
             int ins = 0, fail = 0;
+            StringBuilder firstErr = new StringBuilder();
             if (r.getList() != null) for (var rf : r.getList()) {
-                try { var rr = kit.shopRefundService.saveRefund(shop.getId(), kwaiRefund(rf));
-                    if (rr.getData() != null) { kit.shopSyncService.syncRefund(rr.getData()); ins++; } else fail++;
-                } catch (Exception ex) { log.error("KWAI退款保存失败", ex); fail++; }
+                Long id = kit.saveAndSyncRefund(shop, kwaiRefund(rf), "KWAI", firstErr);
+                if (id != null) ins++; else fail++;
             }
-            if (fail == 0) kit.upsertLt(shop.getId(), "REFUND", et, lt);
-            kit.logMsg(shop, "REFUND", pp, "{ins:" + ins + ",fail:" + fail + "}", begin);
-            return ResultVo.success("成功，新增" + ins + "条");
+            return kit.finishRefundBatch(shop, "REFUND", "KWAI", pp, et, lt, begin, ins, fail, firstErr);
         } catch (Exception ex) { return kit.err(shop, "REFUND", "KWAI:" + ex.getMessage(), begin); }
     }
     public ResultVo<String> pullKwaiRefundDetail(OShop shop, String afterId, long begin) {
@@ -168,20 +169,35 @@ public class KwaiShopPull {
         ShopRefund r = new ShopRefund(); r.setPlatformType("KWAI");
         r.setAfterId(rf.getString("refundId") != null ? rf.getString("refundId") : rf.getString("id"));
         r.setOrderId(rf.getString("orderId"));
-        r.setType(rf.getIntValue("refundType"));
-        r.setStatus(rf.getIntValue("refundStatus"));
+        r.setType(PlatformRefundStatusMapper.kwaiType(rf.getInteger("refundType")));
+        Integer rawStatus = rf.getInteger("refundStatus");
+        int st = PlatformRefundStatusMapper.kwaiStatus(rawStatus);
+        r.setStatus(st);
+        r.setStatusCode(PlatformRefundStatusMapper.codeOrUnknown(rawStatus));
+        r.setStatusName(PlatformRefundStatusMapper.truncate(PlatformRefundStatusMapper.kwaiStatusLabel(rawStatus), 34));
+        r.setRefundStatus(PlatformRefundStatusMapper.omsRefundStatus(st));
         r.setRefundAmount(rf.getIntValue("refundAmount"));
         r.setReason(rf.getString("reason"));
         r.setCreateTime(rf.getLong("createTime") != null ? rf.getLong("createTime") / 1000 : null);
         r.setUpdateTime(rf.getLong("updateTime") != null ? rf.getLong("updateTime") / 1000 : null);
+        int cnt = 1;
+        int orderAmt = 0;
         JSONObject itemInfo = rf.getJSONObject("itemInfo");
         if (itemInfo != null) {
             r.setProductId(itemInfo.getString("productId"));
             r.setGoodsName(itemInfo.getString("productName"));
             r.setSkuId(itemInfo.getString("skuId"));
-            r.setCount(itemInfo.getIntValue("count"));
-            r.setGoodsPrice(itemInfo.getIntValue("price"));
+            Integer c = itemInfo.getInteger("count");
+            if (c != null && c > 0) cnt = c;
+            Integer price = itemInfo.getInteger("price");
+            if (price != null) {
+                r.setGoodsPrice(price);
+                orderAmt = price * cnt;
+            }
         }
+        if (orderAmt <= 0) orderAmt = r.getRefundAmount() != null ? r.getRefundAmount() : 0;
+        r.setCount(cnt); r.setSellCount(cnt); r.setOrderAmount(orderAmt);
+        r.setUserShipStatus(0); r.setDisputeRefundStatus(0); r.setOrderStatus("UNKNOWN");
         return r;
     }
     public ResultVo<String> pullKwaiGoods(OShop shop, long begin) {
@@ -216,5 +232,13 @@ public class KwaiShopPull {
         sg.setSkuList(skuList); return sg;
     }
 
+
+    private static void finalizeItems(ShopOrder o) {
+        if (o.getItems() == null) o.setItems(new ArrayList<>());
+        OrderItemNormalizer.normalizeItems(o);
+        for (ShopOrderItem it : o.getItems()) {
+            if (it != null && it.getRefundStatus() == null) it.setRefundStatus(1);
+        }
+    }
 
 }
