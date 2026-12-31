@@ -124,3 +124,13 @@ ai:
     embedding-model: ${AI_MEMORY_EMBEDDING_MODEL:}
     embedding-endpoint: ${AI_MEMORY_EMBEDDING_ENDPOINT:}
     embedding-api-key: ${AI_MEMORY_EMBEDDING_API_KEY:}
+
+# 系统基础参数：未配置时验证码回退 math，文件上传根目录默认 ${user.dir}/uploads（可用 AIERP_PROFILE / AIERP_CAPTCHA_TYPE 覆盖）
+aierp:
+  name: ai-erp
+  version: 4.1.0
+  copyright-year: 2026
+  demo-enabled: false
+  profile: ${AIERP_PROFILE:${user.dir}/uploads}
+  address-enabled: false
+  captcha-type: ${AIERP_CAPTCHA_TYPE:math}

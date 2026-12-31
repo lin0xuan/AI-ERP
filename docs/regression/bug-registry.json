@@ -1740,7 +1740,7 @@
       "title": "FmsExpense 实体写 DDL 不存在的 created_time/created_by/updated_time 列导致 CRUD SQL 报错、updateExpense 空列表不清明细、approveExpense/payExpense 丢弃审批人支付人且非原子更新",
       "symptom": "fms_expense DDL 真实列是 create_by/create_time/update_by/update_time 与 approver/approval_time/approval_remark/payer，而 FmsExpense 实体却声明 createdBy/createdTime/updatedTime（映射 created_time 等不存在列），addExpense/updateExpense 在真实表上抛 Column \"created_time\" not found；updateExpense 仅在 items 非空且 size>0 时更新明细且从不更新 order_count，传空列表不清旧明细；queryPageList 按 created_time 排序报错；approveExpense/payExpense 先 getById 再 updateById 非原子（并发重复审批/重复支付），且不写 approver/approval_time/payer 字段。",
       "trigger": "在真实 fms_expense 表（非手写宽松 H2 表）上新增、分页查询、修改或清空费用明细，或 8 线程并发调用 approveExpense/payExpense 审批/支付同一单据。",
-      "fixCommit": "working-tree",
+      "fixCommit": "06ec0e5",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1757,7 +1757,7 @@
       "title": "ErpSalesAfter 误写 @TableName offline_refund 注释且缺显式表名注解、映射不存在的 shop_type 列、merchantId 用 Integer 溢出 bigint、javadoc 错写 OfflineRefund",
       "symptom": "erp_sales_after 真实表含 merchant_id bigint NOT NULL 而无 shop_type 列；ErpSalesAfter 未显式声明 @TableName（靠驼峰默认推导），类注释误写 @TableName offline_refund，实体保留 shopType（MP 默认映射为 shop_type 导致查询/插入报未知列），merchantId 为 Integer（>2147483647 的 bigint 商户 ID 溢出）；ErpSalesOrderAfterMapper 的 @Entity 仍写 com.aierp.model.entity.OfflineRefund，ErpSalesAfterService/ServiceImpl/Mapper javadoc 均误写 offline_refund 线下渠道退款表。",
       "trigger": "通过 ErpSalesOrderAfterMapper 查询或写入 erp_sales_after（MP 生成含 shop_type 的 SQL）、merchant_id 超过 21.47 亿，或维护人员按错误 javadoc 误判实体对应表。",
-      "fixCommit": "working-tree",
+      "fixCommit": "06ec0e5",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1773,7 +1773,7 @@
       "title": "OOrderMapper 保留 getTaoOrderDiscount/getJdOrderDiscount 查询不存在表 oms_tao_order_promotion/oms_jd_order_coupon 及无调用方 OOrderService.queryDetailAndCouponById",
       "symptom": "OOrderMapper.xml 定义 DiscountResultMap、getTaoOrderDiscount（FROM oms_tao_order_promotion）、getJdOrderDiscount（FROM oms_jd_order_coupon）两段 SQL 及对应 Mapper 接口方法，但库中根本没有这两张表（当前优惠/促销模型未使用它们）；OOrderService.queryDetailAndCouponById 调用它们填充 OrderDiscountVo，但全仓无任何调用方（死链），一旦被调用即抛表不存在 SQL 异常。",
       "trigger": "任何代码调用 OOrderService.queryDetailAndCouponById 或 OOrderMapper.getTaoOrderDiscount/getJdOrderDiscount。",
-      "fixCommit": "working-tree",
+      "fixCommit": "06ec0e5",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1787,7 +1787,7 @@
       "title": "o_goods_inventory_lock/o_goods_inventory_transfer 无正式建表 DDL、锁释放/过期释放非原子或空实现、调拨状态 4/5 撞码且取消不区分状态释放不全",
       "symptom": "docs/qihang-erp.sql 与 docs/migrations 均无 o_goods_inventory_lock 和 o_goods_inventory_transfer 建表语句，docker-compose 也不初始化这两张表（相关 Mapper/Service 成为无法落库的半成品）；GoodsInventoryLockServiceImpl.releaseLock 先 getOne 再 updateById 无状态条件（8 线程并发释放同一锁返回 8 个 true），autoReleaseExpiredLocks 只构造空 QueryWrapper 完全不执行 SQL，临时锁 sourceType=2 不设 expire_time，addLock/lockInventory 不校验数量也不写 created_time；GoodsInventoryTransfer 无状态常量且注释口径 4=已完成/5=已取消 与代码 confirmOutbound 设 4、confirmInbound 设 5、cancelTransfer 无条件设 5 严重撞码，并发 approveTransfer 先锁库后更新可重复审批生成多把锁，confirmOutbound 不释放库存锁，cancelTransfer 对已驳回/已出库/已完成单也能取消且已批准取消只释放 getOne 单条锁。",
       "trigger": "在全新数据库（基线导入或 docker-compose 初始化）使用库存锁定或调拨服务，或对同一锁/调拨单并发执行释放、审批、取消操作。",
-      "fixCommit": "working-tree",
+      "fixCommit": "06ec0e5",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1806,7 +1806,7 @@
       "title": "ORefundService.addSaleOrderAfter 全链无 Controller 映射且无前端有效入口，前端仍导出 404 死链 API，ORefund.status 注释保留废弃 10001 状态码",
       "symptom": "ORefundService/ORefundServiceImpl 保留 addSaleOrderAfter（硬编码 setStatus 逻辑并独占注入 erpSalesOrderMapper/erpSalesOrderItemMapper 两个 Mapper 字段），但后端无任何 Controller Mapping 到 /refund/addSaleOrderAfter（外部调用 404）；vue3/src/api/refund/refund.ts 仍导出 addSaleOrderAfter 请求函数指向 404 URL；ORefund.java status 字段 javadoc 仍大篇幅写废弃的 10001~10094 状态码，与现行 0~4 口径并存误导开发（ORefundServiceImpl 中曾出现 setStatus(10001) 式旧编码）。",
       "trigger": "前端或脚本调用 /api/erp-api/refund/addSaleOrderAfter（404），或开发者按过时 javadoc 写入平台原始 10001 状态码污染统一售后状态机。",
-      "fixCommit": "working-tree",
+      "fixCommit": "06ec0e5",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1820,13 +1820,97 @@
       "title": "IPollableService 零实现零调用却由 SchedulingConfiguration 静态持有 ApplicationContext 维护动态刷新，孤儿 PddOrder 无 Mapper/Service，主源码残留可执行 printStackTrace",
       "symptom": "common 模块 SchedulingConfiguration 实现 ApplicationContextAware/SchedulingConfigurer，用 static ApplicationContext appCtx 和 scheduledTaskHolder 维护 refresh() 动态注册 IPollableService 的 cron 任务，但全仓 IPollableService 0 个实现类、0 处外部调用（纯骨架死代码，且静态 appCtx 在多上下文测试或热部署下易串容器）；model 模块 PddOrder.java（@TableName oms_pdd_order）除自身外全仓 0 引用、无对应 Mapper/Service；erp-api InventorySalesAnalyzer 与 service ExcelUtil 在 catch 块里调用 e.printStackTrace() 直写 stderr 绕过统一日志框架。",
       "trigger": "代码扫描或误调 SchedulingConfiguration.refresh() 时触发死骨架逻辑与静态上下文耦合；InventorySalesAnalyzer 分析异常或 ExcelUtil 导出异常时堆栈打印到 stdout/stderr 而非 SLF4J 日志文件（无 traceId、难采集）。",
-      "fixCommit": "working-tree",
+      "fixCommit": "06ec0e5",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
         { "type": "junit", "class": "com.aierp.erp.inventory.InventoryLockAndTransferProductionStateTest", "method": "orphanPollableInterfaceRemovedSchedulingConfigHasNoSchedulerBeansAndPrintStackTraceCleaned" }
       ],
       "notes": "删除零实现零调用的 IPollableService.java 和孤儿实体 PddOrder.java；SchedulingConfiguration 精简为仅保留 @Configuration @EnableScheduling @EnableAsync 的纯配置类，移除 SchedulingConfigurer/ApplicationContextAware、static appCtx、refresh() 等死动态调度代码，不声明任何 taskExecutor/taskScheduler Bean（线程池统一由 10B 新增的 SchedulerPoolConfig 管理）；测试用 AnnotationConfigApplicationContext 并设置 setAllowBeanDefinitionOverriding(false)，同时注册 SchedulingConfiguration 与 SchedulerPoolConfig 验证容器启动成功无 Bean 冲突且默认 taskScheduler 前缀为 erp-scheduler-。InventorySalesAnalyzer 改为 SLF4J LoggerFactory log.error(\"库存销售分析执行失败\", e)，ExcelUtil 合并为 log.error(\"导出Excel异常\", e) 保留完整堆栈；清理后非 open-sdk 主源码可执行 .printStackTrace( 调用为 0（open-sdk 第三方风格代码与注释内文本不在本次范围内）。"
+    },
+    {
+      "id": "BUG-114",
+      "module": "验证码缺省类型处理与生成失败缓存写入顺序（L3 真实环境实测发现）",
+      "title": "未配置 aierp.captcha-type 时 CaptchaController 生成 null 图片先写 Redis 再抛 image==null，导致验证码开启时全部用户无法登录",
+      "symptom": "application.yml 从未配置 aierp: 前缀（AiErpConfig.captchaType/profile 均为 null），CaptchaController.getCode 仅精确匹配小写 'math'/'char'，其余情况 image 与 code 保持 null；随后先调用 redisCache.setCacheObject 写入验证码再执行 ImageIO.write(null,'jpg',os) 抛 IllegalArgumentException('image == null!')，全局异常处理后响应 code=400 msg='image == null!' 且无 uuid，测试与客户端登录均报'验证码已失效'。",
+      "trigger": "全新数据库导入基线且 sys.account.captchaEnabled=true，而外部 config/application.yml 或环境变量未显式配置 aierp.captcha-type 时，GET /api/sys-api/captchaImage 即失败，登录 100% 不可用（L3 首轮实测 L3-3~L3-6 全部卡死在管理员登录，L3-7 因无数据同步保持 DEGRADED 失败）。配置写成 'CHAR'/' CHAR ' 或未知字符串时同样复现。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.auth.CaptchaProductionAvailabilityTest", "method": "captchaTypeNullStillProducesUsableMathCaptcha" },
+        { "type": "junit", "class": "com.aierp.erp.auth.CaptchaProductionAvailabilityTest", "method": "captchaTypeCaseAndWhitespaceNormalizedAndUnknownDefaultsSafely" },
+        { "type": "junit", "class": "com.aierp.erp.auth.CaptchaProductionAvailabilityTest", "method": "nullImageFailsCleanlyWithoutWritingBrokenCaptchaToRedis" }
+      ],
+      "notes": "三层防御：1) AiErpConfig 静态字段 captchaType 默认 'math'、profile 默认 ${user.dir}/uploads，application.yml 补齐显式 aierp 配置块（captcha-type 支持 ${AIERP_CAPTCHA_TYPE:math} 覆盖）；2) CaptchaController 对类型 trim().toLowerCase(Locale.ROOT)，非 'char' 一律回退 math，兼容带 @ 与不带 @ 的 math 文本；3) 先判断 image/code 非空并执行 ImageIO.write 编码成功确认字节非空后，才写 Redis 验证码键，图片生成失败返回明确 AjaxResult.error 绝不污染 Redis。修复后 L3 全链路 e2e 登录与验证码接口需实测验证。"
+    },
+    {
+      "id": "BUG-115",
+      "module": "Amazon SP-API 客户端路径编码、Token 缓存键碰撞与端点白名单（审计外官方契约核查）",
+      "title": "encodePath 将含 / 的 sellerSku 截断为第一段，accessToken 缓存键用 32 位 hashCode 碰撞导致跨卖家串 token，且拒绝官方 Sandbox 端点",
+      "symptom": "encodePath 通过 HttpUrl.get('https://placeholder/' + value).encodedPathSegments().get(0) 取首段路径：sellerSku 含 '/'（如 'ABC/RED'）时被静默截断为 'ABC'，库存更新发往错误 SKU。accessToken 缓存键为 clientId + ':' + Integer.toHexString(refreshToken.hashCode())：同一公开 SP-API 应用（同一 clientId）授权多个卖家时，不同 refreshToken 一旦发生 32 位 hashCode 碰撞即直接命中对方 access_token，跨店铺/跨卖家调用。normalizeEndpoint 仅放行 NA/EU/FE 三个生产域名，官方 sandbox.sellingpartnerapi-*.amazon.com 及本机回环测试端点均抛 IllegalArgumentException。",
+      "trigger": "卖家 SKU 带斜杠（服饰/组合装编码常见）执行库存同步；或同一 clientId 下两个卖家 refreshToken 哈希碰撞（Java 中 'Aa' 与 'BB' 哈希恒等，可确定性构造）并发访问 SP-API；或在店铺配置填写 Amazon 官方 Sandbox URL。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.open.amazon.AmazonSpApiClientContractTest", "method": "encodePathEncodesSlashInsideSkuAsSinglePathSegment" },
+        { "type": "junit", "class": "com.aierp.open.amazon.AmazonSpApiClientContractTest", "method": "tokenCacheDoesNotMixShopsWhenRefreshTokensShareHashCode" },
+        { "type": "junit", "class": "com.aierp.open.amazon.AmazonSpApiClientContractTest", "method": "endpointWhitelistSupportsOfficialSandboxAndLoopbackButRejectsCleartextRemote" },
+        { "type": "junit", "class": "com.aierp.open.amazon.AmazonSpApiClientContractTest", "method": "updateInventoryWithSlashInSellerSkuSendsFullEncodedSkuAndSucceedsWhenAccepted" }
+      ],
+      "notes": "encodePath 改用 OkHttp HttpUrl.Builder.addPathSegment(value) 生成单段编码（内部 '/' 编码为 %2F，订单号普通连字符不受影响）；token 缓存键改为 clientId + ':' + sha256Hex(refreshToken)；normalizeEndpoint 增加官方三个 sandbox 域名与本机回环 http（127.0.0.1/localhost/::1）支持，非回环明文 http:// 与非白名单 https:// 一律拒绝，保持防 SSRF 与防明文凭证泄露红线。测试以回环 HttpServer 验证真实 PATCH 请求路径 /listings/2021-08-01/items/SELLER1/ABC%2FRED 与 x-amz-access-token 请求头。"
+    },
+    {
+      "id": "BUG-116",
+      "module": "Amazon Listings 库存更新假成功（审计外官方契约核查）",
+      "title": "updateInventory 不检查 Listings HTTP 200 响应中的 status=INVALID 与 ERROR issues，Controller 直接包装为 success",
+      "symptom": "Amazon Listings Items 2021-08-01 patchListingsItem 在业务校验失败时返回 HTTP 200 + {'status':'INVALID','issues':[{'severity':'ERROR','code':...,'message':...}]}；AmazonSpApiClient.updateInventory 直接返回 execute 的 JSON，CrossBorderPlatformController.amazonInventory 无脑 return success(...)，前端收到 code=200 成功提示但平台库存实际未更新。",
+      "trigger": "Amazon 拒绝 fulfillment_availability 更新（如无效配送渠道、SKU 状态异常、属性校验不通过）返回 INVALID + ERROR issues 时调用 POST /api/oms-api/cross-border/amazon/inventory。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.open.amazon.AmazonSpApiClientContractTest", "method": "updateInventoryThrowsOnHttp200InvalidStatusAndErrorIssuesOverLoopbackHttp" },
+        { "type": "junit", "class": "com.aierp.open.amazon.AmazonSpApiClientContractTest", "method": "updateInventoryWithSlashInSellerSkuSendsFullEncodedSkuAndSucceedsWhenAccepted" }
+      ],
+      "notes": "新增 ensureInventoryUpdateSucceeded：当 status 非空且不属于 ACCEPTED/VALID、或 issues 中存在 severity=ERROR 项、或 errors 数组非空时抛出携带 status/code/message 的 IOException（由 Controller 既有 catch 转成 error(msg)）；ACCEPTED 且仅含 WARNING 的正常返回不误报。回环 HttpServer 实测 PATCH 返回 INVALID+ERROR 时抛 IOException 且包含 90220 原因，ACCEPTED+WARNING 正常通过。"
+    },
+    {
+      "id": "BUG-117",
+      "module": "Shopify GraphQL 2026-07 库存 CAS 契约与 userErrors 假成功（审计外官方契约核查）",
+      "title": "默认 2026-07 版本仍发送旧 compareQuantity/ignoreCompareQuantity 且漏必填 changeFromQuantity；setInventory/createFulfillment 忽略 userErrors 致业务失败被包装成功",
+      "symptom": "ShopifyAdminClient.DEFAULT_API_VERSION='2026-07'，但 setInventory 仍写 level.compareQuantity 与 input.ignoreCompareQuantity，完全不发 2026-07 起必填的 changeFromQuantity（官方明确：2026-07 起省略 changeFromQuantity 报错，跳过 CAS 需显式传 JSON null）。同时 graphql() 用 payload.toJSONString() 默认丢弃 Map 中 null 值；setInventory 与 createFulfillment 只检查顶层 errors 数组，完全不检查 data.<mutation>.userErrors（HTTP 200 业务拒绝标准通道），Controller 直接 success(...) 返回。",
+      "trigger": "使用默认版本 2026-07 调用 Shopify 库存同步（字段名不符合 2026-07 schema 或缺少必填 CAS 字段）；或库存乐观锁校验失败返回 CHANGE_FROM_QUANTITY_STALE、创建履约时行项已发货返回 fulfillmentCreate.userErrors 非空，接口均返回成功提示但平台实际未生效。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.open.shopify.ShopifyAdminClientContractTest", "method": "inventorySetQuantities202607SendsChangeFromQuantityAndOmitsLegacyFields" },
+        { "type": "junit", "class": "com.aierp.open.shopify.ShopifyAdminClientContractTest", "method": "inventorySetQuantities202607SerializesNullChangeFromQuantityExplicitly" },
+        { "type": "junit", "class": "com.aierp.open.shopify.ShopifyAdminClientContractTest", "method": "inventorySetQuantitiesUserErrorsRaiseIOExceptionInsteadOfFakeSuccess" },
+        { "type": "junit", "class": "com.aierp.open.shopify.ShopifyAdminClientContractTest", "method": "fulfillmentCreateUserErrorsRaiseIOExceptionAndSuccessStillPasses" }
+      ],
+      "notes": "apiVersion >= '2026-07'（格式正则已限定 20xx-(01|04|07|10) 可直接字典序比较）在 quantity level 写 changeFromQuantity（Integer 或 null）且不再发 compareQuantity/ignoreCompareQuantity；旧版本（如 2025-10）保留 legacy 字段兼容；graphql 请求体统一由 buildRequestBodyJson 以 JSONWriter.Feature.WriteMapNullValue 序列化保证 changeFromQuantity:null 与 null 变量显式下发。setInventory 与 createFulfillment 在返回前校验 resultNode 非空且 userErrors 为空（履约还要求 fulfillment 非 null），否则抛含 code/message 的 IOException。未给 fulfillmentCreate 的 userErrors 盲目增加可能不存在的 code 查询字段，仅兼容读取。"
+    },
+    {
+      "id": "BUG-118",
+      "module": "跨境拉单与商品同步解析、假成功与 SKU 落库（审计外官方契约核查）",
+      "title": "CrossBorderPullService 解析器不支持 searchOrders 实际调用的 v2026-01-01 字段/信封导致 0 订单；pullGoods 忽略 saveOrUpdateGoods 返回值且失败仍返回 success；Amazon 商品不生成 SKU 行",
+      "symptom": "1) amazon(shop).searchOrders/getOrder 调用 /orders/2026-01-01/...，官方响应分别为 {'orders':[{'orderId','createdTime','lastUpdatedTime','fulfillment':{'fulfillmentStatus'},'proceeds':{'grandTotal':{'amount'}}}...]} 与 {'order':{...}}；而 amazonOrders/collectOrders 仅认 AmazonOrderId/amazonOrderId（收集 0 条直接报'平台没有返回可识别的订单'），firstObject 在 getOrder 时回退外层 {'order':...} 包装节点；amazonOrder 时间只找 PurchaseDate/createdAt、金额只找 OrderTotal.Amount、状态只找 OrderStatus，且不解析 orderItems 与 recipient.deliveryAddress，不映射大写枚举 SHIPPED/CANCELLED 等。2) pullGoods 忽略 saveOrUpdateGoods 返回的 ResultVo，且 fail>0（甚至成功 0 失败 N）仍返回 ResultVo.success('商品同步完成...')，与 pullOrders fail>0 返回 fail 口径相反。3) amazonGoods 未构建 skuList，oms_shop_goods_sku 永远无行。",
+      "trigger": "配置 Amazon 店铺调用拉单（客户端固定走 v2026-01-01），真实报文返回后因解析器只认旧字段导致拉不到单或金额/时间/状态/地址/明细全空；调用商品同步时部分或全部保存抛异常或返回错误 ResultVo，接口仍返回 code=0 成功文案。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest", "method": "amazonV2026SearchOrdersParsedIntoCompleteShopOrder" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest", "method": "amazonV2026GetOrderEnvelopeUnwrappedAndMapped" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest", "method": "amazonV2026StatusEnumMappingAndCancelledTriggersRefundSync" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest", "method": "pullGoodsDoesNotReportSuccessWhenSaveReturnsErrorResultVo" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest", "method": "pullGoodsDoesNotReportSuccessWhenEveryItemThrows" },
+        { "type": "junit", "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest", "method": "amazonGoodsBuildsSkuRowsFromOfficialListingsItemFields" }
+      ],
+      "notes": "amazonOrders 优先按官方确定结构解包 orders 数组、{'order':{...}} 单对象与 v0 payload.Orders，collectOrders 递归兜底补认 orderId（匹配到订单对象即返回避免误收 associatedOrders 子项）；amazonOrder 双兼容 v2026（createdTime/lastUpdatedTime、fulfillment.fulfillmentStatus、proceeds.grandTotal.amount、recipient.deliveryAddress、orderItems[product.asin/sellerSku/title/price.unitPrice.amount, quantityOrdered, proceeds.proceedsTotal.amount]）与 v0（PurchaseDate/OrderTotal.Amount/OrderStatus/OrderItems）；amazonStatus 统一大写规范化同时映射 v0 CamelCase 与 v2026 下划线枚举；isRefunded 读取 fulfillment.fulfillmentStatus 并大小写不敏感匹配 Canceled/Cancelled 触发售后退款同步。pullGoods 校验 saveOrUpdateGoods 返回码==0 并在 fail>0 时返回非零 fail ResultVo（附失败数与首个原因），全成功才返回 success；amazonGoods 依据 fulfillmentAvailability（优先 DEFAULT channel）构建 skuList。注：amazon searchOrders 默认速率约 0.0056 rps（burst 20），多页深分页限流与定时游标节奏在总结中作为已知平台约束说明，不在无配额凭证下盲目循环拉取。"
     }
   ]
 }

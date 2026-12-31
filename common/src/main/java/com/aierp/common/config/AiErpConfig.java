@@ -25,13 +25,13 @@ public class AiErpConfig
     private boolean demoEnabled;
 
     /** 上传路径 */
-    private static String profile;
+    private static String profile = System.getProperty("user.dir") + "/uploads";
 
     /** 获取地址开关 */
     private static boolean addressEnabled;
 
     /** 验证码类型 */
-    private static String captchaType;
+    private static String captchaType = "math";
 
     public String getName()
     {

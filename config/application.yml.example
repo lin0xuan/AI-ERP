@@ -17,3 +17,7 @@ token:
 
 # 可选。模型配置页里保存的密钥优先生效，这里只作为 Spring AI 自动配置的占位。
 # DEEPSEEK_API_KEY 也可以直接用环境变量注入。
+
+# 可选。验证码类型 math（默认）或 char；不配置时安全回退 math，也可直接用环境变量 AIERP_CAPTCHA_TYPE 注入。
+# aierp:
+#   captcha-type: math

@@ -48,6 +48,6 @@
     "RoleDataScopeResidualCleanupTest",
     "FmsExpenseDdlAndStateIntegrationTest",
     "SalesAfterMappingAndDeadRefundApiTest",
-    "InventoryLockAndTransferProductionStateTest"
+    "InventoryLockAndTransferProductionStateTest", "CaptchaProductionAvailabilityTest", "AmazonSpApiClientContractTest", "ShopifyAdminClientContractTest", "CrossBorderPullContractTest"
   ]
 }

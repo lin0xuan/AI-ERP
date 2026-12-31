@@ -63,34 +63,59 @@ public class CaptchaController
 
         String capStr = null, code = null;
         BufferedImage image = null;
-        // 生成验证码
-        String captchaType = AiErpConfig.getCaptchaType();
-        if ("math".equals(captchaType))
-        {
-            String capText = captchaProducerMath.createText();
-            capStr = capText.substring(0, capText.lastIndexOf("@"));
-            code = capText.substring(capText.lastIndexOf("@") + 1);
-            image = captchaProducerMath.createImage(capStr);
-        }
-        else if ("char".equals(captchaType))
+        // 生成验证码：缺省(null)、大小写/空白差异及未知类型均安全回退 math，避免全新部署因未配置 aierp.captcha-type 无法登录
+        String rawType = AiErpConfig.getCaptchaType();
+        String captchaType = rawType == null ? "math" : rawType.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("char".equals(captchaType))
         {
             capStr = code = captchaProducer.createText();
-            image = captchaProducer.createImage(capStr);
+            if (capStr != null && !capStr.isEmpty())
+            {
+                image = captchaProducer.createImage(capStr);
+            }
+        }
+        else
+        {
+            String capText = captchaProducerMath.createText();
+            int at = capText == null ? -1 : capText.lastIndexOf("@");
+            if (at >= 0)
+            {
+                capStr = capText.substring(0, at);
+                code = capText.substring(at + 1);
+            }
+            else
+            {
+                capStr = capText;
+                code = capText;
+            }
+            if (capStr != null && !capStr.isEmpty())
+            {
+                image = captchaProducerMath.createImage(capStr);
+            }
         }
 
-        redisCache.setCacheObject(verifyKey, code, Constants.CAPTCHA_EXPIRATION, TimeUnit.MINUTES);
-        // 转换流信息写出
+        // 必须先成功编码出非空图片再写 Redis，避免验证码生成失败时在缓存中残留无法登录的脏键
+        if (image == null || code == null)
+        {
+            log.error("生成验证码失败：图片或答案为空, captchaType={}", captchaType);
+            return AjaxResult.error("验证码图片生成失败，请稍后重试");
+        }
         FastByteArrayOutputStream os = new FastByteArrayOutputStream();
         try
         {
-            ImageIO.write(image, "jpg", os);
+            if (!ImageIO.write(image, "jpg", os) || os.size() <= 0)
+            {
+                log.error("生成验证码失败：ImageIO 未输出有效 JPEG 数据");
+                return AjaxResult.error("验证码图片生成失败，请稍后重试");
+            }
         }
-        catch (IOException e)
+        catch (Exception e)
         {
             log.error("生成验证码图片失败: {}", e.toString());
             return AjaxResult.error("验证码图片生成失败，请稍后重试");
         }
 
+        redisCache.setCacheObject(verifyKey, code, Constants.CAPTCHA_EXPIRATION, TimeUnit.MINUTES);
         ajax.put("uuid", uuid);
         ajax.put("img", Base64.encode(os.toByteArray()));
         return ajax;

@@ -160,22 +160,34 @@ public class CrossBorderPullService {
             }
             int ok = 0;
             int fail = 0;
+            String firstErr = null;
             for (JSONObject node : products) {
                 try {
                     ShopGoods goods = shop.getType() == EnumShopType.SHOPIFY.getIndex()
                             ? shopifyGoods(node) : amazonGoods(node);
                     if (!StringUtils.hasText(goods.getProductId())) {
                         fail++;
+                        if (firstErr == null) firstErr = "平台商品缺少商品标识(sku/productId)";
                         continue;
                     }
-                    shopGoodsService.saveOrUpdateGoods(shop.getId(), shop.getMerchantId(), shop.getType(), goods);
+                    var savedGoods = shopGoodsService.saveOrUpdateGoods(shop.getId(), shop.getMerchantId(), shop.getType(), goods);
+                    if (savedGoods == null || savedGoods.getCode() != 0) {
+                        fail++;
+                        if (firstErr == null) firstErr = "商品保存失败:" + (savedGoods == null ? "无响应" : savedGoods.getMsg());
+                        continue;
+                    }
                     ok++;
                 } catch (Exception ex) {
                     fail++;
+                    if (firstErr == null) firstErr = ex.getMessage();
                 }
             }
-            log(shop, "GOODS", "{}", "{ok:" + ok + ",fail:" + fail + "}", begin);
-            return ResultVo.success("商品同步完成，成功" + ok + "，失败" + fail);
+            if (fail > 0) {
+                return fail(shop, "GOODS", "商品同步存在失败：成功" + ok + "，失败" + fail
+                        + (firstErr != null ? "；示例原因：" + firstErr : ""), begin);
+            }
+            log(shop, "GOODS", "{}", "{ok:" + ok + ",fail:0}", begin);
+            return ResultVo.success("商品同步完成，成功" + ok + "，失败0");
         } catch (Exception ex) {
             return fail(shop, "GOODS", ex.getMessage(), begin);
         }
@@ -217,16 +229,105 @@ public class CrossBorderPullService {
     }
 
     private ShopOrder amazonOrder(JSONObject node) {
-        String orderId = firstText(node, "AmazonOrderId", "amazonOrderId", "orderId", "id");
-        ShopOrder order = baseOrder("AMAZON", orderId, firstText(node, "PurchaseDate", "purchaseDate", "createdAt"),
-                firstText(node, "LastUpdateDate", "lastUpdateDate", "updatedAt"));
-        order.setOrderStatus(amazonStatus(firstText(node, "OrderStatus", "orderStatus", "status")));
-        String amount = firstText(node, "Amount", "amount");
-        JSONObject total = node.getJSONObject("OrderTotal");
-        if (total == null) total = node.getJSONObject("orderTotal");
-        if (total != null && total.getString("Amount") != null) amount = total.getString("Amount");
-        if (amount != null) order.setOrderAmount(fen(amount));
+        if (node == null) return baseOrder("AMAZON", null, null, null);
+        String orderId = firstText(node, "orderId", "AmazonOrderId", "amazonOrderId", "id");
+        ShopOrder order = baseOrder("AMAZON", orderId,
+                firstText(node, "createdTime", "PurchaseDate", "purchaseDate", "createdAt"),
+                firstText(node, "lastUpdatedTime", "LastUpdateDate", "lastUpdateDate", "updatedAt"));
+        String statusText = firstText(dig(node, "fulfillment"), "fulfillmentStatus");
+        if (statusText == null) statusText = firstText(node, "OrderStatus", "orderStatus", "status");
+        order.setOrderStatus(amazonStatus(statusText));
+
+        String amount = moneyText(dig(node, "proceeds", "grandTotal"));
+        if (amount == null) {
+            JSONObject total = node.getJSONObject("OrderTotal");
+            if (total == null) total = node.getJSONObject("orderTotal");
+            if (total != null) {
+                amount = firstText(total, "Amount", "amount");
+                if (amount == null) amount = moneyText(total.get("totalAmount"));
+            }
+        }
+        if (amount == null) amount = moneyText(node.get("amount"));
+        if (amount != null) {
+            try {
+                order.setOrderAmount(fen(amount));
+            } catch (Exception ignored) {
+                log.warn("Amazon 订单金额解析失败 orderId={} amount={}", orderId, amount);
+            }
+        }
+
+        JSONObject address = dig(node, "recipient", "deliveryAddress");
+        if (address == null) address = node.getJSONObject("ShippingAddress");
+        if (address != null) {
+            order.setReceiverName(firstText(address, "name", "Name"));
+            order.setReceiverPhone(firstText(address, "phone", "phoneNumber", "Phone"));
+            order.setProvince(firstText(address, "stateOrRegion", "StateOrRegion"));
+            order.setCity(firstText(address, "city", "City"));
+            String line1 = firstText(address, "addressLine1", "AddressLine1");
+            String line2 = firstText(address, "addressLine2", "AddressLine2");
+            String full = line1 == null ? line2 : (line2 == null ? line1 : line1 + " " + line2);
+            order.setAddress(full);
+        }
+
+        JSONArray itemNodes = node.getJSONArray("orderItems");
+        if (itemNodes == null) itemNodes = node.getJSONArray("OrderItems");
+        if (itemNodes != null) {
+            List<ShopOrderItem> items = new ArrayList<>();
+            for (int i = 0; i < itemNodes.size(); i++) {
+                JSONObject raw = itemNodes.getJSONObject(i);
+                if (raw == null) continue;
+                ShopOrderItem item = new ShopOrderItem();
+                item.setOrderId(order.getOrderId());
+                item.setSubOrderId(firstText(raw, "orderItemId", "OrderItemId"));
+                JSONObject product = raw.getJSONObject("product");
+                String asin = product != null ? firstText(product, "asin") : firstText(raw, "ASIN", "asin");
+                String sellerSku = product != null ? firstText(product, "sellerSku") : firstText(raw, "SellerSKU");
+                item.setProductId(asin != null ? asin : sellerSku);
+                item.setSkuId(sellerSku != null ? sellerSku : asin);
+                String title = product != null ? firstText(product, "title", "itemName") : null;
+                if (title == null) title = firstText(raw, "Title", "title");
+                item.setTitle(title);
+                Integer qty = raw.getInteger("quantityOrdered");
+                if (qty == null) qty = raw.getInteger("QuantityOrdered");
+                item.setQuantity(qty);
+
+                Integer unitFen = moneyFen(dig(product, "price", "unitPrice"));
+                Integer totalFen = moneyFen(dig(raw, "proceeds", "proceedsTotal"));
+                if (totalFen == null) {
+                    JSONObject itemPrice = raw.getJSONObject("ItemPrice");
+                    if (itemPrice != null) {
+                        String itemAmt = firstText(itemPrice, "Amount", "amount");
+                        if (itemAmt != null) {
+                            try { totalFen = fen(itemAmt); } catch (Exception ignored) { }
+                        }
+                    }
+                }
+                item.setSalePrice(unitFen != null ? unitFen
+                        : (totalFen != null && qty != null && qty > 0 ? (int) Math.round((double) totalFen / qty) : totalFen));
+                item.setItemAmount(totalFen != null ? totalFen
+                        : (unitFen != null && qty != null ? unitFen * qty : unitFen));
+                item.setOrderTime(order.getOrderTime());
+                items.add(item);
+            }
+            order.setItems(items);
+        }
         return order;
+    }
+
+    private static Integer moneyFen(JSONObject moneyNode) {
+        String text = moneyText(moneyNode);
+        if (text == null) return null;
+        try {
+            return fen(text);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String moneyText(Object node) {
+        if (node instanceof JSONObject obj) return obj.getString("amount");
+        if (node instanceof String s && !s.isBlank()) return s;
+        return null;
     }
 
     private ShopGoods shopifyGoods(JSONObject node) {
@@ -264,6 +365,36 @@ public class CrossBorderPullService {
             if (!StringUtils.hasText(goods.getTitle())) goods.setTitle(summary.getString("itemName"));
             if (!StringUtils.hasText(goods.getProductId())) goods.setProductId(summary.getString("asin"));
         }
+        // Listings 商品同步也必须生成 SKU 行，否则 SKU 库存无法写入 oms_shop_goods_sku
+        List<ShopGoodsSku> skus = new ArrayList<>();
+        String sellerSku = firstText(node, "sku", "sellerSku");
+        if (sellerSku != null || goods.getProductId() != null) {
+            ShopGoodsSku sku = new ShopGoodsSku();
+            String skuKey = sellerSku != null ? sellerSku : goods.getProductId();
+            sku.setSkuId(skuKey);
+            sku.setOuterSkuId(sellerSku);
+            sku.setSkuName(goods.getTitle());
+            sku.setProductId(goods.getProductId());
+            sku.setProductTitle(goods.getTitle());
+            sku.setImg(goods.getImg());
+            JSONArray availability = node.getJSONArray("fulfillmentAvailability");
+            if (availability != null) {
+                Integer defaultQty = null;
+                Integer anyQty = null;
+                for (int i = 0; i < availability.size(); i++) {
+                    JSONObject entry = availability.getJSONObject(i);
+                    if (entry == null || entry.getInteger("quantity") == null) continue;
+                    if (anyQty == null) anyQty = entry.getInteger("quantity");
+                    if ("DEFAULT".equals(entry.getString("fulfillmentChannelCode"))) {
+                        defaultQty = entry.getInteger("quantity");
+                        break;
+                    }
+                }
+                sku.setStockNum(defaultQty != null ? defaultQty : anyQty);
+            }
+            skus.add(sku);
+        }
+        goods.setSkuList(skus);
         return goods;
     }
 
@@ -325,12 +456,14 @@ public class CrossBorderPullService {
 
     private static int amazonStatus(String status) {
         if (status == null) return 1;
-        return switch (status) {
-            case "Pending", "PendingAvailability" -> 21;
-            case "Unshipped", "PartiallyShipped" -> "PartiallyShipped".equals(status) ? 101 : 1;
-            case "Shipped" -> 2;
-            case "Canceled", "Cancelled" -> 11;
-            case "InvoiceUnconfirmed" -> 3;
+        String normalized = status.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (normalized) {
+            case "PENDING", "PENDINGAVAILABILITY", "PENDING_AVAILABILITY" -> 21;
+            case "UNSHIPPED" -> 1;
+            case "PARTIALLYSHIPPED", "PARTIALLY_SHIPPED" -> 101;
+            case "SHIPPED" -> 2;
+            case "CANCELED", "CANCELLED", "UNFULFILLABLE" -> 11;
+            case "INVOICEUNCONFIRMED", "INVOICE_UNCONFIRMED" -> 3;
             default -> 1;
         };
     }
@@ -340,8 +473,9 @@ public class CrossBorderPullService {
             String financial = node.getString("displayFinancialStatus");
             return "REFUNDED".equals(financial) || "PARTIALLY_REFUNDED".equals(financial);
         }
-        String status = firstText(node, "OrderStatus", "orderStatus", "status");
-        return "Canceled".equals(status) || "Cancelled".equals(status);
+        String status = firstText(dig(node, "fulfillment"), "fulfillmentStatus");
+        if (status == null) status = firstText(node, "OrderStatus", "orderStatus", "status");
+        return "Canceled".equalsIgnoreCase(status) || "Cancelled".equalsIgnoreCase(status);
     }
 
     private static List<JSONObject> shopifyOrders(JSONObject payload) {
@@ -363,6 +497,34 @@ public class CrossBorderPullService {
 
     private static List<JSONObject> amazonOrders(JSONObject payload) {
         List<JSONObject> found = new ArrayList<>();
+        if (payload == null) return found;
+        // v2026-01-01 searchOrders 官方响应：{"orders":[...], "pagination":{...}}
+        JSONArray v2026Orders = payload.getJSONArray("orders");
+        if (v2026Orders != null) {
+            for (int i = 0; i < v2026Orders.size(); i++) {
+                JSONObject item = v2026Orders.getJSONObject(i);
+                if (item != null) found.add(item);
+            }
+            return found;
+        }
+        // v2026-01-01 getOrder 官方响应：{"order": {...}}
+        JSONObject single = payload.getJSONObject("order");
+        if (single != null) {
+            found.add(single);
+            return found;
+        }
+        // 兼容 v0 Orders 数组或直接 Order 对象
+        JSONArray legacy = payload.getJSONArray("Orders");
+        if (legacy == null && payload.getJSONObject("payload") != null) {
+            legacy = payload.getJSONObject("payload").getJSONArray("Orders");
+        }
+        if (legacy != null) {
+            for (int i = 0; i < legacy.size(); i++) {
+                JSONObject item = legacy.getJSONObject(i);
+                if (item != null) found.add(item);
+            }
+            return found;
+        }
         collectOrders(payload, found);
         return found;
     }
@@ -380,7 +542,7 @@ public class CrossBorderPullService {
 
     private static void collectOrders(Object node, List<JSONObject> found) {
         if (node instanceof JSONObject object) {
-            if (StringUtils.hasText(firstText(object, "AmazonOrderId", "amazonOrderId"))) {
+            if (StringUtils.hasText(firstText(object, "AmazonOrderId", "amazonOrderId", "orderId"))) {
                 found.add(object);
                 return;
             }

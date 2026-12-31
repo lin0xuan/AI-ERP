@@ -11,9 +11,13 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -94,8 +98,43 @@ public class AmazonSpApiClient {
         body.put("patches", JSONArray.of(patch));
         JSONObject query = new JSONObject();
         query.put("marketplaceIds", require(marketplaceId, "marketplaceId"));
-        return execute("PATCH", "/listings/2021-08-01/items/" + encodePath(sellerId)
+        JSONObject result = execute("PATCH", "/listings/2021-08-01/items/" + encodePath(sellerId)
                 + "/" + encodePath(sellerSku), query, body);
+        ensureInventoryUpdateSucceeded(result);
+        return result;
+    }
+
+    /** Listings Items 可能返回 HTTP 200 但 status=INVALID 或 issues 含 ERROR，必须识别为业务失败。 */
+    static void ensureInventoryUpdateSucceeded(JSONObject result) throws IOException {
+        if (result == null) {
+            throw new IOException("Amazon 库存更新失败: 响应内容为空");
+        }
+        String status = result.getString("status");
+        JSONArray issues = result.getJSONArray("issues");
+        StringBuilder reasons = new StringBuilder();
+        boolean hasErrorIssue = false;
+        if (issues != null) {
+            for (int i = 0; i < issues.size(); i++) {
+                JSONObject issue = issues.getJSONObject(i);
+                if (issue == null) continue;
+                if ("ERROR".equalsIgnoreCase(issue.getString("severity"))) {
+                    hasErrorIssue = true;
+                    if (reasons.length() > 0) reasons.append("; ");
+                    String code = issue.getString("code");
+                    if (code != null && !code.isBlank()) reasons.append(code).append(": ");
+                    reasons.append(issue.getString("message"));
+                }
+            }
+        }
+        JSONArray errors = result.getJSONArray("errors");
+        boolean hasErrorsArray = errors != null && !errors.isEmpty();
+        boolean statusInvalid = status != null && !status.isBlank()
+                && !"ACCEPTED".equalsIgnoreCase(status) && !"VALID".equalsIgnoreCase(status);
+        if (statusInvalid || hasErrorIssue || hasErrorsArray) {
+            String detail = reasons.length() > 0 ? reasons.toString()
+                    : (hasErrorsArray ? errors.toJSONString() : "status=" + status);
+            throw new IOException("Amazon 库存更新失败(status=" + status + "): " + abbreviate(detail));
+        }
     }
 
     /** Updates the shipment state for an Amazon order (MFN workflow). */
@@ -133,7 +172,8 @@ public class AmazonSpApiClient {
     }
 
     private String accessToken() throws IOException {
-        String key = clientId + ":" + Integer.toHexString(refreshToken.hashCode());
+        // 不能使用 String.hashCode()（32 位存在碰撞，会导致同 clientId 下不同卖家串用 access_token），改用 SHA-256 摘要
+        String key = clientId + ":" + sha256Hex(refreshToken);
         CachedToken cached = TOKENS.get(key);
         long now = Instant.now().getEpochSecond();
         if (cached != null && cached.expiresAt > now + 60) return cached.value;
@@ -159,15 +199,40 @@ public class AmazonSpApiClient {
     private static String normalizeEndpoint(String value) {
         String endpoint = value == null || value.isBlank() ? ENDPOINT_NA : value.trim();
         while (endpoint.endsWith("/")) endpoint = endpoint.substring(0, endpoint.length() - 1);
-        if (!endpoint.equals(ENDPOINT_NA) && !endpoint.equals(ENDPOINT_EU) && !endpoint.equals(ENDPOINT_FE)) {
-            throw new IllegalArgumentException("Unsupported Amazon SP-API endpoint");
+        if (endpoint.equals(ENDPOINT_NA) || endpoint.equals(ENDPOINT_EU) || endpoint.equals(ENDPOINT_FE)
+                || endpoint.equals("https://sandbox.sellingpartnerapi-na.amazon.com")
+                || endpoint.equals("https://sandbox.sellingpartnerapi-eu.amazon.com")
+                || endpoint.equals("https://sandbox.sellingpartnerapi-fe.amazon.com")) {
+            return endpoint;
         }
-        return endpoint;
+        // 仅放行本机回环 http 供隔离测试/本地联调；非回环明文 http 一律拒绝以防 refresh_token 泄露
+        if (isLoopbackHttp(endpoint)) {
+            return endpoint;
+        }
+        throw new IllegalArgumentException("Unsupported Amazon SP-API endpoint");
+    }
+
+    private static boolean isLoopbackHttp(String url) {
+        HttpUrl parsed = HttpUrl.parse(url);
+        if (parsed == null || !"http".equals(parsed.scheme())) return false;
+        String host = parsed.host();
+        return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
     }
 
     private static String encodePath(String value) {
-        return HttpUrl.get("https://placeholder/" + require(value, "path value"))
-                .encodedPathSegments().get(0);
+        String segment = require(value, "path value");
+        String encoded = Objects.requireNonNull(HttpUrl.parse("https://placeholder/"))
+                .newBuilder().addPathSegment(segment).build().encodedPath();
+        return encoded.startsWith("/") ? encoded.substring(1) : encoded;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("JDK missing SHA-256", e);
+        }
     }
 
     private static String require(String value, String name) {

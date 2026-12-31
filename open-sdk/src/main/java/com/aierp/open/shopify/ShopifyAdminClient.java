@@ -2,6 +2,7 @@ package com.aierp.open.shopify;
 
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
+import com.alibaba.fastjson2.JSONWriter;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -62,18 +63,25 @@ public class ShopifyAdminClient {
         level.put("inventoryItemId", gid("InventoryItem", inventoryItemId));
         level.put("locationId", gid("Location", locationId));
         level.put("quantity", Math.max(quantity, 0));
-        if (compareQuantity != null) level.put("compareQuantity", compareQuantity);
         JSONObject input = new JSONObject();
         input.put("name", "available");
         input.put("reason", "correction");
         input.put("referenceDocumentUri", referenceUri == null || referenceUri.isBlank()
                 ? "aierp://inventory-sync/" + UUID.randomUUID() : referenceUri);
-        input.put("ignoreCompareQuantity", compareQuantity == null);
+        // 2026-07 起官方要求每个 quantity 必须带 changeFromQuantity（显式 null 表示跳过 CAS），取代 compareQuantity/ignoreCompareQuantity
+        if (apiVersion.compareTo("2026-07") >= 0) {
+            level.put("changeFromQuantity", compareQuantity);
+        } else {
+            if (compareQuantity != null) level.put("compareQuantity", compareQuantity);
+            input.put("ignoreCompareQuantity", compareQuantity == null);
+        }
         input.put("quantities", JSONArray.of(level));
         JSONObject vars = new JSONObject();
         vars.put("input", input);
         vars.put("key", UUID.randomUUID().toString());
-        return graphql(mutation, vars);
+        JSONObject json = graphql(mutation, vars);
+        ensureNoUserErrors("Shopify 库存更新", resultNode(json, "inventorySetQuantities"), false);
+        return json;
     }
 
     public JSONObject fulfillmentOrders(String orderId) throws IOException {
@@ -94,19 +102,54 @@ public class ShopifyAdminClient {
         input.put("lineItemsByFulfillmentOrder", JSONArray.of(byOrder));
         input.put("notifyCustomer", notifyCustomer);
         input.put("trackingInfo", tracking);
-        return graphql(mutation, JSONObject.of("fulfillment", input));
+        JSONObject json = graphql(mutation, JSONObject.of("fulfillment", input));
+        ensureNoUserErrors("Shopify 创建履约", resultNode(json, "fulfillmentCreate"), true);
+        return json;
     }
 
-    public JSONObject graphql(String query, JSONObject variables) throws IOException {
+    static String buildRequestBodyJson(String query, JSONObject variables) {
         JSONObject payload = new JSONObject();
         payload.put("query", query);
         payload.put("variables", variables == null ? new JSONObject() : variables);
+        // GraphQL 变量与 changeFromQuantity 等字段允许显式 JSON null，默认省略 null 会导致必填键缺失
+        return payload.toJSONString(JSONWriter.Feature.WriteMapNullValue);
+    }
+
+    private static JSONObject resultNode(JSONObject envelope, String field) {
+        JSONObject data = envelope == null ? null : envelope.getJSONObject("data");
+        return data == null ? null : data.getJSONObject(field);
+    }
+
+    private static void ensureNoUserErrors(String label, JSONObject result, boolean requireFulfillment) throws IOException {
+        if (result == null) {
+            throw new IOException(label + "失败: Shopify 响应缺少对应的结果对象");
+        }
+        JSONArray userErrors = result.getJSONArray("userErrors");
+        if (userErrors != null && !userErrors.isEmpty()) {
+            StringBuilder detail = new StringBuilder();
+            int limit = Math.min(userErrors.size(), 3);
+            for (int i = 0; i < limit; i++) {
+                JSONObject ue = userErrors.getJSONObject(i);
+                if (ue == null) continue;
+                if (detail.length() > 0) detail.append("; ");
+                String code = ue.getString("code");
+                if (code != null && !code.isBlank()) detail.append('[').append(code).append("] ");
+                detail.append(ue.getString("message"));
+            }
+            throw new IOException(label + "失败(userErrors): " + abbreviate(detail.toString()));
+        }
+        if (requireFulfillment && result.getJSONObject("fulfillment") == null) {
+            throw new IOException(label + "失败: Shopify 未返回 fulfillment 对象");
+        }
+    }
+
+    public JSONObject graphql(String query, JSONObject variables) throws IOException {
         HttpUrl url = HttpUrl.get("https://" + shopDomain + "/admin/api/" + apiVersion + "/graphql.json");
         Request request = new Request.Builder().url(url)
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .header("X-Shopify-Access-Token", accessToken)
-                .post(RequestBody.create(payload.toJSONString(), JSON)).build();
+                .post(RequestBody.create(buildRequestBodyJson(query, variables), JSON)).build();
         try (Response response = HTTP.newCall(request).execute()) {
             String text = response.body() == null ? "" : response.body().string();
             if (!response.isSuccessful()) throw new IOException("Shopify HTTP " + response.code() + ": " + abbreviate(text));
