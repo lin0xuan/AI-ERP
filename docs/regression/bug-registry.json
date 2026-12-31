@@ -1834,7 +1834,7 @@
       "title": "未配置 aierp.captcha-type 时 CaptchaController 生成 null 图片先写 Redis 再抛 image==null，导致验证码开启时全部用户无法登录",
       "symptom": "application.yml 从未配置 aierp: 前缀（AiErpConfig.captchaType/profile 均为 null），CaptchaController.getCode 仅精确匹配小写 'math'/'char'，其余情况 image 与 code 保持 null；随后先调用 redisCache.setCacheObject 写入验证码再执行 ImageIO.write(null,'jpg',os) 抛 IllegalArgumentException('image == null!')，全局异常处理后响应 code=400 msg='image == null!' 且无 uuid，测试与客户端登录均报'验证码已失效'。",
       "trigger": "全新数据库导入基线且 sys.account.captchaEnabled=true，而外部 config/application.yml 或环境变量未显式配置 aierp.captcha-type 时，GET /api/sys-api/captchaImage 即失败，登录 100% 不可用（L3 首轮实测 L3-3~L3-6 全部卡死在管理员登录，L3-7 因无数据同步保持 DEGRADED 失败）。配置写成 'CHAR'/' CHAR ' 或未知字符串时同样复现。",
-      "fixCommit": "working-tree",
+      "fixCommit": "5740c9d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1850,7 +1850,7 @@
       "title": "encodePath 将含 / 的 sellerSku 截断为第一段，accessToken 缓存键用 32 位 hashCode 碰撞导致跨卖家串 token，且拒绝官方 Sandbox 端点",
       "symptom": "encodePath 通过 HttpUrl.get('https://placeholder/' + value).encodedPathSegments().get(0) 取首段路径：sellerSku 含 '/'（如 'ABC/RED'）时被静默截断为 'ABC'，库存更新发往错误 SKU。accessToken 缓存键为 clientId + ':' + Integer.toHexString(refreshToken.hashCode())：同一公开 SP-API 应用（同一 clientId）授权多个卖家时，不同 refreshToken 一旦发生 32 位 hashCode 碰撞即直接命中对方 access_token，跨店铺/跨卖家调用。normalizeEndpoint 仅放行 NA/EU/FE 三个生产域名，官方 sandbox.sellingpartnerapi-*.amazon.com 及本机回环测试端点均抛 IllegalArgumentException。",
       "trigger": "卖家 SKU 带斜杠（服饰/组合装编码常见）执行库存同步；或同一 clientId 下两个卖家 refreshToken 哈希碰撞（Java 中 'Aa' 与 'BB' 哈希恒等，可确定性构造）并发访问 SP-API；或在店铺配置填写 Amazon 官方 Sandbox URL。",
-      "fixCommit": "working-tree",
+      "fixCommit": "5740c9d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1867,7 +1867,7 @@
       "title": "updateInventory 不检查 Listings HTTP 200 响应中的 status=INVALID 与 ERROR issues，Controller 直接包装为 success",
       "symptom": "Amazon Listings Items 2021-08-01 patchListingsItem 在业务校验失败时返回 HTTP 200 + {'status':'INVALID','issues':[{'severity':'ERROR','code':...,'message':...}]}；AmazonSpApiClient.updateInventory 直接返回 execute 的 JSON，CrossBorderPlatformController.amazonInventory 无脑 return success(...)，前端收到 code=200 成功提示但平台库存实际未更新。",
       "trigger": "Amazon 拒绝 fulfillment_availability 更新（如无效配送渠道、SKU 状态异常、属性校验不通过）返回 INVALID + ERROR issues 时调用 POST /api/oms-api/cross-border/amazon/inventory。",
-      "fixCommit": "working-tree",
+      "fixCommit": "5740c9d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1882,7 +1882,7 @@
       "title": "默认 2026-07 版本仍发送旧 compareQuantity/ignoreCompareQuantity 且漏必填 changeFromQuantity；setInventory/createFulfillment 忽略 userErrors 致业务失败被包装成功",
       "symptom": "ShopifyAdminClient.DEFAULT_API_VERSION='2026-07'，但 setInventory 仍写 level.compareQuantity 与 input.ignoreCompareQuantity，完全不发 2026-07 起必填的 changeFromQuantity（官方明确：2026-07 起省略 changeFromQuantity 报错，跳过 CAS 需显式传 JSON null）。同时 graphql() 用 payload.toJSONString() 默认丢弃 Map 中 null 值；setInventory 与 createFulfillment 只检查顶层 errors 数组，完全不检查 data.<mutation>.userErrors（HTTP 200 业务拒绝标准通道），Controller 直接 success(...) 返回。",
       "trigger": "使用默认版本 2026-07 调用 Shopify 库存同步（字段名不符合 2026-07 schema 或缺少必填 CAS 字段）；或库存乐观锁校验失败返回 CHANGE_FROM_QUANTITY_STALE、创建履约时行项已发货返回 fulfillmentCreate.userErrors 非空，接口均返回成功提示但平台实际未生效。",
-      "fixCommit": "working-tree",
+      "fixCommit": "5740c9d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1899,7 +1899,7 @@
       "title": "CrossBorderPullService 解析器不支持 searchOrders 实际调用的 v2026-01-01 字段/信封导致 0 订单；pullGoods 忽略 saveOrUpdateGoods 返回值且失败仍返回 success；Amazon 商品不生成 SKU 行",
       "symptom": "1) amazon(shop).searchOrders/getOrder 调用 /orders/2026-01-01/...，官方响应分别为 {'orders':[{'orderId','createdTime','lastUpdatedTime','fulfillment':{'fulfillmentStatus'},'proceeds':{'grandTotal':{'amount'}}}...]} 与 {'order':{...}}；而 amazonOrders/collectOrders 仅认 AmazonOrderId/amazonOrderId（收集 0 条直接报'平台没有返回可识别的订单'），firstObject 在 getOrder 时回退外层 {'order':...} 包装节点；amazonOrder 时间只找 PurchaseDate/createdAt、金额只找 OrderTotal.Amount、状态只找 OrderStatus，且不解析 orderItems 与 recipient.deliveryAddress，不映射大写枚举 SHIPPED/CANCELLED 等。2) pullGoods 忽略 saveOrUpdateGoods 返回的 ResultVo，且 fail>0（甚至成功 0 失败 N）仍返回 ResultVo.success('商品同步完成...')，与 pullOrders fail>0 返回 fail 口径相反。3) amazonGoods 未构建 skuList，oms_shop_goods_sku 永远无行。",
       "trigger": "配置 Amazon 店铺调用拉单（客户端固定走 v2026-01-01），真实报文返回后因解析器只认旧字段导致拉不到单或金额/时间/状态/地址/明细全空；调用商品同步时部分或全部保存抛异常或返回错误 ResultVo，接口仍返回 code=0 成功文案。",
-      "fixCommit": "working-tree",
+      "fixCommit": "5740c9d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
