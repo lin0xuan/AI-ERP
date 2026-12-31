@@ -1918,7 +1918,7 @@
       "title": "JwtAuthenticationTokenFilter 同时被 @Component 扫描与 SecurityConfig @Bean 声明，在 Tomcat 外层 Servlet 链与 Spring Security 链双实例执行，导致一次性 SSE 票据首次 ?ticket= 连接也返回 401，且所有 Bearer 请求重复鉴权查库",
       "symptom": "JwtAuthenticationTokenFilter 类标注 @Component 且 SecurityConfig 又以 @Bean authenticationJwtTokenFilter() new 出第二个实例并 addFilterBefore 到 Spring Security 链，未配置禁用的 FilterRegistrationBean，Spring Boot 将两个不同实例（bean 名 jwtAuthenticationTokenFilter 与 authenticationJwtTokenFilter 不同，OncePerRequestFilter 的 ALREADY_FILTERED 属性键也不同）都注册进 Tomcat 外层链与 Security 链。真实 18088 后端现场核验：GET /api/erp-api/sse/notify_msg?ticket=<合法票据> 返回 HTTP 401 {'code':401,'msg':'未登录或登录状态已失效，请重新登录'}，后端日志仅打印一次 'SSE 一次性票据认证通过: userId=1' 且 Controller 的 'SSE 连接建立' 从未执行，Redis 票据键已被 GET+DEL 删除。",
       "trigger": "前端 vue3/src/layout/components/Navbar.vue 与 api/sys/message.ts 按新安全契约先调用 GET /api/erp-api/sse/ticket 再用 EventSource 携带 ?ticket= 订阅 /api/erp-api/sse/notify_msg 时 100% 复现：外层 Tomcat 链的第一个过滤器实例成功消费票据并放行，随后 Spring Security 链中的 SecurityContextHolderFilter 从空的 SecurityContextRepository 重设上下文，第二个过滤器实例再次执行 doFilterInternal 对同一票据二次 GET+DEL 得到 null，回退 Bearer 校验（EventSource 无法携带请求头）后返回 401。普通 Authorization Bearer 请求因凭证可重复使用未报错，但每次请求重复执行两次 JWT 解析、DB selectUserById 与 Redis 续期。",
-      "fixCommit": "working-tree",
+      "fixCommit": "bfcb68d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
