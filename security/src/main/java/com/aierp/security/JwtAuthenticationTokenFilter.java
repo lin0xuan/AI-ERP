@@ -18,7 +18,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -27,8 +26,9 @@ import java.nio.charset.StandardCharsets;
 /**
  * token 过滤器：仅接受 Authorization Bearer 请求头；SSE 订阅精确路径额外支持一次性短期票据 ?ticket=。
  * 匿名放行严格委托给 {@link SecurityWhitelist}。
+ * 生命周期约束：本过滤器不标注 @Component，仅由 {@link SecurityConfig} 单一 @Bean 提供并加入 Spring Security 链，
+ * 同时通过禁用的 FilterRegistrationBean 关闭 Tomcat 外层 Servlet 链自动注册，保证每个请求只执行一次。
  */
-@Component
 public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationTokenFilter.class);

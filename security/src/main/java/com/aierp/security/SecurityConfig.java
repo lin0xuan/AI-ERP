@@ -3,6 +3,7 @@ package com.aierp.security;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -57,6 +58,19 @@ public class SecurityConfig {
     @Bean
     public JwtAuthenticationTokenFilter authenticationJwtTokenFilter() {
         return new JwtAuthenticationTokenFilter();
+    }
+
+    /**
+     * 显式禁止 JwtAuthenticationTokenFilter 在 Tomcat 外层 Servlet 过滤器链中自动注册。
+     * 该过滤器只应进入 Spring Security 过滤器链（位于 SecurityContextHolderFilter 之后、UsernamePasswordAuthenticationFilter 之前），
+     * 否则外层与内层两个执行位置会重复鉴权并重复消费一次性 SSE 票据，导致合法 ?ticket= 请求在第二次消费时返回 401。
+     */
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationTokenFilter> jwtTokenFilterServletRegistration(JwtAuthenticationTokenFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationTokenFilter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

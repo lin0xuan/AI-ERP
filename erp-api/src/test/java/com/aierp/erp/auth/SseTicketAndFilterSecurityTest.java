@@ -307,4 +307,138 @@ class SseTicketAndFilterSecurityTest {
         assertTrue(navbar.contains("ticket="), "EventSource URL 必须携带一次性 ticket 参数");
         assertFalse(navbar.contains("&token=") || navbar.contains("'?token="), "Navbar.vue 禁止再把长期 token 拼进 SSE URL 查询参数");
     }
+
+    @Test
+    void jwtTokenFilterIsRegisteredOnceInSecurityChainOnly() throws Exception {
+        // BUG-119：@Component + com.aierp.security.SecurityConfig @Bean 双声明导致两个不同实例分别注册进 Tomcat 外层 Servlet 链与 Spring Security 链，
+        // 一次性票据在外层被消费后，内层链二次消费拿到 null 并返回 401（真实 18088 现场复现）。
+        assertFalse(JwtAuthenticationTokenFilter.class.isAnnotationPresent(org.springframework.stereotype.Component.class),
+                "JwtAuthenticationTokenFilter 只能由 com.aierp.security.SecurityConfig 单一 @Bean 管理并仅进入 Spring Security 过滤器链，禁止 @Component 再次进入 Tomcat 外层 Servlet 链");
+
+        org.springframework.boot.web.servlet.FilterRegistrationBean<?> reg = findJwtOuterRegistrationDisabled();
+        assertNotNull(reg, "com.aierp.security.SecurityConfig 必须声明 FilterRegistrationBean<JwtAuthenticationTokenFilter> 并 setEnabled(false)，显式禁止外层 Servlet 容器重复注册");
+        assertFalse(reg.isEnabled(), "JwtAuthenticationTokenFilter 的外层 Servlet FilterRegistrationBean 必须 enabled=false（只走 Spring Security 链）");
+        assertNotNull(reg.getFilter(), "FilterRegistrationBean 必须绑定 JwtAuthenticationTokenFilter 实例");
+    }
+
+    @Test
+    void singleUseTicketReachesDownstreamOnceWithExactlyOneConsumptionAndReplayRejected() throws Exception {
+        // 使用真实 Spring 容器（赋予真实 beanName 给 OncePerRequestFilter 的 ALREADY_FILTERED 键）、
+        // 真实 SecurityConfig 构建的 springSecurityFilterChain，以及 Spring Boot 原生 ServletContextInitializerBeans
+        // 枚举 Tomcat 外层 Servlet 链的 FilterRegistrationBean，完整复现生产请求链路。
+        Class<?> svcCls = Class.forName("com.aierp.security.service.SseTicketService");
+        @SuppressWarnings("unchecked")
+        Object ticketSvc = mock(svcCls);
+        LoginUser ticketUser = new LoginUser(9L, 3L, activeUser(9L, "0", "0"), Set.of("sse:read"));
+        java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicInteger consumeCalls = new java.util.concurrent.atomic.AtomicInteger(0);
+        when(invokeQuietly(ticketSvc, "consumeAndLoadUser", new Class<?>[]{String.class}, "ticket-single"))
+                .thenAnswer(inv -> {
+                    consumeCalls.incrementAndGet();
+                    return consumed.compareAndSet(false, true) ? ticketUser : null;
+                });
+
+        TokenService tokenService = mock(TokenService.class);
+        when(tokenService.getLoginUser(any())).thenReturn(null);
+
+        org.springframework.context.annotation.AnnotationConfigApplicationContext ctx =
+                new org.springframework.context.annotation.AnnotationConfigApplicationContext();
+        org.springframework.beans.factory.support.DefaultListableBeanFactory bf = ctx.getDefaultListableBeanFactory();
+        bf.registerSingleton("servletContext", new org.springframework.mock.web.MockServletContext());
+        try {
+            bf.registerSingleton("tokenService", tokenService);
+            bf.registerSingleton("userService", mock(ISysUserService.class));
+            bf.registerSingleton("sseTicketService", ticketSvc);
+            bf.registerSingleton("userDetailsServiceImpl", mock(com.aierp.security.UserDetailsServiceImpl.class));
+            bf.registerSingleton("invalidAuthenticationEntryPoint", mock(com.aierp.security.AuthenticationExceptionHandler.class));
+            bf.registerSingleton("accessDeniedExceptionHandler", mock(com.aierp.security.AccessDeniedExceptionHandler.class));
+            bf.registerSingleton("logoutSuccessHandlerImpl", mock(com.aierp.security.LogoutSuccessHandlerImpl.class));
+
+            // 模拟 Spring Boot @SpringBootApplication 默认 @ComponentScan：@Component 存在时以其默认 beanName 注册独立实例并由 Spring 真实装配字段
+            if (JwtAuthenticationTokenFilter.class.isAnnotationPresent(org.springframework.stereotype.Component.class)) {
+                bf.registerBeanDefinition("jwtAuthenticationTokenFilter",
+                        new org.springframework.beans.factory.support.RootBeanDefinition(JwtAuthenticationTokenFilter.class));
+            }
+
+            ctx.register(org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration.class,
+                    com.aierp.security.SecurityConfig.class);
+            ctx.refresh();
+
+            jakarta.servlet.Filter springSecurityFilterChain = ctx.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class);
+            // Tomcat 外层链顺序：DelegatingFilterProxyRegistrationBean("springSecurityFilterChain") 默认 order=-100，普通 Filter 自动包装默认 LOWEST_PRECEDENCE，故 securityFilterChain 在前
+            List<jakarta.servlet.Filter> fullChain = new java.util.ArrayList<>();
+            fullChain.add(springSecurityFilterChain);
+            org.springframework.boot.web.servlet.ServletContextInitializerBeans initializers =
+                    new org.springframework.boot.web.servlet.ServletContextInitializerBeans(ctx);
+            for (org.springframework.boot.web.servlet.ServletContextInitializer init : initializers) {
+                if (init instanceof org.springframework.boot.web.servlet.FilterRegistrationBean<?> frb) {
+                    if (!frb.isEnabled()) continue;
+                    jakarta.servlet.Filter f = frb.getFilter();
+                    if (f != null && f != springSecurityFilterChain && !fullChain.contains(f)) {
+                        fullChain.add(f);
+                    }
+                }
+            }
+
+            // 第一次请求：合法 ?ticket= 在整个 Tomcat 外层 + Spring Security 链路中只消费一次票据并到达业务终端
+            SecurityContextHolder.clearContext();
+            AtomicReference<Object> seenInBusinessChain = new AtomicReference<>("UNSET");
+            MockHttpServletRequest req1 = new MockHttpServletRequest("GET", SSE_PATH);
+            req1.setParameter("ticket", "ticket-single");
+            MockHttpServletResponse resp1 = new MockHttpServletResponse();
+            jakarta.servlet.FilterChain terminal = (r, s) -> seenInBusinessChain.set(
+                    SecurityContextHolder.getContext().getAuthentication() != null
+                            ? SecurityContextHolder.getContext().getAuthentication().getPrincipal() : null);
+
+            buildChain(fullChain, 0, terminal).doFilter(req1, resp1);
+            assertEquals(1, consumeCalls.get(),
+                    "合法一次性票据在 Tomcat 外层链+Spring Security 链全链路必须恰好消费 1 次，实际=" + consumeCalls.get() + "，外层注册链=" + describeFilters(fullChain));
+            assertEquals(200, resp1.getStatus(), "合法一次性票据 ?ticket= 首次请求应返回 HTTP 200，实际 body=" + resp1.getContentAsString());
+            assertTrue(seenInBusinessChain.get() instanceof LoginUser lu && lu.getUserId() == 9L,
+                    "下游业务链必须拿到票据对应的 LoginUser(9)，实际=" + seenInBusinessChain.get());
+
+            // 第二次请求：同一票据重放必须被拦截为 401 且不进入业务链（新 MockHttpServletRequest 无 ALREADY_FILTERED 残留）
+            SecurityContextHolder.clearContext();
+            AtomicReference<Object> seenReplay = new AtomicReference<>("UNSET");
+            MockHttpServletRequest req2 = new MockHttpServletRequest("GET", SSE_PATH);
+            req2.setParameter("ticket", "ticket-single");
+            MockHttpServletResponse resp2 = new MockHttpServletResponse();
+            jakarta.servlet.FilterChain terminal2 = (r, s) -> seenReplay.set("REACHED");
+            buildChain(fullChain, 0, terminal2).doFilter(req2, resp2);
+            assertEquals(401, resp2.getStatus(), "已消费票据重放必须返回 401，实际 body=" + resp2.getContentAsString());
+            assertEquals("UNSET", seenReplay.get(), "已消费票据重放不得进入下游业务链");
+        } finally {
+            ctx.close();
+        }
+    }
+
+    private static org.springframework.boot.web.servlet.FilterRegistrationBean<?> findJwtOuterRegistrationDisabled() throws Exception {
+        com.aierp.security.SecurityConfig config = new com.aierp.security.SecurityConfig();
+        for (Method m : com.aierp.security.SecurityConfig.class.getDeclaredMethods()) {
+            if (m.getAnnotation(org.springframework.context.annotation.Bean.class) == null) continue;
+            if (!org.springframework.boot.web.servlet.FilterRegistrationBean.class.isAssignableFrom(m.getReturnType())) continue;
+            for (Class<?> pt : m.getParameterTypes()) {
+                if (pt.isAssignableFrom(JwtAuthenticationTokenFilter.class)) {
+                    Object r = m.invoke(config, new JwtAuthenticationTokenFilter());
+                    return (org.springframework.boot.web.servlet.FilterRegistrationBean<?>) r;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String describeFilters(List<jakarta.servlet.Filter> filters) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < filters.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(filters.get(i).getClass().getSimpleName());
+        }
+        return sb.append("]").toString();
+    }
+
+    private static jakarta.servlet.FilterChain buildChain(java.util.List<jakarta.servlet.Filter> filters, int index, jakarta.servlet.FilterChain terminal) {
+        if (index >= filters.size()) return terminal;
+        return (req, res) -> filters.get(index).doFilter((jakarta.servlet.ServletRequest) req, (jakarta.servlet.ServletResponse) res, buildChain(filters, index + 1, terminal));
+    }
+
 }
