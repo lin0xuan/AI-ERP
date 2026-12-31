@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-31 ｜ 共 **107** 条（L1=97、L3=7、L4=1、L5=2） ｜ 登记断言 **425** 条
+> 数据更新：2026-12-31 ｜ 共 **113** 条（L1=103、L3=7、L4=1、L5=2） ｜ 登记断言 **441** 条
 
 ## 分级与触发
 
@@ -126,13 +126,19 @@
 | BUG-103 | 全局异常脱敏与 HTTP/业务码语义（L-03） | 缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200 | 提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。 | `7d3de45` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（3）；GlobalExceptionHandler.java 静态片段 | 已覆盖 |
 | BUG-104 | 业务返回码与 AjaxResult 一致性（L-06） | ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致 | 前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。 | `7d3de45` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（2）；HttpStatus.java 静态片段；ResultVoEnum.java 静态片段 | 已覆盖 |
 | BUG-105 | 调试产物与堆栈/敏感输出清理（L-07） | 仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息 | 克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。 | `7d3de45` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java；LoginSecurityHardeningTest.java；.gitignore 静态片段；messages_zh_CN.properties 静态片段 | 已覆盖 |
-| BUG-106 | 角色数据权限假残留清理（M-08） | 角色管理 dataScope/deptIds 假数据权限与死端点残留：写入 data_scope 列却无数据权限拦截效果，deptTree 依赖空实现误导前端与审计 | 管理员在角色管理配置 dataScope/deptIds 并保存后查询角色详情或部门树，看到 data_scope 已写入和部门回显，误以为数据范围隔离已生效；实际上该权限边界未生效，误导安全审计与多角色部署。 | `working-tree` (2026-12-31) | L1 | RoleDataScopeResidualCleanupTest.java（2） | 已覆盖 |
-| BUG-107 | 调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09） | 全部 @Scheduled 共用单线程池、SSE 心跳饿死、MessageScheduler 同步阻塞慢 LLM、僵尸 status=3 推送永久卡死、重试无锁无上限导致多实例重复外发、无渠道假成功与 AI 预警重复刷消息 | 配置慢模型/超时 LLM、数据库或 webhook 抖动、两个后端实例并发执行失败推送重试、推送线程中途异常退出、未配置任何启用告警渠道、AI 巡检多轮输出相同指标异常。 | `working-tree` (2026-12-31) | L1 | SchedulerIsolationAndPushRetryTest.java（5）；20261231_notify_retry_claim.sql 静态片段；RedisTaskLock.java 静态片段 | 已覆盖 |
+| BUG-106 | 角色数据权限假残留清理（M-08） | 角色管理 dataScope/deptIds 假数据权限与死端点残留：写入 data_scope 列却无数据权限拦截效果，deptTree 依赖空实现误导前端与审计 | 管理员在角色管理配置 dataScope/deptIds 并保存后查询角色详情或部门树，看到 data_scope 已写入和部门回显，误以为数据范围隔离已生效；实际上该权限边界未生效，误导安全审计与多角色部署。 | `cc11b27` (2026-12-31) | L1 | RoleDataScopeResidualCleanupTest.java（2） | 已覆盖 |
+| BUG-107 | 调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09） | 全部 @Scheduled 共用单线程池、SSE 心跳饿死、MessageScheduler 同步阻塞慢 LLM、僵尸 status=3 推送永久卡死、重试无锁无上限导致多实例重复外发、无渠道假成功与 AI 预警重复刷消息 | 配置慢模型/超时 LLM、数据库或 webhook 抖动、两个后端实例并发执行失败推送重试、推送线程中途异常退出、未配置任何启用告警渠道、AI 巡检多轮输出相同指标异常。 | `cc11b27` (2026-12-31) | L1 | SchedulerIsolationAndPushRetryTest.java（5）；20261231_notify_retry_claim.sql 静态片段；RedisTaskLock.java 静态片段 | 已覆盖 |
+| BUG-108 | 费用实体列错配与审批/支付并发原子性（7.2） | FmsExpense 实体写 DDL 不存在的 created_time/created_by/updated_time 列导致 CRUD SQL 报错、updateExpense 空列表不清明细、approveExpense/payExpense 丢弃审批人支付人且非原子更新 | 在真实 fms_expense 表（非手写宽松 H2 表）上新增、分页查询、修改或清空费用明细，或 8 线程并发调用 approveExpense/payExpense 审批/支付同一单据。 | `working-tree` (2026-12-31) | L1 | FmsExpenseDdlAndStateIntegrationTest.java（3）；FmsExpense.java 静态片段 | 已覆盖 |
+| BUG-109 | 售后单实体表映射与 bigint 商户字段（7.3） | ErpSalesAfter 误写 @TableName offline_refund 注释且缺显式表名注解、映射不存在的 shop_type 列、merchantId 用 Integer 溢出 bigint、javadoc 错写 OfflineRefund | 通过 ErpSalesOrderAfterMapper 查询或写入 erp_sales_after（MP 生成含 shop_type 的 SQL）、merchant_id 超过 21.47 亿，或维护人员按错误 javadoc 误判实体对应表。 | `working-tree` (2026-12-31) | L1 | SalesAfterMappingAndDeadRefundApiTest.java；ErpSalesAfter.java 静态片段（2） | 已覆盖 |
+| BUG-110 | 订单平台优惠死查询链清理（7.4） | OOrderMapper 保留 getTaoOrderDiscount/getJdOrderDiscount 查询不存在表 oms_tao_order_promotion/oms_jd_order_coupon 及无调用方 OOrderService.queryDetailAndCouponById | 任何代码调用 OOrderService.queryDetailAndCouponById 或 OOrderMapper.getTaoOrderDiscount/getJdOrderDiscount。 | `working-tree` (2026-12-31) | L1 | SalesAfterMappingAndDeadRefundApiTest.java | 已覆盖 |
+| BUG-111 | 库存锁与跨门店调拨生产级状态机和正式 DDL（7.5） | o_goods_inventory_lock/o_goods_inventory_transfer 无正式建表 DDL、锁释放/过期释放非原子或空实现、调拨状态 4/5 撞码且取消不区分状态释放不全 | 在全新数据库（基线导入或 docker-compose 初始化）使用库存锁定或调拨服务，或对同一锁/调拨单并发执行释放、审批、取消操作。 | `working-tree` (2026-12-31) | L1 | InventoryLockAndTransferProductionStateTest.java（4）；20261231_inventory_lock_transfer.sql 静态片段；docker-compose.yml 静态片段 | 已覆盖 |
+| BUG-112 | 售后孤儿添加链清理、状态注释与 7.1 防回归（7.6 / 7.1） | ORefundService.addSaleOrderAfter 全链无 Controller 映射且无前端有效入口，前端仍导出 404 死链 API，ORefund.status 注释保留废弃 10001 状态码 | 前端或脚本调用 /api/erp-api/refund/addSaleOrderAfter（404），或开发者按过时 javadoc 写入平台原始 10001 状态码污染统一售后状态机。 | `working-tree` (2026-12-31) | L1 | SalesAfterMappingAndDeadRefundApiTest.java | 已覆盖 |
+| BUG-113 | 孤儿动态调度骨架、未接线 PddOrder 死实体与主源码异常打印清理（7.7） | IPollableService 零实现零调用却由 SchedulingConfiguration 静态持有 ApplicationContext 维护动态刷新，孤儿 PddOrder 无 Mapper/Service，主源码残留可执行 printStackTrace | 代码扫描或误调 SchedulingConfiguration.refresh() 时触发死骨架逻辑与静态上下文耦合；InventorySalesAnalyzer 分析异常或 ExcelUtil 导出异常时堆栈打印到 stdout/stderr 而非 SLF4J 日志文件（无 traceId、难采集）。 | `working-tree` (2026-12-31) | L1 | InventoryLockAndTransferProductionStateTest.java | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 107 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 113 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -1201,7 +1207,7 @@
 - **备注**：已通过 git rm 删除仓库根调试产物 menus.json（git 跟踪中移除）并在 .gitignore 追加 /menus.json 防止再次误提交；ServletUtils renderString 的 printStackTrace 改 SLF4J error 日志；PddOAuthController 去掉 printStackTrace 和 sendJsonResponse(response, 500, e.getMessage()) 异常原文回显，改安全中文提示；CaptchaController IOException 改 log.error 加固定中文提示，不再回显内部异常；配合 messages_zh_CN.properties 保证 i18n key 不外泄。
 
 ### BUG-106 角色管理 dataScope/deptIds 假数据权限与死端点残留：写入 data_scope 列却无数据权限拦截效果，deptTree 依赖空实现误导前端与审计
-- **模块**：角色数据权限假残留清理（M-08） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：角色数据权限假残留清理（M-08） ｜ **级别**：L1 ｜ **修复**：`cc11b27`（2026-12-31）
 - **症状**：SysRoleController.deptTree 调用 selectDeptListByRoleId 返回角色部门壳数据，SysRoleServiceImpl 保留 authDataScope/insertRoleDept 空壳与 roleDeptMapper 注释死代码；SysRoleMapper.xml insertRole/updateRole 仍把 dataScope 写入 sys_role.data_scope（或 update 时写 data_scope）造成已配置数据权限的错觉，但项目实际数据权限拦截并不依据该链路生效，形成假安全边界。
 - **触发条件**：管理员在角色管理配置 dataScope/deptIds 并保存后查询角色详情或部门树，看到 data_scope 已写入和部门回显，误以为数据范围隔离已生效；实际上该权限边界未生效，误导安全审计与多角色部署。
 - **自动验证**：
@@ -1210,7 +1216,7 @@
 - **备注**：按 M-08 既定处置（真实拦截能力未接入前清理假数据权限残留，不伪造数据权限切面）：删除 SysRoleController.deptTree 死端点、deptService 依赖与 ISysDeptService/SysDept import；删除 ISysDeptService/SysDeptServiceImpl/SysDeptMapper/XML 的 selectDeptListByRoleId 与 SysDeptServiceImpl 不再使用的 roleMapper 字段；删除 ISysRoleService/SysRoleServiceImpl 的 authDataScope、insertRoleDept 及 roleDeptMapper/SysRoleDept 注释死代码（保留独立的正常权限校验方法 checkRoleDataScope 不动）；SysRoleMapper.xml insertRole/updateRole 删除 dataScope 写入分支，仅保留既有 <result> 映射、r.data_scope 只读查询兼容与 SysRole.dataScope 字段及说明注释；前端 vue3（非冻结 vue2）本就不含角色数据权限配置控件，用静态断言防回归。ControllerSecurityGateTest 全 classpath 门禁验证删除 deptTree 后所有 Mapping 权限依然合规。
 
 ### BUG-107 全部 @Scheduled 共用单线程池、SSE 心跳饿死、MessageScheduler 同步阻塞慢 LLM、僵尸 status=3 推送永久卡死、重试无锁无上限导致多实例重复外发、无渠道假成功与 AI 预警重复刷消息
-- **模块**：调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09） ｜ **级别**：L1 ｜ **修复**：`cc11b27`（2026-12-31）
 - **症状**：未配置 TaskScheduler 池隔离，MemoryExecution 自定义默认调度器导致心跳与长任务同池；MessageScheduler.run 在调度线程同步 .get() 阻塞等待 LLM（实测阻塞 2.4s）；失败推送 notify_status=2 重试先查后推非原子，两个实例并发 retryFailedNotify 对 3 条失败消息实际外发 6 次；推送中途崩溃留下的 notify_status=3 僵尸记录超过 15 分钟也无人回收；notify_status=2 重试无次数上限永不进入死信；0 启用渠道时 NotifierService.notifyAll 返回 true 造成假成功，Insight/MQ/手动重推各写各的状态码（2/3 混用）；AI 巡检对相同指标问题重复落库刷预警。
 - **触发条件**：配置慢模型/超时 LLM、数据库或 webhook 抖动、两个后端实例并发执行失败推送重试、推送线程中途异常退出、未配置任何启用告警渠道、AI 巡检多轮输出相同指标异常。
 - **自动验证**：
@@ -1222,6 +1228,64 @@
   - [静态片段] `docs/migrations/20261231_notify_retry_claim.sql` 包含「notify_retry_count」
   - [静态片段] `erp-api/src/main/java/com/aierp/erp/notify/RedisTaskLock.java` 包含「setIfAbsent」
 - **备注**：新增 SchedulerPoolConfig（@Primary taskScheduler pool=8、独立 sseHeartbeatScheduler pool=1、longTaskScheduler pool=8 与专用有界 aiInspectionExecutor core=2/max=4/queue=32），SseService.sendHeartbeats 绑定 sseHeartbeatScheduler，MessageScheduler.run/retryFailedNotify、MemoryMaintenance.tick、InsightScheduler.scheduledDailyBrief 绑定 longTaskScheduler，移除 MemoryExecution 自定义 taskScheduler Bean 消除覆盖冲突。MessageScheduler.run 完成同步规则检查后把 AI 巡检投递到 aiInspectionExecutor 立即返回（不在调度线程 .get），AI 线程抢 Redis 分布式锁 erp:lock:ai-analysis 后执行 LLM（不占 ForkJoinPool.commonPool），按 metric 生成稳定指纹，同轮 Set 去重 + 数据库标题前缀 [AI:fp] existsRecentAiFingerprint 跨轮窗口去重，落库 title<=200（代理对安全截断）、content<=2000、level 白名单 high/medium/low。新增 RedisTaskLock（setIfAbsent 令牌 + Lua 原子 CAS 删除）保护 erp:lock:message-inspect、erp:lock:message-retry、erp:lock:ai-analysis。统一 notify_status 口径：0 无需推送/1 推送成功/2 推送失败待重试/3 推送中（>15 分钟僵尸可回收）/4 超过最大重试次数死信（重试>=5 次）/5 无可用启用推送渠道（落库保存但不假报推送成功）。ISysMessageService 新增 claimFailedNotify（条件 UPDATE 原子认领，status 2 超 10 分钟或 status 3 超 15 分钟且 retry<5 才置 3 并 notify_retry_count+1）、completeNotifyAttempt（仅 status=3 才结算，成功置 1、失败未达上限回 2、>=5 置 4 并写 notify_time）、MAX_NOTIFY_RETRY=5、existsRecentAiFingerprint；getFailedNotify 只选可重试且未死信记录并按 notify_time LIMIT 20。NotifierService.notifyAll 改用抽象 listEnabledChannels() 查询启用渠道（兼容单测桩，避免 IService.list 默认方法假实现问题），无渠道返回 false；SpringAlertPublisher/MqConsumer/Insight 在 needNotify 时先判 hasEnabledChannels()，无渠道置 5 且不外发，有渠道推送后写 notify_time；手动重推 /sys/message/retryNotify 逐条 claimFailedNotify 原子认领，有实例已认领或锁被占用则跳过（不重复外发），无渠道返回非 200 错误 AjaxResult，响应附带 successCount/attemptedCount/skippedCount。新增幂等迁移 20261231_notify_retry_claim.sql（information_schema 判列 + PREPARE 加列，MODIFY notify_status 注释），docs/qihang-erp.sql 同步、docker-compose 挂载 19-notify-retry-claim.sql、ALERT-DESIGN.md 补充状态与并发认领说明。测试装配说明：FakeStringRedisTemplate 增加 setIfAbsent 原子占位与 Lua CAS 解锁分支（保持原有 incr 与 SSE ticket GET+DEL 分支不变，LoginSecurityHardeningTest/SseTicketAndFilterSecurityTest 13 条回归全过）；测试用 H2 真实建 sys_message 表走 SqlSessionTemplate 多线程 CAS，验证真实 SQL 更新行数而非 mock 计数；调度池断言用 Spring 容器初始化后 ScheduledThreadPoolExecutor.getCorePoolSize() 校验配置池大小。
+
+### BUG-108 FmsExpense 实体写 DDL 不存在的 created_time/created_by/updated_time 列导致 CRUD SQL 报错、updateExpense 空列表不清明细、approveExpense/payExpense 丢弃审批人支付人且非原子更新
+- **模块**：费用实体列错配与审批/支付并发原子性（7.2） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：fms_expense DDL 真实列是 create_by/create_time/update_by/update_time 与 approver/approval_time/approval_remark/payer，而 FmsExpense 实体却声明 createdBy/createdTime/updatedTime（映射 created_time 等不存在列），addExpense/updateExpense 在真实表上抛 Column "created_time" not found；updateExpense 仅在 items 非空且 size>0 时更新明细且从不更新 order_count，传空列表不清旧明细；queryPageList 按 created_time 排序报错；approveExpense/payExpense 先 getById 再 updateById 非原子（并发重复审批/重复支付），且不写 approver/approval_time/payer 字段。
+- **触发条件**：在真实 fms_expense 表（非手写宽松 H2 表）上新增、分页查询、修改或清空费用明细，或 8 线程并发调用 approveExpense/payExpense 审批/支付同一单据。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.finance.FmsExpenseDdlAndStateIntegrationTest#expenseEntityColumnsMatchDdlAndTestSchemaLoaderConvertsUniqueIndexesForH2`
+  - [JUnit] `com.aierp.erp.finance.FmsExpenseDdlAndStateIntegrationTest#expenseCrudPersistsCreateTimeAndOrderCountAndEmptyItemListClearsOldItems`
+  - [JUnit] `com.aierp.erp.finance.FmsExpenseDdlAndStateIntegrationTest#approveAndPayPersistApproverPayerAndTransitionsAreAtomicUnderConcurrency`
+  - [静态片段] `model/src/main/java/com/aierp/model/entity/FmsExpense.java` 包含「private String approver;」
+- **备注**：实体对齐真实 DDL（fms_expense 表结构本身已齐备这些列，无需新增改表迁移）：createdBy/createdTime/updatedTime 替换为 createBy/createTime/updateBy/updateTime 并补 approver/approvalTime/approvalRemark/payer 映射；queryPageList 排序改 create_time；addExpense/updateExpense 写 create_time/update_time，updateExpense 在 items != null（含空列表）时先删旧明细再插新明细并同步 order_count=items.size()，items == null 保持原明细和 order_count 不变；approveExpense（仅 status=2 -> 3，写 approver trim/approval_time/update_time）与 payExpense（仅 status=3 -> 5，写 payer trim/paid_time/update_time）及 closeExpense（status in (1,2) -> 4）全部改为 UpdateWrapper 条件 UPDATE 原子 CAS，返回受影响行数 == 1，并发 8 线程仅 1 个成功。顺带修复测试基建 TestSchemaLoader.toH2CreateTable：跳过普通 KEY/INDEX 行、将 UNIQUE KEY/UNIQUE INDEX（含反引号紧贴括号无空格与列尾 ASC）正确转换为标准 CONSTRAINT `name` UNIQUE (`col`)，并去掉行内 ASC/DESC/USING BTREE，保证转换后 H2 DDL 可直接执行且保留 uk_expense_no 唯一约束（既有 ShopRefundStateMachineIntegrationTest 与 SchedulerIsolationAndPushRetryTest 在唯一约束启用后仍全过）。
+
+### BUG-109 ErpSalesAfter 误写 @TableName offline_refund 注释且缺显式表名注解、映射不存在的 shop_type 列、merchantId 用 Integer 溢出 bigint、javadoc 错写 OfflineRefund
+- **模块**：售后单实体表映射与 bigint 商户字段（7.3） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：erp_sales_after 真实表含 merchant_id bigint NOT NULL 而无 shop_type 列；ErpSalesAfter 未显式声明 @TableName（靠驼峰默认推导），类注释误写 @TableName offline_refund，实体保留 shopType（MP 默认映射为 shop_type 导致查询/插入报未知列），merchantId 为 Integer（>2147483647 的 bigint 商户 ID 溢出）；ErpSalesOrderAfterMapper 的 @Entity 仍写 com.aierp.model.entity.OfflineRefund，ErpSalesAfterService/ServiceImpl/Mapper javadoc 均误写 offline_refund 线下渠道退款表。
+- **触发条件**：通过 ErpSalesOrderAfterMapper 查询或写入 erp_sales_after（MP 生成含 shop_type 的 SQL）、merchant_id 超过 21.47 亿，或维护人员按错误 javadoc 误判实体对应表。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.aftersale.SalesAfterMappingAndDeadRefundApiTest#erpSalesAfterEntityMapsOnlyDdlColumnsUsesBigintMerchantAndLoadsFromRealH2`
+  - [静态片段] `model/src/main/java/com/aierp/model/entity/ErpSalesAfter.java` 包含「@TableName("erp_sales_after")」
+  - [静态片段] `model/src/main/java/com/aierp/model/entity/ErpSalesAfter.java` 包含「@TableField(exist = false)」
+- **备注**：显式标注 @TableName("erp_sales_after") 并修正类注释；shopType 是表结构中不存在的展示辅助字段，保留 Java 字段供调用方编译兼容但加 @TableField(exist = false) 使其不参与 SQL 映射；merchantId 改为 Long 与 bigint 对齐（实测插入 merchant_id=3000000001 后 JDBC 读回不溢出，queryPageList 带 shopId/merchantId/refundNum 条件在真实 H2 上正常分页返回）；清理 ErpSalesAfter、ErpSalesOrderAfterMapper（含 @Entity）、ErpSalesAfterService、ErpSalesAfterServiceImpl 中全部 offline_refund/OfflineRefund 错表注释。审计与真实 DDL 出入纠正：审计提到 update_by 类型疑点，实测 docs/qihang-erp.sql 中 update_by 确为 datetime、实体为 LocalDateTime，二者一致未误改。
+
+### BUG-110 OOrderMapper 保留 getTaoOrderDiscount/getJdOrderDiscount 查询不存在表 oms_tao_order_promotion/oms_jd_order_coupon 及无调用方 OOrderService.queryDetailAndCouponById
+- **模块**：订单平台优惠死查询链清理（7.4） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：OOrderMapper.xml 定义 DiscountResultMap、getTaoOrderDiscount（FROM oms_tao_order_promotion）、getJdOrderDiscount（FROM oms_jd_order_coupon）两段 SQL 及对应 Mapper 接口方法，但库中根本没有这两张表（当前优惠/促销模型未使用它们）；OOrderService.queryDetailAndCouponById 调用它们填充 OrderDiscountVo，但全仓无任何调用方（死链），一旦被调用即抛表不存在 SQL 异常。
+- **触发条件**：任何代码调用 OOrderService.queryDetailAndCouponById 或 OOrderMapper.getTaoOrderDiscount/getJdOrderDiscount。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.aftersale.SalesAfterMappingAndDeadRefundApiTest#deadOrderDiscountChainIsRemovedWhileLiveOrderDiscountVoAndDetailQueryPreserved`
+- **备注**：删除 OOrderService/OOrderServiceImpl 的 queryDetailAndCouponById、OOrderMapper 接口的 getTaoOrderDiscount/getJdOrderDiscount 与未用 import、OOrderMapper.xml 的 DiscountResultMap 与两个 <select> 块。按审计边界保留 OrderDiscountVo 类和 OOrder.discounts 字段（属正常 VO/实体展示结构），保留正常订单详情查询 OOrderMapper.queryDetailById 及相应测试断言防误删。
+
+### BUG-111 o_goods_inventory_lock/o_goods_inventory_transfer 无正式建表 DDL、锁释放/过期释放非原子或空实现、调拨状态 4/5 撞码且取消不区分状态释放不全
+- **模块**：库存锁与跨门店调拨生产级状态机和正式 DDL（7.5） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：docs/qihang-erp.sql 与 docs/migrations 均无 o_goods_inventory_lock 和 o_goods_inventory_transfer 建表语句，docker-compose 也不初始化这两张表（相关 Mapper/Service 成为无法落库的半成品）；GoodsInventoryLockServiceImpl.releaseLock 先 getOne 再 updateById 无状态条件（8 线程并发释放同一锁返回 8 个 true），autoReleaseExpiredLocks 只构造空 QueryWrapper 完全不执行 SQL，临时锁 sourceType=2 不设 expire_time，addLock/lockInventory 不校验数量也不写 created_time；GoodsInventoryTransfer 无状态常量且注释口径 4=已完成/5=已取消 与代码 confirmOutbound 设 4、confirmInbound 设 5、cancelTransfer 无条件设 5 严重撞码，并发 approveTransfer 先锁库后更新可重复审批生成多把锁，confirmOutbound 不释放库存锁，cancelTransfer 对已驳回/已出库/已完成单也能取消且已批准取消只释放 getOne 单条锁。
+- **触发条件**：在全新数据库（基线导入或 docker-compose 初始化）使用库存锁定或调拨服务，或对同一锁/调拨单并发执行释放、审批、取消操作。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.inventory.InventoryLockAndTransferProductionStateTest#lockAndTransferTablesPresentInBaselineMigrationAndComposeAndMatchEntities`
+  - [JUnit] `com.aierp.erp.inventory.InventoryLockAndTransferProductionStateTest#lockValidationTemporaryTtlReleaseIdempotencyAndExpiredAutoReleaseWorkOnH2`
+  - [JUnit] `com.aierp.erp.inventory.InventoryLockAndTransferProductionStateTest#lockReleaseIsAtomicAcrossEightConcurrentReleasers`
+  - [JUnit] `com.aierp.erp.inventory.InventoryLockAndTransferProductionStateTest#transferStateMachineStatusesAreDistinctGuardsEnforcedAndConcurrentApprovalLocksOnce`
+  - [静态片段] `docs/migrations/20261231_inventory_lock_transfer.sql` 包含「CREATE TABLE IF NOT EXISTS `o_goods_inventory_lock`」
+  - [静态片段] `docker-compose.yml` 包含「20-inventory-lock-transfer.sql」
+- **备注**：处置取舍说明：两表的 Mapper/实体/Service 并非纯孤岛（ShopRefundStateMachineIntegrationTest 的 MAPPER_TYPES 引用了 GoodsInventoryLockMapper 与 GoodsInventoryTransferMapper），因此按生产可用标准补齐正式 DDL 并修好状态机而非简单删类——新增幂等迁移 docs/migrations/20261231_inventory_lock_transfer.sql（CREATE TABLE IF NOT EXISTS + uk_lock_no/uk_apply_no 唯一约束 + 业务索引）、同步追加 docs/qihang-erp.sql 基线建表块并在 docker-compose.yml 挂载 20-inventory-lock-transfer.sql。库存锁：lockInventory/addLock 校验 batchId/quantity>0 并写 created_time/updated_time，sourceType=2 临时锁默认 30 分钟 expire_time（常量 DEFAULT_TEMP_LOCK_TTL_MINUTES），sourceType=1 正式锁不短过期；releaseLock 改条件 UPDATE lock_no=? AND status=1 -> 2（重复/不存在返回 false，8 并发仅 1 true）；autoReleaseExpiredLocks 执行条件 UPDATE status=1 AND expire_time<now -> 3。调拨状态统一为公开常量 6 态：STATUS_PENDING=1、STATUS_APPROVED=2、STATUS_REJECTED=3、STATUS_OUTBOUND=4（已出库待入库）、STATUS_COMPLETED=5（已完成）、STATUS_CANCELLED=6（已取消，独立不撞 5）；applyTransfer 参数非法返回 false 不落库；approveTransfer 先 CAS status=1->2/3 写审批人/意见/时间，获胜后才调 lockInventory，锁库异常或返回 null 时补偿回 STATUS_PENDING；confirmOutbound CAS 2->4 后释放本调拨单全部有效锁（status 1->2）；confirmInbound CAS 4->5；cancelTransfer 仅允许原状态 1/2 CAS 到 6，原状态 2 释放全部有效锁，已驳回/已出库在途/已完成均拒绝。锁实体无 version 字段，故并发控制依靠数据库 WHERE status=... 原子条件 UPDATE 而非伪造乐观锁注解。
+
+### BUG-112 ORefundService.addSaleOrderAfter 全链无 Controller 映射且无前端有效入口，前端仍导出 404 死链 API，ORefund.status 注释保留废弃 10001 状态码
+- **模块**：售后孤儿添加链清理、状态注释与 7.1 防回归（7.6 / 7.1） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：ORefundService/ORefundServiceImpl 保留 addSaleOrderAfter（硬编码 setStatus 逻辑并独占注入 erpSalesOrderMapper/erpSalesOrderItemMapper 两个 Mapper 字段），但后端无任何 Controller Mapping 到 /refund/addSaleOrderAfter（外部调用 404）；vue3/src/api/refund/refund.ts 仍导出 addSaleOrderAfter 请求函数指向 404 URL；ORefund.java status 字段 javadoc 仍大篇幅写废弃的 10001~10094 状态码，与现行 0~4 口径并存误导开发（ORefundServiceImpl 中曾出现 setStatus(10001) 式旧编码）。
+- **触发条件**：前端或脚本调用 /api/erp-api/refund/addSaleOrderAfter（404），或开发者按过时 javadoc 写入平台原始 10001 状态码污染统一售后状态机。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.aftersale.SalesAfterMappingAndDeadRefundApiTest#orphanAddSaleOrderAfterRemovedLiveShopRefundAddPreservedRefundIngressAbsentAndORefundStatusDocClean`
+- **备注**：删除 ORefundService.addSaleOrderAfter 声明与 ORefundServiceImpl 实现、SaleOrderAfterAddRequest import 以及仅被该方法使用的 erpSalesOrderMapper/erpSalesOrderItemMapper 两个 final 字段（经全仓检索无 new ORefundServiceImpl(...) 手工构造调用，Spring 自动按剩余 final 字段构造注入）；删除 vue3/src/api/refund/refund.ts 中指向 404 的 addSaleOrderAfter 导出（vue3 视图无调用方；冻结的遗留 vue2 页面仍保留旧引用未改动，列入已知边界说明，其请求 URL 原本就是无后端映射的 404）。ORefund.status javadoc 统一更新为 0-售后申请/1-售后关闭/2-售后处理中/3-退款中/4-售后成功（退款完成）口径并明确不再写平台原始状态码。7.1 的 RefundIngress 死类已在提交 75098a2 删除，本次测试补防回归断言：确认 RefundIngress.java 不存在、正常 ShopRefundIngress.java 存在、ShopRefundService.addRefund(SaleOrderAfterAddRequest) 正常门店售后添加入口完整保留。
+
+### BUG-113 IPollableService 零实现零调用却由 SchedulingConfiguration 静态持有 ApplicationContext 维护动态刷新，孤儿 PddOrder 无 Mapper/Service，主源码残留可执行 printStackTrace
+- **模块**：孤儿动态调度骨架、未接线 PddOrder 死实体与主源码异常打印清理（7.7） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：common 模块 SchedulingConfiguration 实现 ApplicationContextAware/SchedulingConfigurer，用 static ApplicationContext appCtx 和 scheduledTaskHolder 维护 refresh() 动态注册 IPollableService 的 cron 任务，但全仓 IPollableService 0 个实现类、0 处外部调用（纯骨架死代码，且静态 appCtx 在多上下文测试或热部署下易串容器）；model 模块 PddOrder.java（@TableName oms_pdd_order）除自身外全仓 0 引用、无对应 Mapper/Service；erp-api InventorySalesAnalyzer 与 service ExcelUtil 在 catch 块里调用 e.printStackTrace() 直写 stderr 绕过统一日志框架。
+- **触发条件**：代码扫描或误调 SchedulingConfiguration.refresh() 时触发死骨架逻辑与静态上下文耦合；InventorySalesAnalyzer 分析异常或 ExcelUtil 导出异常时堆栈打印到 stdout/stderr 而非 SLF4J 日志文件（无 traceId、难采集）。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.inventory.InventoryLockAndTransferProductionStateTest#orphanPollableInterfaceRemovedSchedulingConfigHasNoSchedulerBeansAndPrintStackTraceCleaned`
+- **备注**：删除零实现零调用的 IPollableService.java 和孤儿实体 PddOrder.java；SchedulingConfiguration 精简为仅保留 @Configuration @EnableScheduling @EnableAsync 的纯配置类，移除 SchedulingConfigurer/ApplicationContextAware、static appCtx、refresh() 等死动态调度代码，不声明任何 taskExecutor/taskScheduler Bean（线程池统一由 10B 新增的 SchedulerPoolConfig 管理）；测试用 AnnotationConfigApplicationContext 并设置 setAllowBeanDefinitionOverriding(false)，同时注册 SchedulingConfiguration 与 SchedulerPoolConfig 验证容器启动成功无 Bean 冲突且默认 taskScheduler 前缀为 erp-scheduler-。InventorySalesAnalyzer 改为 SLF4J LoggerFactory log.error("库存销售分析执行失败", e)，ExcelUtil 合并为 log.error("导出Excel异常", e) 保留完整堆栈；清理后非 open-sdk 主源码可执行 .printStackTrace( 调用为 0（open-sdk 第三方风格代码与注释内文本不在本次范围内）。
 
 </details>
 

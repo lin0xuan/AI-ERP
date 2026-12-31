@@ -10,6 +10,7 @@ import com.aierp.model.query.ExpenseApplicationQuery;
 import com.aierp.mapper.FmsExpenseMapper;
 import com.aierp.service.FmsExpenseService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.extern.slf4j.Slf4j;
@@ -64,7 +65,7 @@ public class FmsExpenseServiceImpl extends ServiceImpl<FmsExpenseMapper, FmsExpe
                 wrapper.le("expense_date", query.getExpenseDateEnd());
             }
         }
-        wrapper.orderByDesc("created_time");
+        wrapper.orderByDesc("create_time");
         page = baseMapper.selectPage(page, wrapper);
         return PageResult.build(page);
     }
@@ -74,7 +75,7 @@ public class FmsExpenseServiceImpl extends ServiceImpl<FmsExpenseMapper, FmsExpe
     public boolean addExpense(FmsExpense expense, List<FmsExpenseItem> items) {
         // 生成申请单号
         expense.setExpenseNo("EXP" + System.currentTimeMillis() + UUID.randomUUID().toString().substring(0, 8));
-        expense.setCreatedTime(LocalDateTime.now());
+        expense.setCreateTime(LocalDateTime.now());
         expense.setSettlementStatus(0);
         expense.setOrderCount(items != null ? items.size() : 0);
 
@@ -102,11 +103,16 @@ public class FmsExpenseServiceImpl extends ServiceImpl<FmsExpenseMapper, FmsExpe
     @Override
     @Transactional
     public boolean updateExpense(FmsExpense expense, List<FmsExpenseItem> items) {
-        expense.setUpdatedTime(LocalDateTime.now());
-        expense.setOrderCount(items != null ? items.size() : 0);
+        if (expense == null || expense.getId() == null) {
+            return false;
+        }
+        expense.setUpdateTime(LocalDateTime.now());
+        if (items != null) {
+            expense.setOrderCount(items.size());
+        }
         boolean result = updateById(expense);
 
-        if (result && items != null && !items.isEmpty()) {
+        if (result && items != null) {
             // 删除旧的明细
             QueryWrapper<FmsExpenseItem> deleteWrapper = new QueryWrapper<>();
             deleteWrapper.eq("expense_id", expense.getId());
@@ -135,33 +141,47 @@ public class FmsExpenseServiceImpl extends ServiceImpl<FmsExpenseMapper, FmsExpe
 
     @Override
     public boolean approveExpense(Long id, String approver) {
-        FmsExpense expense = getById(id);
-        if (expense != null && expense.getStatus() == 2) {
-            expense.setStatus(3); // 已审批
-            return updateById(expense);
+        if (id == null || approver == null || approver.isBlank()) {
+            return false;
         }
-        return false;
+        LocalDateTime now = LocalDateTime.now();
+        UpdateWrapper<FmsExpense> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .eq("status", 2)
+          .set("status", 3) // 已审批
+          .set("approver", approver.trim())
+          .set("approval_time", now)
+          .set("update_time", now);
+        return baseMapper.update(null, uw) == 1;
     }
 
     @Override
     public boolean payExpense(Long id, String payer) {
-        FmsExpense expense = getById(id);
-        if (expense != null && expense.getStatus() == 3) {
-            expense.setStatus(5); // 已支付
-            expense.setPaidTime(LocalDateTime.now());
-            return updateById(expense);
+        if (id == null || payer == null || payer.isBlank()) {
+            return false;
         }
-        return false;
+        LocalDateTime now = LocalDateTime.now();
+        UpdateWrapper<FmsExpense> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .eq("status", 3)
+          .set("status", 5) // 已支付
+          .set("payer", payer.trim())
+          .set("paid_time", now)
+          .set("update_time", now);
+        return baseMapper.update(null, uw) == 1;
     }
 
     @Override
     public boolean closeExpense(Long id) {
-        FmsExpense expense = getById(id);
-        if (expense != null && (expense.getStatus() == 1 || expense.getStatus() == 2)) {
-            expense.setStatus(4); // 已驳回
-            return updateById(expense);
+        if (id == null) {
+            return false;
         }
-        return false;
+        UpdateWrapper<FmsExpense> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .in("status", 1, 2)
+          .set("status", 4) // 已关闭/已驳回
+          .set("update_time", LocalDateTime.now());
+        return baseMapper.update(null, uw) == 1;
     }
 
     @Override
@@ -202,8 +222,8 @@ public class FmsExpenseServiceImpl extends ServiceImpl<FmsExpenseMapper, FmsExpe
                 }
                 
                 expense.setExpenseNo("EXP" + System.currentTimeMillis() + String.format("%04d", successCount));
-                expense.setCreatedTime(LocalDateTime.now());
-                expense.setCreatedBy(operator);
+                expense.setCreateTime(LocalDateTime.now());
+                expense.setCreateBy(operator);
                 expense.setSettlementStatus(0);
                 expense.setOrderCount(expense.getItems() != null ? expense.getItems().size() : 0);
                 expense.setStatus(3);

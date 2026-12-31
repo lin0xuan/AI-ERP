@@ -17,6 +17,19 @@ import java.time.LocalDateTime;
 @TableName("o_goods_inventory_transfer")
 public class GoodsInventoryTransfer {
 
+    /** 状态：待审批 */
+    public static final int STATUS_PENDING = 1;
+    /** 状态：已批准待出库 */
+    public static final int STATUS_APPROVED = 2;
+    /** 状态：已驳回 */
+    public static final int STATUS_REJECTED = 3;
+    /** 状态：已出库待入库 */
+    public static final int STATUS_OUTBOUND = 4;
+    /** 状态：已完成（入库完成） */
+    public static final int STATUS_COMPLETED = 5;
+    /** 状态：已取消（独立状态码，不再与已完成共用 5） */
+    public static final int STATUS_CANCELLED = 6;
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -51,7 +64,7 @@ public class GoodsInventoryTransfer {
     private Integer applyQuantity;
 
     /**
-     * 状态：1-待审批，2-已批准，3-已驳回，4-已完成，5-已取消
+     * 状态：1-待审批，2-已批准待出库，3-已驳回，4-已出库待入库，5-已完成，6-已取消
      */
     private Integer status;
 

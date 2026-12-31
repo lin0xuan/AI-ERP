@@ -1,7 +1,6 @@
 package com.aierp.mapper;
 
 import com.aierp.model.entity.OOrder;
-import com.aierp.model.vo.OrderDiscountVo;
 import com.aierp.model.vo.SalesDailyVo;
 import com.aierp.model.vo.WaitShipReportVo;
 import com.aierp.request.OrderSearchRequest;
@@ -19,9 +18,6 @@ import java.util.List;
 * @Entity com.aierp.model.entity.OOrder
 */
 public interface OOrderMapper extends BaseMapper<OOrder> {
-    List<OrderDiscountVo> getTaoOrderDiscount(String tid);
-    List<OrderDiscountVo> getJdOrderDiscount(String orderId);
-
 
     List<SalesDailyVo> salesDaily(@Param("merchantId") Long merchantId,@Param("shopId") Long shopId);
     /**
@@ -43,7 +39,3 @@ public interface OOrderMapper extends BaseMapper<OOrder> {
     long selectCursorCount(@Param("bo") OrderSearchRequest bo);
 
 }
-
-
-
-

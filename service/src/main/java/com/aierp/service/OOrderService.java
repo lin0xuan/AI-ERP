@@ -48,7 +48,6 @@ public interface OOrderService extends IService<OOrder> {
      */
     PageResult<OOrder> querySelfShippedPageList(OrderSearchRequest bo, PageQuery pageQuery);
 
-    OOrder queryDetailAndCouponById(Long id);
     OOrder queryDetailById(Long id);
 
     OOrder queryDetailByOrderNum(String orderNum);

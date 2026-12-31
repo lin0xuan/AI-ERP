@@ -338,8 +338,7 @@ public class ExcelUtil<T>
         }
         catch (Exception e)
         {
-            log.error("导出Excel异常{}", e.getMessage());
-            e.printStackTrace();
+            log.error("导出Excel异常", e);
             return AjaxResult.error("导出错误请联系管理员");
         }
         finally

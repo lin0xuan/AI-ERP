@@ -1,5 +1,7 @@
 package com.aierp.erp.serviceImpl;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.deepseek.DeepSeekChatModel;
 import org.springframework.ai.deepseek.DeepSeekChatOptions;
@@ -12,6 +14,8 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public class InventorySalesAnalyzer {
+
+    private static final Logger log = LoggerFactory.getLogger(InventorySalesAnalyzer.class);
 
     private static final String API_KEY = System.getProperty("spring.ai.deepseek.api-key", "");
     private static final String API_URL = System.getProperty("spring.ai.deepseek.base-url", "https://api.deepseek.com");
@@ -37,7 +41,7 @@ public class InventorySalesAnalyzer {
             System.out.println(analysisResult);
 
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("库存销售分析执行失败", e);
         }
     }
 

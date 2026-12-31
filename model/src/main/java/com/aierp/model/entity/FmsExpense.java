@@ -88,13 +88,27 @@ public class FmsExpense {
 
     private Long approvalId;
 
+    /** 审批人 */
+    private String approver;
+
+    /** 审批时间 */
+    private LocalDateTime approvalTime;
+
+    /** 审批备注 */
+    private String approvalRemark;
+
     private LocalDateTime paidTime;
 
-    private String createdBy;
+    /** 支付人 */
+    private String payer;
 
-    private LocalDateTime createdTime;
+    private String createBy;
 
-    private LocalDateTime updatedTime;
+    private LocalDateTime createTime;
+
+    private String updateBy;
+
+    private LocalDateTime updateTime;
 
     @TableField(exist = false)
     private List<FmsExpenseItem> items;

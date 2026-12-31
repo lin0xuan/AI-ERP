@@ -9,6 +9,7 @@ import com.aierp.mapper.GoodsInventoryTransferMapper;
 import com.aierp.service.GoodsInventoryLockService;
 import com.aierp.service.GoodsInventoryTransferService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -64,21 +66,53 @@ public class GoodsInventoryTransferServiceImpl extends ServiceImpl<GoodsInventor
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean applyTransfer(GoodsInventoryTransfer application) {
-        application.setApplyNo(generateApplyNo());
-        application.setStatus(1);
+        if (application == null || application.getBatchId() == null || application.getSkuId() == null
+                || application.getApplyQuantity() == null || application.getApplyQuantity() <= 0) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (application.getApplyNo() == null || application.getApplyNo().isEmpty()) {
+            application.setApplyNo(generateApplyNo());
+        }
+        application.setStatus(GoodsInventoryTransfer.STATUS_PENDING);
+        if (application.getCreatedTime() == null) {
+            application.setCreatedTime(now);
+        }
+        application.setUpdatedTime(now);
         return save(application);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean approveTransfer(Long id, boolean approved, String remark, String operator) {
+        if (id == null) {
+            return false;
+        }
         GoodsInventoryTransfer application = getById(id);
-        if (application == null) {
+        if (application == null || !Integer.valueOf(GoodsInventoryTransfer.STATUS_PENDING).equals(application.getStatus())) {
             return false;
         }
 
-        if (approved) {
-            application.setStatus(2);
+        LocalDateTime now = LocalDateTime.now();
+        int targetStatus = approved ? GoodsInventoryTransfer.STATUS_APPROVED : GoodsInventoryTransfer.STATUS_REJECTED;
+        // 先做 status=1 原子 CAS，只有唯一获胜线程继续锁库存，杜绝并发重复审批/重复锁库
+        UpdateWrapper<GoodsInventoryTransfer> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .eq("status", GoodsInventoryTransfer.STATUS_PENDING)
+          .set("status", targetStatus)
+          .set("approval_remark", remark)
+          .set("approved_by", operator)
+          .set("approved_time", now)
+          .set("updated_time", now);
+        if (baseMapper.update(null, uw) != 1) {
+            return false;
+        }
+
+        if (!approved) {
+            return true;
+        }
+
+        try {
             String lockNo = goodsInventoryLockService.lockInventory(
                 application.getBatchId(),
                 application.getApplyQuantity(),
@@ -86,64 +120,98 @@ public class GoodsInventoryTransferServiceImpl extends ServiceImpl<GoodsInventor
                 1
             );
             if (lockNo == null) {
+                compensateApproveToPending(id);
                 return false;
             }
-        } else {
-            application.setStatus(3);
+        } catch (RuntimeException ex) {
+            compensateApproveToPending(id);
+            throw ex;
         }
+        return true;
+    }
 
-        application.setApprovalRemark(remark);
-        application.setApprovedBy(operator);
-        application.setApprovedTime(LocalDateTime.now());
-        return updateById(application);
+    private void compensateApproveToPending(Long id) {
+        UpdateWrapper<GoodsInventoryTransfer> back = new UpdateWrapper<>();
+        back.eq("id", id)
+            .eq("status", GoodsInventoryTransfer.STATUS_APPROVED)
+            .set("status", GoodsInventoryTransfer.STATUS_PENDING)
+            .set("updated_time", LocalDateTime.now());
+        baseMapper.update(null, back);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean confirmOutbound(Long id, String operator) {
-        GoodsInventoryTransfer application = getById(id);
-        if (application == null || application.getStatus() != 2) {
+        if (id == null) {
             return false;
         }
-
-        application.setStatus(4);
-        application.setOutboundTime(LocalDateTime.now());
-        return updateById(application);
+        LocalDateTime now = LocalDateTime.now();
+        UpdateWrapper<GoodsInventoryTransfer> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .eq("status", GoodsInventoryTransfer.STATUS_APPROVED)
+          .set("status", GoodsInventoryTransfer.STATUS_OUTBOUND)
+          .set("outbound_time", now)
+          .set("updated_time", now);
+        if (baseMapper.update(null, uw) != 1) {
+            return false;
+        }
+        // 出库完成释放本调拨单全部有效库存锁（锁定记录状态 1 -> 2 已释放）
+        releaseActiveLocksForTransfer(id);
+        return true;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean confirmInbound(Long id, String operator) {
-        GoodsInventoryTransfer application = getById(id);
-        if (application == null || application.getStatus() != 4) {
+        if (id == null) {
             return false;
         }
-
-        application.setStatus(5);
-        application.setInboundTime(LocalDateTime.now());
-        return updateById(application);
+        LocalDateTime now = LocalDateTime.now();
+        UpdateWrapper<GoodsInventoryTransfer> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .eq("status", GoodsInventoryTransfer.STATUS_OUTBOUND)
+          .set("status", GoodsInventoryTransfer.STATUS_COMPLETED)
+          .set("inbound_time", now)
+          .set("updated_time", now);
+        return baseMapper.update(null, uw) == 1;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean cancelTransfer(Long id) {
-        GoodsInventoryTransfer application = getById(id);
-        if (application == null) {
+        if (id == null) {
             return false;
         }
-
-        if (application.getStatus() == 2) {
-            QueryWrapper<GoodsInventoryLock> wrapper = new QueryWrapper<>();
-            wrapper.eq("source_id", id)
-                   .eq("source_type", 1);
-            GoodsInventoryLock lock = goodsInventoryLockService.getOne(wrapper);
-            if (lock != null) {
-                goodsInventoryLockService.releaseLock(lock.getLockNo());
-            }
+        GoodsInventoryTransfer current = getById(id);
+        if (current == null || current.getStatus() == null) {
+            return false;
         }
+        int st = current.getStatus();
+        // 仅待审批(1)、已批准待出库(2)允许取消；已驳回(3)、已出库在途(4)、已完成(5)、已取消(6)均拒绝
+        if (st != GoodsInventoryTransfer.STATUS_PENDING && st != GoodsInventoryTransfer.STATUS_APPROVED) {
+            return false;
+        }
+        UpdateWrapper<GoodsInventoryTransfer> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+          .in("status", GoodsInventoryTransfer.STATUS_PENDING, GoodsInventoryTransfer.STATUS_APPROVED)
+          .set("status", GoodsInventoryTransfer.STATUS_CANCELLED)
+          .set("updated_time", LocalDateTime.now());
+        if (baseMapper.update(null, uw) != 1) {
+            return false;
+        }
+        if (st == GoodsInventoryTransfer.STATUS_APPROVED) {
+            releaseActiveLocksForTransfer(id);
+        }
+        return true;
+    }
 
-        application.setStatus(5);
-        return updateById(application);
+    private void releaseActiveLocksForTransfer(Long id) {
+        QueryWrapper<GoodsInventoryLock> qw = new QueryWrapper<>();
+        qw.eq("source_id", id).eq("source_type", 1).eq("status", 1);
+        List<GoodsInventoryLock> activeLocks = goodsInventoryLockService.list(qw);
+        for (GoodsInventoryLock lock : activeLocks) {
+            goodsInventoryLockService.releaseLock(lock.getLockNo());
+        }
     }
 
     private String generateApplyNo() {

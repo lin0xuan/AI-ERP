@@ -99,18 +99,18 @@ public final class TestSchemaLoader {
             if (s.isEmpty()) continue;
             body.add(s);
         }
-        StringBuilder sb = new StringBuilder();
-        sb.append("CREATE TABLE `").append(tableName).append("` (\n");
-        for (int i = 0; i < body.size(); i++) {
-            String col = body.get(i);
-            boolean isLast = (i == body.size() - 1);
-            if (col.endsWith(",")) col = col.substring(0, col.length() - 1);
-            // 非 PRIMARY/UNIQUE 的普通 KEY 索引不在 H2 CREATE TABLE 内联声明（避免类型不兼容），单独不建普通索引不影响约束与测试
-            if (col.startsWith("KEY `")) {
-                if (!isLast) {
-                    // 去掉上一个逗号，把后续行正常衔接
-                }
+        List<String> rows = new ArrayList<>();
+        for (String rawCol : body) {
+            String col = rawCol.endsWith(",") ? rawCol.substring(0, rawCol.length() - 1) : rawCol;
+            String upper = col.toUpperCase();
+            // 普通非唯一 KEY/INDEX 不在 CREATE TABLE 内联声明（不影响约束语义），UNIQUE KEY/INDEX 转为标准 UNIQUE 约束保留
+            if (upper.startsWith("KEY ") || upper.startsWith("INDEX ")) {
                 continue;
+            }
+            if (upper.startsWith("UNIQUE INDEX ") || upper.startsWith("UNIQUE KEY ")) {
+                col = col.replaceFirst("(?i)^UNIQUE\\s+(INDEX|KEY)\\s+", "CONSTRAINT ");
+                int open = col.indexOf('(');
+                col = col.substring(0, open).trim() + " UNIQUE " + col.substring(open);
             }
             col = col
                     .replaceAll("(?i)\\s+CHARACTER SET\\s+\\w+", "")
@@ -125,17 +125,11 @@ public final class TestSchemaLoader {
                     .replaceAll("(?i)\\bint\\s*\\(\\s*\\d+\\s*\\)", "INT")
                     .replaceAll("(?i)\\bbigint\\s*\\(\\s*\\d+\\s*\\)", "BIGINT")
                     .replaceAll("(?i)\\bsmallint\\s*\\(\\s*\\d+\\s*\\)", "SMALLINT")
-                    .replaceAll("(?i)\\bmediumint\\s*\\(\\s*\\d+\\s*\\)", "INT");
-            if (col.toUpperCase().startsWith("PRIMARY KEY")) {
-                // H2 支持 PRIMARY KEY (`id`)，保留
-            }
-            outLines.add("__ROW__" + col);
+                    .replaceAll("(?i)\\bmediumint\\s*\\(\\s*\\d+\\s*\\)", "INT")
+                    .replaceAll("(?i)\\s+(ASC|DESC)(?=\\))", "");
+            rows.add(col);
         }
-        List<String> rows = new ArrayList<>();
-        for (String o : outLines) {
-            if (o.startsWith("__ROW__")) rows.add(o.substring(7));
-        }
-        sb.setLength(0);
+        StringBuilder sb = new StringBuilder();
         sb.append("CREATE TABLE `").append(tableName).append("` (\n");
         for (int i = 0; i < rows.size(); i++) {
             sb.append("  ").append(rows.get(i));

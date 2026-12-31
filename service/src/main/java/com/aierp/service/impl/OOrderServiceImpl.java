@@ -7,7 +7,6 @@ import com.aierp.model.entity.ErpLogisticsCompany;
 import com.aierp.model.entity.*;
 import com.aierp.model.bo.ErpOrderShipBo;
 import com.aierp.model.bo.PushToCloudWarehouseOrderBo;
-import com.aierp.model.vo.OrderDiscountVo;
 import com.aierp.model.vo.SalesDailyVo;
 import com.aierp.model.vo.OrderItemListVo;
 import com.aierp.model.vo.WaitShipReportVo;
@@ -275,50 +274,6 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
         return PageResult.build(pages);
     }
 
-    @Override
-    public OOrder queryDetailAndCouponById(Long id) {
-        OOrder oOrder = orderMapper.selectById(id);
-        if (oOrder != null) {
-//           oOrder.setItemList(orderItemMapper.selectList(new LambdaQueryWrapper<OOrderItem>().eq(OOrderItem::getOrderId, oOrder.getId())));
-            oOrder.setItemVoList(orderItemMapper.selectOrderItemListByOrderId(id));
-            // 获取发货记录(发货表，多个快递单号就是拆单发货)
-            List<OOrderStocking> shipOrderList = shipOrderMapper.selectList(new LambdaQueryWrapper<OOrderStocking>().eq(OOrderStocking::getOrderNum, oOrder.getOrderNum()));
-            oOrder.setLogistics(shipOrderList);
-
-//            oOrder.setLogistics(shipMapper.selectList(new LambdaQueryWrapper<OShipment>().eq(OShipment::getOrderNums,oOrder.getOrderNum())));
-            // 获取优惠信息
-            if (oOrder.getShopType() == EnumShopType.TAO.getIndex()) {
-                oOrder.setDiscounts(orderMapper.getTaoOrderDiscount(oOrder.getOrderNum()));
-            } else if (oOrder.getShopType() == EnumShopType.JD.getIndex()) {
-                oOrder.setDiscounts(orderMapper.getJdOrderDiscount(oOrder.getOrderNum()));
-            } else if (oOrder.getShopType() == EnumShopType.PDD.getIndex()) {
-                List<OrderDiscountVo> discountVoList = new ArrayList<>();
-                if (oOrder.getPlatformDiscount() != null && oOrder.getPlatformDiscount() > 0) {
-                    OrderDiscountVo vo = new OrderDiscountVo();
-                    vo.setName("平台优惠");
-                    vo.setDiscountAmount(oOrder.getPlatformDiscount().toString());
-                    vo.setDescription("平台优惠");
-                    discountVoList.add(vo);
-                    oOrder.setDiscounts(discountVoList);
-                }
-            } else if (oOrder.getShopType() == EnumShopType.DOU.getIndex()) {
-                List<OrderDiscountVo> discountVoList = new ArrayList<>();
-                if (oOrder.getPlatformDiscount() != null && oOrder.getPlatformDiscount() > 0) {
-                    OrderDiscountVo vo = new OrderDiscountVo();
-                    vo.setName("平台优惠");
-                    vo.setDiscountAmount(oOrder.getPlatformDiscount().toString());
-                    vo.setDescription("平台优惠");
-                    discountVoList.add(vo);
-                    oOrder.setDiscounts(discountVoList);
-                }
-            }
-            if(oOrder.getDiscounts()==null){
-                oOrder.setDiscounts(new ArrayList<>());
-            }
-        }
-
-        return oOrder;
-    }
 
     @Override
     public OOrder queryDetailById(Long id) {
@@ -512,7 +467,3 @@ public class OOrderServiceImpl extends ServiceImpl<OOrderMapper, OOrder>
     }
 
 }
-
-
-
-

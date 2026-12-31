@@ -59,11 +59,6 @@
             <result property="openAddressId" column="open_address_id" jdbcType="VARCHAR"/>
     </resultMap>
 
-    <resultMap id="DiscountResultMap" type="com.aierp.model.vo.OrderDiscountVo">
-        <result property="name" column="name" jdbcType="VARCHAR"/>
-        <result property="discountAmount" column="discount_amount" jdbcType="VARCHAR"/>
-        <result property="description" column="description" jdbcType="VARCHAR"/>
-    </resultMap>
     <sql id="Base_Column_List">
         id,order_num,order_mode,shop_type,shop_id,merchant_id,remark,buyer_memo,
         seller_memo,tag,dist_status,ship_status,order_status,platform_status_desc,platform_status_code,
@@ -132,15 +127,6 @@
         LIMIT #{limit}
     </select>
 
-    <select id="getTaoOrderDiscount" parameterType="String" resultMap="DiscountResultMap">
-        select promotion_name as name,discount_fee as discount_amount,promotion_desc as description from oms_tao_order_promotion
-        where id = #{tid}
-    </select>
-
-    <select id="getJdOrderDiscount" parameterType="String" resultMap="DiscountResultMap">
-        select coupon_type as name,coupon_price as discount_amount from oms_jd_order_coupon
-        where order_id = #{orderId}
-    </select>
     <select id="salesDaily" resultType="com.aierp.model.vo.SalesDailyVo">
         SELECT
             DATE(order_time) AS date,

@@ -9,7 +9,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
 
 /**
 * @author qilip
-* @description 针对表【offline_refund(线下渠道退款表)】的数据库操作Service
+* @description 针对表【erp_sales_after(内销订单售后表)】的数据库操作Service
 * @createDate 2024-09-16 13:31:26
 */
 public interface ErpSalesAfterService extends IService<ErpSalesAfter> {

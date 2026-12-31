@@ -46,7 +46,7 @@ public class GoodsInventoryLock {
     private Integer lockQuantity;
 
     /**
-     * 状态：1-锁定中，2-已释放（出库完成），3-已取消
+     * 状态：1-锁定中，2-已释放（出库完成），3-已取消（含超时自动释放取消）
      */
     private Integer status;
 

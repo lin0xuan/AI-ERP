@@ -45,6 +45,9 @@
     "SseTicketAndFilterSecurityTest",
     "GlobalExceptionAndBusinessCodeTest",
     "SchedulerIsolationAndPushRetryTest",
-    "RoleDataScopeResidualCleanupTest"
+    "RoleDataScopeResidualCleanupTest",
+    "FmsExpenseDdlAndStateIntegrationTest",
+    "SalesAfterMappingAndDeadRefundApiTest",
+    "InventoryLockAndTransferProductionStateTest"
   ]
 }

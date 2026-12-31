@@ -16,7 +16,7 @@ import org.springframework.util.StringUtils;
 
 /**
 * @author qilip
-* @description 针对表【offline_refund(线下渠道退款表)】的数据库操作Service实现
+* @description 针对表【erp_sales_after(内销订单售后表)】的数据库操作Service实现
 * @createDate 2024-09-16 13:31:26
 */
 @AllArgsConstructor
@@ -39,7 +39,3 @@ public class ErpSalesAfterServiceImpl extends ServiceImpl<ErpSalesOrderAfterMapp
         return PageResult.build(pages);
     }
 }
-
-
-
-

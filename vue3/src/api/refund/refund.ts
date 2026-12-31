@@ -9,6 +9,3 @@ export function getReturned(id: number | string) {
 export function refundProcessing(data: Record<string, any>) {
   return request({ url: '/api/erp-api/refund/processing', method: 'post', data })
 }
-export function addSaleOrderAfter(data: Record<string, any>) {
-  return request({ url: '/api/erp-api/refund/addSaleOrderAfter', method: 'post', data })
-}

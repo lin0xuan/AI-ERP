@@ -1,17 +1,20 @@
 package com.aierp.model.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * 线下渠道退款表
- * @TableName offline_refund
+ * 内销订单售后表
+ * @TableName erp_sales_after
  */
 @Data
+@TableName("erp_sales_after")
 public class ErpSalesAfter implements Serializable {
     /**
      * 主键id
@@ -28,8 +31,11 @@ public class ErpSalesAfter implements Serializable {
      * 店铺id
      */
     private Long shopId;
+    /** 店铺类型（展示辅助字段，erp_sales_after 表无 shop_type 列，不参与持久化） */
+    @TableField(exist = false)
     private Integer shopType;
-    private Integer merchantId;
+
+    private Long merchantId;
 
     /**
      * 退款单号

@@ -1,6 +1,5 @@
 package com.aierp.service;
 
-import com.aierp.model.request.SaleOrderAfterAddRequest;
 import com.aierp.model.entity.ORefund;
 import com.aierp.model.bo.RefundProcessingBo;
 import com.aierp.model.bo.RefundSearchBo;
@@ -40,10 +39,4 @@ public interface ORefundService extends IService<ORefund> {
      */
     ResultVo<Long> refundProcessing(RefundProcessingBo processingBo, String createBy);
 
-    /**
-     * 添加销售订单售后
-     * @param addRequest
-     * @return
-     */
-    ResultVo<Long> addSaleOrderAfter(SaleOrderAfterAddRequest addRequest);
 }
