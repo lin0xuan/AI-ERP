@@ -57,6 +57,6 @@ public class DataCenterController {
         DataCenterAccess.require("read");return AjaxResult.success(analytics.insights(from,to,shop,batch));
     }
     @ExceptionHandler(IllegalArgumentException.class) public AjaxResult invalid(IllegalArgumentException ex) {
-        return AjaxResult.error(ex.getMessage());
+        return AjaxResult.paramError(com.aierp.erp.config.GlobalExceptionHandler.safeClientMessage(ex.getMessage(), "请求参数不合法"));
     }
 }

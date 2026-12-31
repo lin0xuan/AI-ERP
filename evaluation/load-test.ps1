@@ -12,8 +12,8 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $resultDir = Join-Path $root "results"
 New-Item -ItemType Directory -Force -Path $resultDir | Out-Null
 
-$loginBody = @{ username = $Username; password = $Password; code = ""; uuid = "" } | ConvertTo-Json
-$login = Invoke-RestMethod -Uri "$BaseUrl/api/sys-api/login" -Method Post -Body $loginBody -ContentType "application/json" -TimeoutSec 20
+. "$PSScriptRoot/regression/test-login.ps1"
+$login = Invoke-TestLogin -BaseUrl $BaseUrl -User $Username -Pass $Password
 if ($login.code -ne 200 -or -not $login.token) { throw "登录失败: $($login.msg)" }
 $token = $login.token
 Write-Host "登录成功"

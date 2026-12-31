@@ -27,6 +27,8 @@ import com.aierp.security.annotation.AuthenticatedOnly;
 @RestController
 public class SysLoginController
 {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SysLoginController.class);
+
     @Autowired
     private SysLoginService loginService;
 
@@ -47,13 +49,19 @@ public class SysLoginController
     {
         try {
             AjaxResult ajax = AjaxResult.success();
-            // 生成令牌
             String token = loginService.login(loginBody.getUsername(), loginBody.getPassword(), loginBody.getCode(),
                     loginBody.getUuid());
             ajax.put(Constants.TOKEN, token);
             return ajax;
-        }catch (Exception e){
-            return AjaxResult.error(500,e.getMessage());
+        } catch (com.aierp.common.ServiceException e) {
+            String msg = e.getMessage();
+            return AjaxResult.error(msg != null && !msg.isBlank() ? msg : "登录失败");
+        } catch (com.aierp.common.exception.UserException e) {
+            String msg = e.getMessage();
+            return AjaxResult.error(msg != null && !msg.isBlank() ? msg : "登录失败");
+        } catch (Exception e) {
+            log.error("登录接口发生未预期异常", e);
+            return AjaxResult.error("登录服务暂时不可用，请稍后重试");
         }
     }
 

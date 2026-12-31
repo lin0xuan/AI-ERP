@@ -40,6 +40,9 @@
     "PageQueryOrderTest",
     "MyBatisPaginationCountSqlTest",
     "ShopGoodsTransactionAndContractTest",
-    "PushAndManualShipContractTest"
+    "PushAndManualShipContractTest",
+    "LoginSecurityHardeningTest",
+    "SseTicketAndFilterSecurityTest",
+    "GlobalExceptionAndBusinessCodeTest"
   ]
 }

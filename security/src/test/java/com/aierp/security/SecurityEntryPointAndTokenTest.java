@@ -129,7 +129,7 @@ class SecurityEntryPointAndTokenTest {
         assertEquals("abc123", ReflectionTestUtils.invokeMethod(tokenService, "getToken", valid));
         MockHttpServletRequest sse = new MockHttpServletRequest("GET", "/api/erp-api/sse/notify_msg");
         sse.setParameter("token", "sse-uuid-1");
-        assertEquals("sse-uuid-1", ReflectionTestUtils.invokeMethod(tokenService, "getToken", sse), "无请求头时保留 SSE 参数回退待 M-02 替换");
+        assertNull(ReflectionTestUtils.invokeMethod(tokenService, "getToken", sse), "M-02 已上线 SSE 一次性短期票据，URL ?token= 回退必须彻底移除（替换原过渡断言，收紧而非放宽）");
     }
 
     @Test

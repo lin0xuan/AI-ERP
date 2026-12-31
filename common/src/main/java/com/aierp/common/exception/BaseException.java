@@ -64,20 +64,20 @@ public class BaseException extends RuntimeException
     @Override
     public String getMessage()
     {
-        String message = null;
+        String resolved = null;
         if (!StringUtils.isEmpty(code))
         {
             try {
-                message = MessageUtils.message(code, args);
+                resolved = MessageUtils.message(code, defaultMessage, args);
             } catch (Exception ignored) {
-                // 消息文件不存在时使用默认消息
+                // 消息源异常时回退默认文案
             }
         }
-        if (message == null)
+        if (StringUtils.isEmpty(resolved) || (code != null && code.equals(resolved)))
         {
-            message = defaultMessage;
+            resolved = !StringUtils.isEmpty(defaultMessage) ? defaultMessage : "操作失败，请稍后重试";
         }
-        return message;
+        return resolved;
     }
 
     public String getModule()

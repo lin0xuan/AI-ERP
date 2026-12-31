@@ -1,8 +1,6 @@
 package com.aierp.security;
 
-import com.aierp.common.ServiceException;
 import com.aierp.enums.UserStatus;
-import com.aierp.common.utils.MessageUtils;
 import com.aierp.common.utils.StringUtils;
 import com.aierp.model.entity.SysUser;
 import com.aierp.service.ISysUserService;
@@ -40,17 +38,17 @@ public class UserDetailsServiceImpl implements UserDetailsService
         if (StringUtils.isNull(user))
         {
             log.info("登录用户：{} 不存在.", username);
-            throw new ServiceException(MessageUtils.message("user.not.exists"));
+            throw new UsernameNotFoundException("用户不存在或密码错误");
         }
         else if (UserStatus.DELETED.getCode().equals(user.getDelFlag()))
         {
             log.info("登录用户：{} 已被删除.", username);
-            throw new ServiceException(MessageUtils.message("user.password.delete"));
+            throw new UsernameNotFoundException("用户不存在或密码错误");
         }
         else if (UserStatus.DISABLE.getCode().equals(user.getStatus()))
         {
             log.info("登录用户：{} 已被停用.", username);
-            throw new ServiceException(MessageUtils.message("user.blocked"));
+            throw new UsernameNotFoundException("用户不存在或密码错误");
         }
 
 //        passwordService.validate(user);

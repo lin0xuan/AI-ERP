@@ -79,3 +79,6 @@ evaluation/results/*
 !evaluation/results/pagination-benchmark-20261220-185354-668-20496-132a2e.json
 # Git hooks 本机 pwsh 路径（由 install-hooks.ps1 写入）
 .githooks/local-env.sh
+
+# 本地调试菜单导出文件（禁止入库）
+/menus.json

@@ -124,7 +124,8 @@ $script:paginationIssues = [System.Collections.Generic.List[string]]::new()
 $script:paginationCleanupOk = $true
 $script:paginationCleanupDetail = ''
 try {
-$login = Invoke-Api Post "/api/sys-api/login" @{ username = $Username; password = $Password; code = ""; uuid = "" }
+. "$PSScriptRoot/regression/test-login.ps1"
+$login = Invoke-TestLogin -BaseUrl $BaseUrl -User $Username -Pass $Password -InvokeApi { param($m, $p, $b, $t) Invoke-Api $m $p $b $t }
 if (-not ($login.code -eq 200 -and $login.token)) { throw "管理员登录失败：$($login.msg)" }
 $token = $login.token
 $shopId = Sql-Scalar "SELECT id FROM o_shop ORDER BY id LIMIT 1"

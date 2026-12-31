@@ -1,5 +1,9 @@
 import request from '@/utils/request'
 
+export function getSseTicket() {
+  return request({ url: '/api/erp-api/sse/ticket', method: 'get' })
+}
+
 export function getUnreadMessages() {
   return request({ url: '/api/sys/message/unread', method: 'get' })
 }

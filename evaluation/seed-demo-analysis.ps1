@@ -170,7 +170,8 @@ DELETE FROM oms_shop_order WHERE order_id LIKE 'DEMO-AFTER-%';
     Write-Host ("已写入恢复期数据：今天 {0} 追加 {1} 笔订单（无退款）；SKU {2} 可用库存 {3} → {4} 件" -f $today, $orders.Count, $shortageSkuCode, $totalStock, ($totalStock + $delta))
     if ($NoSync) { Write-Host "已跳过数据中台同步（-NoSync）"; exit 0 }
 
-    $login = Invoke-Api Post "/api/sys-api/login" @{ username = $Username; password = $Password; code = ""; uuid = "" }
+    . "$PSScriptRoot/regression/test-login.ps1"
+    $login = Invoke-TestLogin -BaseUrl $BaseUrl -User $Username -Pass $Password -InvokeApi { param($m, $p, $b, $t) Invoke-Api $m $p $b $t }
     if (-not $login.token) { throw "管理员登录失败：$($login.msg)" }
     $token = [string]$login.token
     $sync = Invoke-Api Post "/api/erp-api/data-center/sync?mode=full" $null $token
@@ -345,7 +346,8 @@ Write-Host ("已写入演示数据：订单 {0} 笔 / 明细 {1} 条 / 退款 {2
 if ($NoSync) { Write-Host "已跳过数据中台同步（-NoSync）"; exit 0 }
 
 # ---------- 5. 登录并发布数据中台快照 ----------
-$login = Invoke-Api Post "/api/sys-api/login" @{ username = $Username; password = $Password; code = ""; uuid = "" }
+. "$PSScriptRoot/regression/test-login.ps1"
+$login = Invoke-TestLogin -BaseUrl $BaseUrl -User $Username -Pass $Password -InvokeApi { param($m, $p, $b, $t) Invoke-Api $m $p $b $t }
 if (-not $login.token) { throw "管理员登录失败：$($login.msg)" }
 $token = [string]$login.token
 $sync = Invoke-Api Post "/api/erp-api/data-center/sync?mode=full" $null $token

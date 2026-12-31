@@ -128,7 +128,7 @@ public class PddOAuthController {
 //            log.info("==========获取拼多多授权token:{}", JSONObject.toJSONString(token));
             if (token.getCode() != 0) {
                 log.error("===========获取拼多多授权token错误：" + token.getMsg());
-                sendJsonResponse(response, 500, token.getMsg());
+                sendJsonResponse(response, 500, "拼多多平台授权未通过，请检查授权码是否有效或联系管理员");
                 return;
             }
 
@@ -136,9 +136,8 @@ public class PddOAuthController {
             oauth.saveSession(shop.getId(), token.getData().getAccess_token());
             log.info("===========获取拼多多授权token成功=====SAVE====");
         } catch (Exception e) {
-            e.printStackTrace();
-            log.error("=======获取拼多多AccessToken异常：{}",e.getMessage());
-            sendJsonResponse(response, 500, e.getMessage());
+            log.error("=======获取拼多多AccessToken异常", e);
+            sendJsonResponse(response, 500, "获取拼多多授权令牌失败，请稍后重试");
             return;
         }
         log.info("======拼多多AccessToken获取成功=========");

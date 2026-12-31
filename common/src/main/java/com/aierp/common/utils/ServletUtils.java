@@ -148,7 +148,7 @@ public class ServletUtils
         }
         catch (IOException e)
         {
-            e.printStackTrace();
+            org.slf4j.LoggerFactory.getLogger(ServletUtils.class).warn("Servlet 写出响应字符串失败: {}", e.toString());
         }
     }
 

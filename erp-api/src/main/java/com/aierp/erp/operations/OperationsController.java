@@ -34,6 +34,13 @@ public class OperationsController {
     @GetMapping("/audit") public AjaxResult audit(@RequestParam(defaultValue="1") int page) {return AjaxResult.success(service.configurationAudit(actor(),page));}
     @GetMapping("/master") public AjaxResult master(@RequestParam String kind,@RequestParam long recordId) {return AjaxResult.success(service.master(actor(),kind,recordId));}
     @PutMapping("/master") public AjaxResult master(@RequestBody OperationsService.Master body) {service.saveMaster(actor(),body);return AjaxResult.success();}
-    @ExceptionHandler(IllegalArgumentException.class) public AjaxResult invalid(IllegalArgumentException ex) {return AjaxResult.error(ex.getMessage());}
-    @ExceptionHandler(AccessDeniedException.class) public AjaxResult denied(AccessDeniedException ex) {return AjaxResult.error(ex.getMessage());}
+    @ExceptionHandler(IllegalArgumentException.class) public org.springframework.http.ResponseEntity<AjaxResult> invalid(IllegalArgumentException ex) {
+        return org.springframework.http.ResponseEntity.badRequest().body(AjaxResult.error(com.aierp.enums.HttpStatus.BAD_REQUEST,
+                com.aierp.erp.config.GlobalExceptionHandler.safeClientMessage(ex.getMessage(), "请求参数不合法")));
+    }
+    @ExceptionHandler(AccessDeniedException.class) public org.springframework.http.ResponseEntity<AjaxResult> denied(AccessDeniedException ex) {
+        // 本方法在控制器内部显式处理时，也必须返回 HTTP 403 + code=403（与 Security AccessDeniedExceptionHandler 语义一致）
+        return org.springframework.http.ResponseEntity.status(com.aierp.enums.HttpStatus.FORBIDDEN)
+                .body(AjaxResult.error(com.aierp.enums.HttpStatus.FORBIDDEN, "无权限执行此操作，请联系管理员授权"));
+    }
 }

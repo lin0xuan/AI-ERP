@@ -41,6 +41,8 @@ public class CaptchaController
     
     @Autowired
     private SysConfigService configService;
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CaptchaController.class);
     /**
      * 生成验证码
      */
@@ -85,7 +87,8 @@ public class CaptchaController
         }
         catch (IOException e)
         {
-            return AjaxResult.error(e.getMessage());
+            log.error("生成验证码图片失败: {}", e.toString());
+            return AjaxResult.error("验证码图片生成失败，请稍后重试");
         }
 
         ajax.put("uuid", uuid);

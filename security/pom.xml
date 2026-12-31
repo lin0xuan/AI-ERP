@@ -80,6 +80,11 @@
         </dependency>
         <dependency>
             <groupId>com.aierp</groupId>
+            <artifactId>ai-erp-mapper</artifactId>
+            <version>4.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.aierp</groupId>
             <artifactId>ai-erp-service</artifactId>
             <version>4.1.0</version>
         </dependency>

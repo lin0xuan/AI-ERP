@@ -9,5 +9,5 @@ import com.aierp.security.annotation.AuthenticatedOnly;
  @GetMapping("/{id}") public AjaxResult detail(@PathVariable String id){return AjaxResult.success(service.run(getUserId(),id));}
  @AuthenticatedOnly(reason = "仅查询当前登录用户本人的 AI 调用追踪数据，service 内部按 getUserId 隔离校验")
  @GetMapping("/metrics") public AjaxResult metrics(@RequestParam(required=false) String sessionId,@RequestParam(defaultValue="7") int days){return AjaxResult.success(service.latencySummary(getUserId(),sessionId,days));}
- @ExceptionHandler(IllegalArgumentException.class) public AjaxResult invalid(IllegalArgumentException ex){return AjaxResult.error(ex.getMessage());}
+ @ExceptionHandler(IllegalArgumentException.class) public AjaxResult invalid(IllegalArgumentException ex){return AjaxResult.paramError(com.aierp.erp.config.GlobalExceptionHandler.safeClientMessage(ex.getMessage(), "请求参数不合法"));}
 }

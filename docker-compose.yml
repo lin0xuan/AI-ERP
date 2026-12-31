@@ -29,6 +29,7 @@ services:
       - ./docs/migrations/20261221_insight_menu.sql:/docker-entrypoint-initdb.d/15-insight-menu.sql:ro
       - ./docs/migrations/20261231_refund_status_default.sql:/docker-entrypoint-initdb.d/16-refund-status-default.sql:ro
       - ./docs/migrations/20261231_permission_f_nodes.sql:/docker-entrypoint-initdb.d/17-permission-f-nodes.sql:ro
+      - ./docs/migrations/20261231_login_security_hardening.sql:/docker-entrypoint-initdb.d/18-login-security-hardening.sql:ro
       # 20261217_ewaybill_lock_fields.sql 已并入 docs/qihang-erp.sql，不再重复挂载，避免 fresh init 时列重复报错
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD"]

@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-31 ｜ 共 **100** 条（L1=90、L3=7、L4=1、L5=2） ｜ 登记断言 **384** 条
+> 数据更新：2026-12-31 ｜ 共 **105** 条（L1=95、L3=7、L4=1、L5=2） ｜ 登记断言 **416** 条
 
 ## 分级与触发
 
@@ -116,16 +116,21 @@
 | BUG-093 | 店铺授权与拉单提示（MH-05） | 手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗 | 店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2）；request.ts 静态片段；index.vue 静态片段 | 已覆盖 |
 | BUG-094 | 前端孤儿页面清理（L-02） | purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库 | 开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
 | BUG-095 | 前端全仓路由可达性（审计扩展发现） | 链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list | 商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；categoryAttribute.vue 静态片段 | 已覆盖 |
-| BUG-096 | 店铺商品 SKU 查询与级联删除（M-05） | skuList 线下回退查不存在表 benshu_stock 并吞 SQL 异常成空分页、shop/type 空指针；删除商品无事务逐条删 SKU 易半删；关联死同步查不存在 benshu_shop | SKU 查询传入不存在 shopId 或 type 为空的店铺、本数线下回退触发；删除带多条 SKU 的店铺商品时某条删除失败或主商品受约束删除失败。 | `working-tree` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（4）；ShopGoodsServiceImpl.java 静态片段 | 已覆盖 |
-| BUG-097 | 通用分页排序参数解析（M-06） | PageQuery orderByColumn 多于 isAsc 时数组越界 500、isAsc 大小写/空格敏感误报排序参数错误、尾逗号静默复用方向、驼峰列名直拼 SQL Unknown column、非法字符无显式报错 | 分页列表传入多排序列与单方向不符的参数、大写方向 ASC/DESC、尾逗号或驼峰排序字段名（如 createTime）或含非法字符的排序串。 | `working-tree` (2026-12-31) | L1 | PageQueryOrderTest.java（6）；PageQuery.java 静态片段 | 已覆盖 |
-| BUG-098 | 分页拦截器 COUNT 统计与容错（M-07） | 分页 COUNT SQL 用 indexOf(' FROM ') 与 ORDER BY 正则截断致子查询/函数排序 SQL 语法错误或错行数、COUNT 异常被吞成 total=0、GROUP BY 总数错取第一组行数 | 带 SELECT 列表子查询、函数表达式 ORDER BY、GROUP BY 分组分页或含 ? 的 ORDER BY/LIMIT 的分页查询；数据库约束异常导致 COUNT SQL 执行失败时。 | `working-tree` (2026-12-31) | L1 | MyBatisPaginationCountSqlTest.java（6）；MyBatisPaginationInterceptor.java 静态片段 | 已覆盖 |
-| BUG-099 | 批量推送与手动发货假成功（M-10） | push_oms 全败/空 ids 仍返回 code=200 假成功且部分失败也弹绿字、manual_ship.vue 不调后端假发货提示、/refund/pushErp 空壳返回 success() 及前端多个指向不存在后端的死 API 包装 | 推送 OMS 全部失败或传空 ids、点击云仓手动确认发货、调用 /refund/pushErp/{ids} 或误用死 API 包装函数。 | `working-tree` (2026-12-31) | L1 | PushAndManualShipContractTest.java（3）；shopGoodsAndManualShipGates.test.ts（3）；RefundController.java 静态片段 | 已覆盖 |
-| BUG-100 | 商品库 SKU 编辑接口与提示（L-01） | ShopGoodsController.editSku 恒返回未保存死桩、skuUpdate 缺参错报“缺少参数：shopId”、OGoodsSkuServiceImpl.updateSku merchantId 拆箱 NPE 且公共库归属错误文案与主键不存在混淆 | 调用 PUT /sku/edit 或 POST /sku/update 缺 id/id<=0；商户 SKU 的 merchantId 为 null 或引用的 outerErpSkuId 指向私有商户商品。 | `working-tree` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（3）；ShopGoodsController.java 静态片段；shopGoodsAndManualShipGates.test.ts | 已覆盖 |
+| BUG-096 | 店铺商品 SKU 查询与级联删除（M-05） | skuList 线下回退查不存在表 benshu_stock 并吞 SQL 异常成空分页、shop/type 空指针；删除商品无事务逐条删 SKU 易半删；关联死同步查不存在 benshu_shop | SKU 查询传入不存在 shopId 或 type 为空的店铺、本数线下回退触发；删除带多条 SKU 的店铺商品时某条删除失败或主商品受约束删除失败。 | `102ffa3` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（4）；ShopGoodsServiceImpl.java 静态片段 | 已覆盖 |
+| BUG-097 | 通用分页排序参数解析（M-06） | PageQuery orderByColumn 多于 isAsc 时数组越界 500、isAsc 大小写/空格敏感误报排序参数错误、尾逗号静默复用方向、驼峰列名直拼 SQL Unknown column、非法字符无显式报错 | 分页列表传入多排序列与单方向不符的参数、大写方向 ASC/DESC、尾逗号或驼峰排序字段名（如 createTime）或含非法字符的排序串。 | `102ffa3` (2026-12-31) | L1 | PageQueryOrderTest.java（6）；PageQuery.java 静态片段 | 已覆盖 |
+| BUG-098 | 分页拦截器 COUNT 统计与容错（M-07） | 分页 COUNT SQL 用 indexOf(' FROM ') 与 ORDER BY 正则截断致子查询/函数排序 SQL 语法错误或错行数、COUNT 异常被吞成 total=0、GROUP BY 总数错取第一组行数 | 带 SELECT 列表子查询、函数表达式 ORDER BY、GROUP BY 分组分页或含 ? 的 ORDER BY/LIMIT 的分页查询；数据库约束异常导致 COUNT SQL 执行失败时。 | `102ffa3` (2026-12-31) | L1 | MyBatisPaginationCountSqlTest.java（6）；MyBatisPaginationInterceptor.java 静态片段 | 已覆盖 |
+| BUG-099 | 批量推送与手动发货假成功（M-10） | push_oms 全败/空 ids 仍返回 code=200 假成功且部分失败也弹绿字、manual_ship.vue 不调后端假发货提示、/refund/pushErp 空壳返回 success() 及前端多个指向不存在后端的死 API 包装 | 推送 OMS 全部失败或传空 ids、点击云仓手动确认发货、调用 /refund/pushErp/{ids} 或误用死 API 包装函数。 | `102ffa3` (2026-12-31) | L1 | PushAndManualShipContractTest.java（3）；shopGoodsAndManualShipGates.test.ts（3）；RefundController.java 静态片段 | 已覆盖 |
+| BUG-100 | 商品库 SKU 编辑接口与提示（L-01） | ShopGoodsController.editSku 恒返回未保存死桩、skuUpdate 缺参错报“缺少参数：shopId”、OGoodsSkuServiceImpl.updateSku merchantId 拆箱 NPE 且公共库归属错误文案与主键不存在混淆 | 调用 PUT /sku/edit 或 POST /sku/update 缺 id/id<=0；商户 SKU 的 merchantId 为 null 或引用的 outerErpSkuId 指向私有商户商品。 | `102ffa3` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（3）；ShopGoodsController.java 静态片段；shopGoodsAndManualShipGates.test.ts | 已覆盖 |
+| BUG-101 | 登录安全加固（M-01） | 登录错误提示区分账号是否存在、卡 20 位密码上限、验证码可空 NPE 且默认可关、无 Redis 失败计数锁定与审计、IP 黑名单未接入 | 枚举不存在的用户名与错误密码差异响应、25 位正确密码登录、缺验证码 uuid/code、连续 6 次错误密码、命中 IP 黑名单或读取消息资源失败。 | `working-tree` (2026-12-31) | L1 | LoginSecurityHardeningTest.java（7）；authAndSseTicketGates.test.ts；LoginAttemptGuard.java 静态片段；20261231_login_security_hardening.sql 静态片段 | 已覆盖 |
+| BUG-102 | SSE 一次性短期票据、Token 回退收口与 503 容错（M-02 / L-05 尾巴） | SSE 前端把长期 JWT 拼进 URL ?token= 鉴权且后端 TokenService 读请求参数；JWT Filter 把 DB 瞬时故障误判账号失效注销 token 返 401，残留 printStackTrace | 浏览器 SSE 订阅 URL 携带长期 token 泄露、使用 ?token= 复用 URL 绕过请求头鉴权、Redis 会话有效但 DB 短暂抖动时用户被误注销返回 401、JWT 解析异常打印堆栈。 | `working-tree` (2026-12-31) | L1 | SseTicketAndFilterSecurityTest.java（6）；SecurityEntryPointAndTokenTest.java；authAndSseTicketGates.test.ts；SseTicketService.java 静态片段；NotifyController.java 静态片段 | 已覆盖 |
+| BUG-103 | 全局异常脱敏与 HTTP/业务码语义（L-03） | 缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200 | 提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。 | `working-tree` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（3）；GlobalExceptionHandler.java 静态片段 | 已覆盖 |
+| BUG-104 | 业务返回码与 AjaxResult 一致性（L-06） | ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致 | 前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。 | `working-tree` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（2）；HttpStatus.java 静态片段；ResultVoEnum.java 静态片段 | 已覆盖 |
+| BUG-105 | 调试产物与堆栈/敏感输出清理（L-07） | 仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息 | 克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。 | `working-tree` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java；LoginSecurityHardeningTest.java；.gitignore 静态片段；messages_zh_CN.properties 静态片段 | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 100 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 105 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -1061,7 +1066,7 @@
 - **备注**：categoryAttribute.vue 改跳菜单 412 真实 URL /goods/goods_category/attribute_value（query attributeId/attributeName 与目标组件 categoryAttributeValue.vue 的 Number(route.query.attributeId) 读取一致）；新增的前端路由可达性门禁测试扫描全仓 router.push / router.replace / <router-link> 字符串字面量与可静态求值的 + 拼接表达式，用真实 vue-router createMemoryHistory + 真实菜单树解析断言均不落入 /:pathMatch(.*)*。
 
 ### BUG-096 skuList 线下回退查不存在表 benshu_stock 并吞 SQL 异常成空分页、shop/type 空指针；删除商品无事务逐条删 SKU 易半删；关联死同步查不存在 benshu_shop
-- **模块**：店铺商品 SKU 查询与级联删除（M-05） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：店铺商品 SKU 查询与级联删除（M-05） ｜ **级别**：L1 ｜ **修复**：`102ffa3`（2026-12-31）
 - **症状**：ShopGoodsController.skuList 在主查询 total=0 且 shopId 非空时调 shopService.selectShopById(shopId).getType().intValue()，shop 不存在或 type 为 null 直接 NPE 500；queryBenShuPageList 查 benshu_stock 表（DDL 与迁移均不存在），catch 吞掉 SQL 异常 printStackTrace 后返回 total=0 空分页伪装查无数据；OShopServiceImpl.syncShop 查同样不存在的 benshu_shop 并返回 ResultVo.error(e.getMessage()) 透传底层报错；removeGoods 在 Controller 无事务逐条 removeById 删 SKU 再删主商品，中途异常留下半删数据。
 - **触发条件**：SKU 查询传入不存在 shopId 或 type 为空的店铺、本数线下回退触发；删除带多条 SKU 的店铺商品时某条删除失败或主商品受约束删除失败。
 - **自动验证**：
@@ -1073,7 +1078,7 @@
 - **备注**：彻底清理历史本数业务线死代码：删除 queryBenShuPageList / selectBenshuPageVo（含 XML benshu_stock 查询）、OShopMapper.getBenshuList（XML benshu_shop 查询）及全 Java 无调用方且查询不存在表的 OShopService.syncShop；skuList 统一返回按 shopId 过滤的真实主查询结果，不再空 NPE；删除下沉至 ShopGoodsServiceImpl.removeGoodsWithSkus 标 @Transactional(rollbackFor = Exception.class)，单条批量 SQL 删 SKU + 删主商品，主商品影响行数为 0 时抛 ServiceException 回滚——已在真实 H2 + Spring TransactionInterceptor 代理下验证主表删除失败时 3 条 SKU 全部保留。
 
 ### BUG-097 PageQuery orderByColumn 多于 isAsc 时数组越界 500、isAsc 大小写/空格敏感误报排序参数错误、尾逗号静默复用方向、驼峰列名直拼 SQL Unknown column、非法字符无显式报错
-- **模块**：通用分页排序参数解析（M-06） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：通用分页排序参数解析（M-06） ｜ **级别**：L1 ｜ **修复**：`102ffa3`（2026-12-31）
 - **症状**：PageQuery.buildOrderItem 按 split(",") 拆分 orderByColumn 与 isAsc 后直接按下标取 isAscArr[i]：orderByColumn=a,b,c&isAsc=asc,desc 时 i=2 抛 ArrayIndexOutOfBoundsException；isAsc='DESC' 或 'asc, ' 因大小写或空格判等失败抛“排序参数错误”；'asc,' 尾逗号被 split 吞掉空段当成单方向复用；createTime 原样写入 OrderItem 拼出 ORDER BY createTime 在 MySQL 下报 Unknown column；非法特殊字符仅在下游拦截器被静默跳过。
 - **触发条件**：分页列表传入多排序列与单方向不符的参数、大写方向 ASC/DESC、尾逗号或驼峰排序字段名（如 createTime）或含非法字符的排序串。
 - **自动验证**：
@@ -1087,7 +1092,7 @@
 - **备注**：统一 split(",", -1) 保留尾部空段，除单方向复用外要求字段数与方向数一致否则抛 ServiceException；方向 trim+lowercase 后严格校验 asc/desc；排序列先过 SAFE_ORDER_COLUMN 白名单（字母数字下划线加可选单表别名前缀）拒绝注入与特殊字符，再逐段转 snake_case（驼峰转下划线并保留已是下划线列名不变），杜绝 MySQL Unknown column 与静默丢弃排序。
 
 ### BUG-098 分页 COUNT SQL 用 indexOf(' FROM ') 与 ORDER BY 正则截断致子查询/函数排序 SQL 语法错误或错行数、COUNT 异常被吞成 total=0、GROUP BY 总数错取第一组行数
-- **模块**：分页拦截器 COUNT 统计与容错（M-07） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：分页拦截器 COUNT 统计与容错（M-07） ｜ **级别**：L1 ｜ **修复**：`102ffa3`（2026-12-31）
 - **症状**：MyBatisPaginationInterceptor.buildCountSql 用 indexOf(' FROM ') 切 SELECT 列表，遇到 SELECT 列表内子查询的 FROM 会截出语法错误的 SQL；ORDER BY 正则 [^)]+? 遇到函数括号 ORDER BY IF(...)/CHAR_LENGTH(...) 无法完整剥除，MySQL ONLY_FULL_GROUP_BY 报 Error 1143 或带出多余排序；catch(Exception) 仅 System.err.println 不抛异常也不设 total，主查询继续执行返回非空明细却 total=0；GROUP BY 分组分页直接 SELECT COUNT(*) FROM ... GROUP BY 后只取 rs.next() 第一组行数；若剥除段含 ? 占位符还会造成参数索引越界。
 - **触发条件**：带 SELECT 列表子查询、函数表达式 ORDER BY、GROUP BY 分组分页或含 ? 的 ORDER BY/LIMIT 的分页查询；数据库约束异常导致 COUNT SQL 执行失败时。
 - **自动验证**：
@@ -1101,7 +1106,7 @@
 - **备注**：改为括号深度+引号+SQL注释感知的词法扫描器定位最外层 LIMIT / ORDER BY / FROM（忽略子查询内部、函数括号、字符串字面量与注释），剥除的 ? 对应尾部 ParameterMapping 同步从子列表裁剪并用新的 BoundSql 构建独立 ParameterHandler，保证 ? 数量与顺序严格对齐；GROUP BY/HAVING/UNION/DISTINCT 或 SELECT 列含 ? 时自动改 SELECT COUNT(*) FROM (...) tmp_count 子查询计数；COUNT 异常用 SLF4J 记录完整堆栈并抛 SQLException 终止本次查询。全部 6 项测试在真实 H2 内存库执行 PreparedStatement 验证，既有 MyBatisPaginationInterceptorTest 9 个方法名与实现零改动且 9/9 通过。
 
 ### BUG-099 push_oms 全败/空 ids 仍返回 code=200 假成功且部分失败也弹绿字、manual_ship.vue 不调后端假发货提示、/refund/pushErp 空壳返回 success() 及前端多个指向不存在后端的死 API 包装
-- **模块**：批量推送与手动发货假成功（M-10） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：批量推送与手动发货假成功（M-10） ｜ **级别**：L1 ｜ **修复**：`102ffa3`（2026-12-31）
 - **症状**：ShopOrderController.pushOms 与 ShopRefundController.pushOms 循环统计 success/fail 后无论全败还是空列表均返回 AjaxResult.success('同步完成...')，前端弹绿色成功；shop/order/index.vue 推送完成硬编码 ElMessage.success('推送成功') 忽略成败数；manual_ship.vue handleManualShip 仅 ElMessage.success('手动确认发货: ...') 不发任何 HTTP 请求却显示绿色发货成功；POST /api/erp-api/refund/pushErp/{ids} 循环全被注释且依赖不存在的 erpPushHelper 却 return success()。前端 api/shop/goods.ts pull_download、api/shop/order.ts getShopOrder/cancelOrder/offlineOrderCreate、api/order/salesOrder.ts（全文件指向不存在的 /api/erp-api/sales/order/**）均指向不存在的后端端点且 0 调用方。
 - **触发条件**：推送 OMS 全部失败或传空 ids、点击云仓手动确认发货、调用 /refund/pushErp/{ids} 或误用死 API 包装函数。
 - **自动验证**：
@@ -1115,7 +1120,7 @@
 - **备注**：两个 push_oms 接口：ids 为空/非列表返回非 200 参数错误；全部失败返回 AjaxResult.error(msg, {success, fail})（code=2001，request.ts 拦截器弹红色错误并 reject），成功>0 时返回 code=200 且在 data 中给出数值型 success/fail，前端按 fail>0 弹 ElMessage.warning；manual_ship.vue 重写为真实手动发货页：加载本地仓库（warehouseType='LOCAL'/type=1）与常用物流下拉，表单校验 warehouseId/shippingCompany/shippingNumber 必填，按钮加 v-hasPermi=['order:order:ship']，调真实 manualShipmentOrder（/api/erp-api/order/manualShipment）成功后刷新列表，失败由后端 msg 红错展示；/refund/pushErp 保留 @PreAuthorize('api:returned:pushErp') 权限门禁但明确返回 error('退款推送 ERP 功能已停用（未接入 ERP 退款回写通道）')；清理上述 0 引用死 API 函数与孤儿 salesOrder.ts。
 
 ### BUG-100 ShopGoodsController.editSku 恒返回未保存死桩、skuUpdate 缺参错报“缺少参数：shopId”、OGoodsSkuServiceImpl.updateSku merchantId 拆箱 NPE 且公共库归属错误文案与主键不存在混淆
-- **模块**：商品库 SKU 编辑接口与提示（L-01） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：商品库 SKU 编辑接口与提示（L-01） ｜ **级别**：L1 ｜ **修复**：`102ffa3`（2026-12-31）
 - **症状**：PUT /shop/goods/sku/edit 入参 OGoodsSku 无任何逻辑直接返回 AjaxResult.error('SKU 修改未保存')（全仓 0 前端调用，真实编辑走 POST /sku/update）；skuUpdate 在 id 为 null 或 <=0 时提示 '缺少参数：shopId' 但 ShopGoodsSkuUpdateRequest 根本没有 shopId 字段；OGoodsSkuServiceImpl.updateSku 对 sku.getMerchantId() 直接 >0 拆箱 NPE，且商户引用的库 SKU 主键不存在与存在但 merchant_id 非 0（不属于公共库）都报同一句 '商品库商品SkuID不存在'。
 - **触发条件**：调用 PUT /sku/edit 或 POST /sku/update 缺 id/id<=0；商户 SKU 的 merchantId 为 null 或引用的 outerErpSkuId 指向私有商户商品。
 - **自动验证**：
@@ -1125,6 +1130,73 @@
   - [静态片段] `erp-api/src/main/java/com/aierp/erp/controller/oms/ShopGoodsController.java` 包含「参数错误：id 必须为正整数」
   - [前端] `vue3/tests/shopGoodsAndManualShipGates.test.ts` → 「死 API 与死桩清理门禁：不存在后端的 pull_download、offlineOrderCreate、shop cancelOrder 与孤儿 salesOrder.ts 清零」
 - **备注**：按审计首选建议删除 0 调用方的 PUT /sku/edit 死桩方法（保留正式编辑入口 POST /sku/update 及原有权限码，ControllerSecurityGateTest 与 NonAdminAuthorizationMatrixTest 原样通过）；skuUpdate 对 id==null 返回 paramError('缺少参数：id（店铺商品SKU主键）')、id<=0 返回 paramError('参数错误：id 必须为正整数')；updateSku 对 sku 空值防御、merchantId null 安全判断，区分 '商品库商品SkuID不存在' 与 '引用的商品库SKU不属于公共商品库（归属商户非公共），请使用公共商品库SKU' 并保留原有 skuName 拼接更新逻辑。
+
+### BUG-101 登录错误提示区分账号是否存在、卡 20 位密码上限、验证码可空 NPE 且默认可关、无 Redis 失败计数锁定与审计、IP 黑名单未接入
+- **模块**：登录安全加固（M-01） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：SysLoginService 抛 UserNotExistsException 与密码错误区分提示暴露有效账号，loginPreCheck 把密码>20 位直接拒绝；validateCaptcha 对 null code 直接 equals 抛 NPE 且配置缺行/空值默认关闭验证码，sys_config captcha 种子为 false；登录失败无按用户名窗口计数锁定，第 6 次仍可无限猜密码；sys.login.blackIPList 参数未读取拦截；无 sys_logininfor 登录审计表与落库；i18n key 缺失时 MessageUtils/BaseException 把 user.password.not.match 原文回显。
+- **触发条件**：枚举不存在的用户名与错误密码差异响应、25 位正确密码登录、缺验证码 uuid/code、连续 6 次错误密码、命中 IP 黑名单或读取消息资源失败。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#messageUtilsAndBaseExceptionNeverLeakRawMessageKeys`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#loginPreCheckUsesUniformMessageAndAllowsPasswordsLongerThanTwentyChars`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#userDetailsServiceReturnsIdenticalMessageForMissingDeletedAndDisabledUsers`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#validateCaptchaRejectsBlankCodeWithoutNpeAndConsumesCaptchaOnce`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#loginLocksAfterFiveFailuresPreventsSixthGuessClearsOnSuccessAndRecordsAudit`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#ipBlacklistAndCaptchaFailuresShortCircuitAuthenticationAndRecordAudit`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#loginControllerMapsBusinessExceptionToSafeMessageAndUnknownExceptionWithoutStackAndConfigDefaultsOn`
+  - [前端] `vue3/tests/authAndSseTicketGates.test.ts` → 「登录与 SSE 后端安全契约关键锚点存在」
+  - [静态片段] `security/src/main/java/com/aierp/security/service/LoginAttemptGuard.java` 包含「CacheConstants.PWD_ERR_CNT_KEY」
+  - [静态片段] `docs/migrations/20261231_login_security_hardening.sql` 包含「CREATE TABLE IF NOT EXISTS `sys_logininfor`」
+- **备注**：统一防枚举话术“用户不存在或密码错误”（不存在/停用/删除在 UserDetailsServiceImpl 统一 UsernameNotFoundException，认证失败统一 UserPasswordNotMatchException）；取消 20 位密码上限（保留 64 位用户名/128 位密码 DoS 边界）；验证码仅显式配置 'false' 才关闭（缺行/null/空值一律默认开启，DDL 种子与迁移改为 true），Redis 读取后立即删除一次性消费且空 code/过期安全抛中文异常；新增 LoginAttemptGuard 用 Lua incr+expire 在 Redis 原子窗口计数（sys.user.password.maxRetryCount 默认 5、lockTime 默认 10 分钟），第 5 次失败即提示锁定、锁定期内第 6 次直接短路不再调用 authenticationManager、成功清零；IP 黑名单（sys.login.blackIPList，走 configMapper.selectList LIMIT 1）与验证码失败短路认证；新增 SysLogininfor/Mapper 与 migration 20261231_login_security_hardening.sql（docker-compose 挂载 18 号）写 sys_logininfor（用户/状态/IP/消息列长截断，写库异常降级 WARN 不阻断登录）；基础设施异常（非预期认证异常）不计失败次数，返回“登录服务暂时不可用”且登录控制器 catch 干净映射；新增 messages.properties/messages_zh_CN.properties（UTF-8）与 spring.messages UTF-8 配置，MessageUtils/BaseException 多级回退绝不返回 key 原文。两段 Lua 脚本已在真实 Redis 7.4（DB15 临时键、测后清理）实测通过。
+
+### BUG-102 SSE 前端把长期 JWT 拼进 URL ?token= 鉴权且后端 TokenService 读请求参数；JWT Filter 把 DB 瞬时故障误判账号失效注销 token 返 401，残留 printStackTrace
+- **模块**：SSE 一次性短期票据、Token 回退收口与 503 容错（M-02 / L-05 尾巴） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：Navbar.vue EventSource URL 直接拼接长期 token；TokenService.getToken 在无 Bearer 头时读取 getParameter('token') 使长期凭证出现在 URL/日志/Referer 中；JwtAuthenticationTokenFilter 对 userService.selectUserById 抛出的数据库瞬时异常一律当未登录/失效清 token 返 401，且 TokenService 解析异常调用 printStackTrace/System.err。
+- **触发条件**：浏览器 SSE 订阅 URL 携带长期 token 泄露、使用 ?token= 复用 URL 绕过请求头鉴权、Redis 会话有效但 DB 短暂抖动时用户被误注销返回 401、JWT 解析异常打印堆栈。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.auth.SseTicketAndFilterSecurityTest#sseTicketIsRandom64HexHasShortTtlSingleUseAndValidatesAccountStatus`
+  - [JUnit] `com.aierp.erp.auth.SseTicketAndFilterSecurityTest#tokenServiceNeverReadsTokenFromUrlQueryAndNeverPrintsStackTrace`
+  - [JUnit] `com.aierp.erp.auth.SseTicketAndFilterSecurityTest#sseTicketEndpointIsAuthenticatedOnlyAndNotAnonymousWhitelist`
+  - [JUnit] `com.aierp.erp.auth.SseTicketAndFilterSecurityTest#jwtFilterAcceptsTicketOnlyOnExactSseSubscribePathAndRejectsUrlTokenFallback`
+  - [JUnit] `com.aierp.erp.auth.SseTicketAndFilterSecurityTest#jwtFilterDistinguishesTransientDbFailure503FromDisabledAccount401WithoutRevokingOnTransientError`
+  - [JUnit] `com.aierp.erp.auth.SseTicketAndFilterSecurityTest#frontendNavbarUsesSseTicketAndNeverAppendsLongLivedTokenToEventSourceUrl`
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#entryPointReturnsHttp401JsonWithoutLeakingExceptionMessage`
+  - [前端] `vue3/tests/authAndSseTicketGates.test.ts` → 「SSE Navbar 使用一次性短期票据鉴权且不再在 URL 携带长期 token」
+  - [静态片段] `security/src/main/java/com/aierp/security/service/SseTicketService.java` 包含「sse_ticket:」
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/controller/NotifyController.java` 包含「/api/erp-api/sse/ticket」
+- **备注**：新增 SseTicketService 与 GET /api/erp-api/sse/ticket（@AuthenticatedOnly GET 端点，不加匿名白名单、不需要额外角色勾选权限节点）：SecureRandom 32 字节生成 64 位小写 hex 票据，Redis sse_ticket: 存 userId 且 TTL=90 秒，消费用 Lua 原子 GET+DEL 单次有效，仅 64 位 hex 格式合法才访问 Redis，校验用户存在且未停用/未删除并重新加载权限构造 LoginUser，绝不换发长期 JWT。JwtAuthenticationTokenFilter 仅在 GET 且路径精确为 /api/erp-api/sse/notify_msg 带 ticket 参数时消费票据；TokenService.getToken 彻底删除 request.getParameter('token') 回退——SecurityEntryPointAndTokenTest 中 Task #5 明确注释‘待 M-02 上线后替换’的过渡断言 assertEquals('sse-uuid-1', getToken(?token=)) 按原设计意图替换为 assertNull（收紧而非放宽，前端 Navbar 已切到 ?ticket=）。账号状态查询明确区分：停用/删除（status!=0 或 delFlag!=0）清 token 返 HTTP 401，DB/连接瞬时异常记 WARN 返回 HTTP 503 JSON（code=503，不泄露 Hikari/Communications link failure，不删 Redis token、不执行下游业务），JWT 解析失败改 SLF4J debug 去除 printStackTrace/System.err。前端新增 getSseTicket API，Navbar connectSse 先领短期票据再拼 &ticket=，防并发/卸载守卫与 30s 重连。
+
+### BUG-103 缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200
+- **模块**：全局异常脱敏与 HTTP/业务码语义（L-03） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：参数校验失败、类型不匹配、405 方法不支持、ServiceException、唯一键冲突、未预期 RuntimeException 无统一脱敏与状态码契约；OperationsController 本地 invalid/denied 把参数错误和权限拒绝包成 HTTP 200；部分 catch 直接把 e.getMessage() 或 JSON 500 原文回前端。
+- **触发条件**：提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.web.GlobalExceptionAndBusinessCodeTest#globalAdviceMapsValidationTypeAndMethodErrorsToClean400And405WithChineseMessages`
+  - [JUnit] `com.aierp.erp.web.GlobalExceptionAndBusinessCodeTest#globalAdviceSanitizesServiceSqlIntegrityAndUnknownExceptionsAndSetsTraceId`
+  - [JUnit] `com.aierp.erp.web.GlobalExceptionAndBusinessCodeTest#globalAdviceNeverInterceptsSecurityAccessDeniedOrAuthenticationExceptionsAndSecurityHandlersStillReturn401And403`
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/config/GlobalExceptionHandler.java` 包含「X-Trace-Id」
+- **备注**：新增全局 @RestControllerAdvice GlobalExceptionHandler（不限制 basePackages，避免 405 映射阶段 handler 为空导致 advice 不命中只回容器空 body）：参数校验/绑定/ConstraintViolation/参数类型/缺参/IllegalArgumentException 返回 HTTP 400（body code=400 中文 msg），405/415/406/404 对应真实 HTTP 状态码与非 200 code；ServiceException/BaseException 返回 HTTP 200 + code=2001，经 safeClientMessage 过滤 SQL/堆栈/包名/换行/超长文本；DuplicateKey/DataIntegrityViolation 返回 code=2001 固定中文提示；未知异常生成 traceId 写 X-Trace-Id 响应头和中文提示（msg 内嵌流水号），完整堆栈仅写服务端 SLF4J。首轮测试抓出 Exception.class 兜底同样匹配 AccessDeniedException 会绕过 Security 的真实问题并已修复：handleUnknown 沿 cause 链显式识别并原样重抛 AccessDeniedException/AuthenticationException，实测由 AccessDeniedExceptionHandler 返 HTTP 403 code=403、AuthenticationExceptionHandler 返 HTTP 401 code=401。CaptchaController、PddOAuthController 去除 printStackTrace 与 e.getMessage() 原文回显。
+
+### BUG-104 ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致
+- **模块**：业务返回码与 AjaxResult 一致性（L-06） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：ResultVoEnum TokenFail/Exist/SystemException 等数值重复导致前端按数值分支误判；HttpStatus.PARAMS_ERROR 与 SYSTEM_EXCEPTION 同为 1505；AjaxResult 2 参构造器不带 data、isError 语义偏差、无标准 getCode/getMsg；部分本地 @ExceptionHandler 返回 AjaxResult 参数错误或吞 403。
+- **触发条件**：前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.web.GlobalExceptionAndBusinessCodeTest#resultVoEnumCodesAreAllUniqueAndAjaxResultIsConsistentWithIsError`
+  - [JUnit] `com.aierp.erp.web.GlobalExceptionAndBusinessCodeTest#operationsLocalExceptionHandlersDoNotSwallow403Into200OrEchoRawException`
+  - [静态片段] `common/src/main/java/com/aierp/enums/HttpStatus.java` 包含「PARAMS_ERROR = 1505」
+  - [静态片段] `common/src/main/java/com/aierp/common/ResultVoEnum.java` 包含「TokenFail("TokenFail", 1402)」
+- **备注**：消除数值撞码：TokenFail=1402（1401 保留给 UNAUTHORIZED 店铺授权过期语义）、Exist=1503、SystemException=1506、ParamsError=1505；统一业务拒绝保留 API_FAIL=2001（与前端 request.ts 业务分支及 L3 压测断言契约一致，避免破坏现有非 200 业务提示拦截）。ResultVoEnum 新增实例 getCode() 返回 index、静态 getLabelByCode(int)，原 getName(int) 标记 @Deprecated 委托兼容；enums.HttpStatus 对齐 PARAMS_ERROR=1505、SYSTEM_EXCEPTION=1506；AjaxResult 2 参/3 参构造器统一放 data 键、新增 getCode()/getMsg()、isError() 统一为 !isSuccess()。OperationsController invalid/denied 改返回 ResponseEntity<AjaxResult>（HTTP 400/403），DataCenter/Order/AiTraceController 本地 invalid 改用 paramError 并 safeClientMessage 清洗。ResultVo 内部 code=0 成功语义与 open-sdk 独立 ApiResultVoEnum 保持不动以免破坏开放接口协议。
+
+### BUG-105 仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息
+- **模块**：调试产物与堆栈/敏感输出清理（L-07） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：仓库根目录存在大型调试菜单 JSON 文件 menus.json（仓库根调试导出误入库），缺少 gitignore 防护导致重复产生；ServletUtils、PddOAuthController、CaptchaController 直接 printStackTrace 或把异常原文写出响应。
+- **触发条件**：克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.web.GlobalExceptionAndBusinessCodeTest#printStackTraceAndDebugMenusJsonAreCleanedAndI18nNotReturnedAsRawKey`
+  - [JUnit] `com.aierp.erp.auth.LoginSecurityHardeningTest#messageUtilsAndBaseExceptionNeverLeakRawMessageKeys`
+  - [静态片段] `.gitignore` 包含「/menus.json」
+  - [静态片段] `common/src/main/resources/messages_zh_CN.properties` 包含「user.password.not.match」
+- **备注**：已通过 git rm 删除仓库根调试产物 menus.json（git 跟踪中移除）并在 .gitignore 追加 /menus.json 防止再次误提交；ServletUtils renderString 的 printStackTrace 改 SLF4J error 日志；PddOAuthController 去掉 printStackTrace 和 sendJsonResponse(response, 500, e.getMessage()) 异常原文回显，改安全中文提示；CaptchaController IOException 改 log.error 加固定中文提示，不再回显内部异常；配合 messages_zh_CN.properties 保证 i18n key 不外泄。
 
 </details>
 

@@ -92,7 +92,9 @@ public class HttpStatus
      */
     public static final int WARN = 601;
 
-    public static final int PARAMS_ERROR = 1001;
-    public static final int SYSTEM_EXCEPTION = 2001;
+    /** 参数错误业务码（与 ResultVoEnum.ParamsError 对齐为 1505）。 */
+    public static final int PARAMS_ERROR = 1505;
+    /** 系统异常业务码（与 ResultVoEnum.SystemException 对齐为 1506，区别于统一业务拒绝码 2001）。 */
+    public static final int SYSTEM_EXCEPTION = 1506;
 
 }

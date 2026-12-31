@@ -62,7 +62,7 @@ import { ElMessageBox } from 'element-plus'
 import { ArrowDown, Bell } from '@element-plus/icons-vue'
 import { useAppStore } from '@/store/modules/app'
 import { useUserStore } from '@/store/modules/user'
-import { getUnreadMessages, markMessageRead, markAllMessagesRead } from '@/api/sys/message'
+import { getUnreadMessages, markMessageRead, markAllMessagesRead, getSseTicket } from '@/api/sys/message'
 import { getToken } from '@/utils/auth'
 import { buildApiUrl } from '@/utils/request'
 import Hamburger from '@/components/Hamburger/index.vue'
@@ -84,32 +84,55 @@ let eventSource: EventSource | null = null
 let reconnectTimer: number | undefined
 let disposed = false
 
-function connectSse() {
+let sseConnecting = false
+
+function scheduleSseReconnect() {
   if (disposed) return
-  eventSource?.close()
-  const token = getToken()
-  if (!token) return
-  const es = new EventSource(
-    buildApiUrl('/api/erp-api/sse/notify_msg') + '?clientId=' + sseClientId + '&token=' + encodeURIComponent(token)
-  )
-  eventSource = es
-  es.addEventListener('message', (e: MessageEvent) => {
-    try {
-      const data = JSON.parse(e.data)
-      if (data.id) {
-        notifs.value.unshift(data)
-        if (notifs.value.length > 20) notifs.value.pop()
-        unreadCount.value++
-      }
-    } catch { /* ignore */ }
-  })
-  es.onerror = () => {
-    es.close()
-    if (eventSource === es) eventSource = null
-    if (!disposed) {
-      window.clearTimeout(reconnectTimer)
-      reconnectTimer = window.setTimeout(connectSse, 30000)
+  window.clearTimeout(reconnectTimer)
+  reconnectTimer = window.setTimeout(() => {
+    void connectSse()
+  }, 30000)
+}
+
+async function connectSse() {
+  if (disposed || sseConnecting) return
+  if (!getToken()) return
+  sseConnecting = true
+  try {
+    const res: any = await getSseTicket()
+    if (disposed || !getToken()) return
+    const ticket: string = res?.data?.ticket || res?.ticket || ''
+    if (!ticket) {
+      scheduleSseReconnect()
+      return
     }
+    if (eventSource) {
+      eventSource.close()
+      eventSource = null
+    }
+    const es = new EventSource(
+      buildApiUrl('/api/erp-api/sse/notify_msg') + '?clientId=' + sseClientId + '&ticket=' + encodeURIComponent(ticket)
+    )
+    eventSource = es
+    es.addEventListener('message', (e: MessageEvent) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (data.id) {
+          notifs.value.unshift(data)
+          if (notifs.value.length > 20) notifs.value.pop()
+          unreadCount.value++
+        }
+      } catch { /* ignore */ }
+    })
+    es.onerror = () => {
+      es.close()
+      if (eventSource === es) eventSource = null
+      scheduleSseReconnect()
+    }
+  } catch {
+    scheduleSseReconnect()
+  } finally {
+    sseConnecting = false
   }
 }
 
@@ -121,7 +144,7 @@ onBeforeUnmount(() => {
 })
 
 onMounted(() => {
-  connectSse()
+  void connectSse()
 })
 
 function formatTime(t: string) {

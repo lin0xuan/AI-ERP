@@ -41,6 +41,7 @@ public class AjaxResult extends HashMap<String, Object>
     {
         super.put(CODE_TAG, code);
         super.put(MSG_TAG, msg);
+        super.put(DATA_TAG, null);
     }
 
     /**
@@ -54,10 +55,7 @@ public class AjaxResult extends HashMap<String, Object>
     {
         super.put(CODE_TAG, code);
         super.put(MSG_TAG, msg);
-        if (data!=null)
-        {
-            super.put(DATA_TAG, data);
-        }
+        super.put(DATA_TAG, data);
     }
 
     /**
@@ -175,9 +173,11 @@ public class AjaxResult extends HashMap<String, Object>
      * @param data 数据对象
      * @return 错误消息
      */
+    /**
+     * 统一业务拒绝响应：code=2001（ResultVoEnum.API_FAIL），配合 HTTP 200 由前端 request.ts 业务分支弹出 msg。
+     */
     public static AjaxResult error(String msg, Object data)
     {
-//        return new AjaxResult(HttpStatus.ERROR, msg, data);
         return new AjaxResult(ResultVoEnum.API_FAIL.getIndex(), msg, data);
     }
 
@@ -220,7 +220,22 @@ public class AjaxResult extends HashMap<String, Object>
      */
     public boolean isError()
     {
-        return Objects.equals(HttpStatus.ERROR, this.get(CODE_TAG));
+        // 非成功码（2001/1505/403/500 等）一律为非成功结果，与 isSuccess() 互补自洽
+        return !isSuccess();
+    }
+
+    /** 只读获取业务编码（不存在时返回 null）。 */
+    public Integer getCode()
+    {
+        Object code = get(CODE_TAG);
+        return code instanceof Number ? ((Number) code).intValue() : null;
+    }
+
+    /** 只读获取提示文案。 */
+    public String getMsg()
+    {
+        Object msg = get(MSG_TAG);
+        return msg != null ? String.valueOf(msg) : null;
     }
 
     /**

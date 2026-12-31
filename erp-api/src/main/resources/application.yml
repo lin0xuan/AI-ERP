@@ -7,6 +7,9 @@ spring:
     import: "optional:file:../.env[.properties],optional:file:./.env[.properties]"
   application:
     name: ai-erp-api
+  messages:
+    basename: messages
+    encoding: UTF-8
 
   data:
     redis:

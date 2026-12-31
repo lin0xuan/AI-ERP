@@ -32,6 +32,8 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class TokenService
 {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TokenService.class);
+
     // 令牌自定义标识
     @Value("${token.header:Authorization}")
     private String header = "Authorization";
@@ -75,9 +77,8 @@ public class TokenService
             }
             catch (Exception e)
             {
-                // Token验证失败
-                System.err.println("Token验证失败: " + e.getMessage());
-                e.printStackTrace();
+                // Token验证失败（不打印原始 token，仅记录异常类型供排障）
+                log.debug("Token 解析或读取会话失败: {}", e.getClass().getSimpleName());
             }
         }
         return null;
@@ -232,9 +233,8 @@ public class TokenService
             String token = bearer.substring(Constants.TOKEN_PREFIX.length()).trim();
             return StringUtils.isEmpty(token) ? null : token;
         }
-        // 兼容存量 SSE EventSource（?token= 无 Bearer 头），Task #10（M-02）上线短期票据后移除
-        String paramToken = request.getParameter("token");
-        return StringUtils.isEmpty(paramToken) ? null : paramToken.trim();
+        // M-02：URL ?token= 回退已移除，防止长期 token 泄露到访问日志、浏览器历史与 Referer。
+        return null;
     }
 
     private String getTokenKey(String uuid)

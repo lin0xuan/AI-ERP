@@ -26,11 +26,12 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
     @Override
     public boolean selectCaptchaEnabled() {
         List<SysConfig> sysConfigs = configMapper.selectList(new LambdaQueryWrapper<SysConfig>().eq(SysConfig::getConfigKey, "sys.account.captchaEnabled"));
-        if(sysConfigs==null || sysConfigs.isEmpty())
-         return false;
-        else if(sysConfigs.get(0).getConfigValue().equals("true")){
+        // 生产安全默认：未配置参数或配置值为空时默认开启验证码；仅显式配置 "false" 才关闭
+        if (sysConfigs == null || sysConfigs.isEmpty()) {
             return true;
-        }else return false;
+        }
+        String value = sysConfigs.get(0).getConfigValue();
+        return value == null || !"false".equalsIgnoreCase(value.trim());
     }
 }
 

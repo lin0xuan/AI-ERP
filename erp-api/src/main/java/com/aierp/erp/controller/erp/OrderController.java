@@ -40,7 +40,7 @@ public class OrderController extends BaseController {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public AjaxResult invalidCursor(IllegalArgumentException ex) {
-        return AjaxResult.error(ex.getMessage());
+        return AjaxResult.paramError(com.aierp.erp.config.GlobalExceptionHandler.safeClientMessage(ex.getMessage(), "请求参数不合法"));
     }
 
     @PreAuthorize("@ss.hasPermi('order:order:query')")

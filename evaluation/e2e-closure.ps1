@@ -82,7 +82,8 @@ function Sql-Exec {
 
 function Login {
     param([string]$User, [string]$Pass)
-    $r = Invoke-Api Post "/api/sys-api/login" @{ username = $User; password = $Pass; code = ""; uuid = "" }
+    . "$PSScriptRoot/regression/test-login.ps1"
+    $r = Invoke-TestLogin -BaseUrl $BaseUrl -User $User -Pass $Pass -InvokeApi { param($m, $p, $b, $t) Invoke-Api $m $p $b $t }
     if ($r.code -eq 200 -and $r.token) { return $r.token }
     return $null
 }
