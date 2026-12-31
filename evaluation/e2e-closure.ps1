@@ -54,9 +54,26 @@ function Invoke-Api {
         }
         return Invoke-RestMethod -Uri $uri -Method $Method -Headers $headers -TimeoutSec 60
     } catch {
+        # 非 2xx 响应：保留 code=-1 传输/HTTP 失败语义（Ok 必为 false），同时把响应体 JSON 的 msg 解码为可读中文，
+        # 避免后端以 \uXXXX 转义输出 JSON 时，断言里的中文业务关键词匹配到未解码转义符而误判。
+        $httpStatus = 0
         $detail = ""
-        try { if ($_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message } } catch { }
-        return [pscustomobject]@{ code = -1; msg = "$($_.Exception.Message) $detail"; data = $null }
+        $bodyMsg = ""
+        try {
+            if ($_.Exception.Response) { $httpStatus = [int]$_.Exception.Response.StatusCode }
+        } catch { }
+        try {
+            if ($_.ErrorDetails.Message) {
+                $detail = [string]$_.ErrorDetails.Message
+                $parsed = $null
+                try { $parsed = $detail | ConvertFrom-Json -ErrorAction Stop } catch { $parsed = $null }
+                if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties['msg'] -and -not [string]::IsNullOrWhiteSpace([string]$parsed.msg)) {
+                    $bodyMsg = [string]$parsed.msg
+                }
+            }
+        } catch { }
+        $msg = if ($bodyMsg) { "$bodyMsg (HTTP $httpStatus)" } else { "$($_.Exception.Message) $detail".Trim() }
+        return [pscustomobject]@{ code = -1; msg = $msg; data = $null; httpStatus = $httpStatus }
     }
 }
 
