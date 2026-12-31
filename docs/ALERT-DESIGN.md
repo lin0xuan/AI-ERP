@@ -79,7 +79,8 @@ CREATE TABLE `sys_message` (
   `source`        varchar(50)  DEFAULT 'system' COMMENT '来源：ai/system',
   `is_read`       int          DEFAULT 0  COMMENT '是否已读',
   `need_notify`   tinyint(1)   DEFAULT 0  COMMENT '是否需要外部通知：0否 1是',
-  `notify_status` tinyint      DEFAULT 0  COMMENT '外部通知状态：0未推送 1已推送 2推送失败',
+  `notify_status` tinyint      DEFAULT 0  COMMENT '外部通知状态：0未推送/无需外发 1已推送 2失败待重试 3推送中(已认领) 4死信 5无启用外部渠道(仅站内信)',
+  `notify_retry_count` int NOT NULL DEFAULT 0 COMMENT '外部推送重试次数（最大5次）',
   `notify_time`   datetime     DEFAULT NULL COMMENT '最近一次外部推送时间',
   `created_time`  datetime     DEFAULT NULL,
   `read_time`     datetime     DEFAULT NULL,
@@ -340,3 +341,12 @@ private void checkOrderTimeout() {
 | **渠道管理页面** | 前端配置 Webhook 的页面 | 有多个渠道后 |
 | **消息历史页面** | 历史消息列表、筛选、搜索 | 消息多了之后 |
 | **AI 增强解读** | 扫描结果传给 AI 生成建议文案 | AI Tool 系统稳定后 |
+
+
+### 5.4.1 生产级并发认领、重试上限与渠道缺失约定（2026-12-31 更新）
+
+- 外部渠道缺失：`NotifierService.hasEnabledChannels()` 为 `false` 时，首次推送直接落 `notify_status=5`（仅站内信），不调用 `notifyAll`，`notifyAll` 自身在 0 渠道时也返回 `false`（不再假成功）。
+- 候选集 `getFailedNotify()`：`need_notify=1 AND notify_retry_count<5` 且满足以下之一：`notify_status=2` 且 `notify_time < now-10min`（退避到期），或 `notify_status=3` 且 `notify_time < now-15min`（持有者崩溃超时回收）。
+- 认领与完成：外发前必须先 `claimFailedNotify(id)`（原子条件 UPDATE：`status=3`、`notify_time=now`、`notify_retry_count+1`，影响行数=1 才算认领成功），失败者直接跳过；外发后调用 `completeNotifyAttempt(id, ok)`（带 `notify_status=3` 条件保护）置 `1`/`2`/`4`。
+- 定时 `retryFailedNotify` 与手动 `/system/message/retry-notify` 共用上述认领协议，并在 `retryFailedNotify` 外层持有 Redis 分布式锁 `erp:lock:message-retry`；手动接口在无外部渠道时返回非 200 明确提示。
+- AI 预警去重：标题落库格式 `[AI:<metric>] <标题>`，同轮 `Set` 去重 + 跨轮 `existsRecentAiFingerprint` 按业务指标指纹去重（不依赖模型生成的标题字符串），`level` 限 `high/medium/low`（默认 `medium`），`title` ≤200 字、`content` ≤2000 字。

@@ -44,10 +44,21 @@ public class SpringAlertPublisher implements AlertPublisher {
         messageService.save(message);
 
         if (needNotify) {
-            boolean delivered = notifierService.notifyAll(title, content);
-            message.setNotifyStatus(delivered ? 1 : 2);
-            message.setNotifyTime(LocalDateTime.now());
-            messageService.save(message);
+            if (!notifierService.hasEnabledChannels()) {
+                // 未配置外部渠道：保留站内信（状态 5），不标记外发成功 1，也不进入失败重试队列 2
+                message.setNotifyStatus(5);
+                messageService.save(message);
+            } else {
+                boolean delivered = false;
+                try {
+                    delivered = notifierService.notifyAll(title, content);
+                } catch (Exception ignored) {
+                    // External push failure does not suppress the in-app alert.
+                }
+                message.setNotifyStatus(delivered ? 1 : 2);
+                message.setNotifyTime(LocalDateTime.now());
+                messageService.save(message);
+            }
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();

@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.aierp.security.annotation.AuthenticatedOnly;
@@ -61,15 +60,36 @@ public class SysMessageController {
     @PreAuthorize("@ss.hasPermi('system:message:retry')")
     @PostMapping("/retry-notify")
     public AjaxResult retryNotify() {
+        if (!notifierService.hasEnabledChannels()) {
+            return AjaxResult.error("未配置启用的外部推送渠道，未执行外部推送（消息保留在站内）");
+        }
         List<SysMessage> failed = messageService.getFailedNotify();
         int success = 0;
+        int attempted = 0;
+        int skipped = 0;
         for (SysMessage msg : failed) {
-            boolean allOk = notifierService.notifyAll(msg.getTitle(), msg.getContent());
-            msg.setNotifyStatus(allOk ? 1 : 2);
-            msg.setNotifyTime(LocalDateTime.now());
-            messageService.save(msg);
-            if (allOk) success++;
+            if (!messageService.claimFailedNotify(msg.getId())) {
+                skipped++;
+                continue;
+            }
+            attempted++;
+            boolean allOk = false;
+            try {
+                allOk = notifierService.notifyAll(msg.getTitle(), msg.getContent());
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(SysMessageController.class)
+                        .warn("手动重试外部推送异常 id={}: {}", msg.getId(), e.toString());
+            }
+            messageService.completeNotifyAttempt(msg.getId(), allOk);
+            if (allOk) {
+                success++;
+            }
         }
-        return AjaxResult.success("重试完成，成功 " + success + "/" + failed.size() + " 条");
+        AjaxResult result = AjaxResult.success("重试完成，成功 " + success + "/" + attempted + " 条"
+                + (skipped > 0 ? "，跳过已被其他任务认领 " + skipped + " 条" : ""));
+        result.put("successCount", success);
+        result.put("attemptedCount", attempted);
+        result.put("skippedCount", skipped);
+        return result;
     }
 }

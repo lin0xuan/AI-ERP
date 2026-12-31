@@ -1608,7 +1608,7 @@
       "title": "登录错误提示区分账号是否存在、卡 20 位密码上限、验证码可空 NPE 且默认可关、无 Redis 失败计数锁定与审计、IP 黑名单未接入",
       "symptom": "SysLoginService 抛 UserNotExistsException 与密码错误区分提示暴露有效账号，loginPreCheck 把密码>20 位直接拒绝；validateCaptcha 对 null code 直接 equals 抛 NPE 且配置缺行/空值默认关闭验证码，sys_config captcha 种子为 false；登录失败无按用户名窗口计数锁定，第 6 次仍可无限猜密码；sys.login.blackIPList 参数未读取拦截；无 sys_logininfor 登录审计表与落库；i18n key 缺失时 MessageUtils/BaseException 把 user.password.not.match 原文回显。",
       "trigger": "枚举不存在的用户名与错误密码差异响应、25 位正确密码登录、缺验证码 uuid/code、连续 6 次错误密码、命中 IP 黑名单或读取消息资源失败。",
-      "fixCommit": "working-tree",
+      "fixCommit": "7d3de45",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1631,7 +1631,7 @@
       "title": "SSE 前端把长期 JWT 拼进 URL ?token= 鉴权且后端 TokenService 读请求参数；JWT Filter 把 DB 瞬时故障误判账号失效注销 token 返 401，残留 printStackTrace",
       "symptom": "Navbar.vue EventSource URL 直接拼接长期 token；TokenService.getToken 在无 Bearer 头时读取 getParameter('token') 使长期凭证出现在 URL/日志/Referer 中；JwtAuthenticationTokenFilter 对 userService.selectUserById 抛出的数据库瞬时异常一律当未登录/失效清 token 返 401，且 TokenService 解析异常调用 printStackTrace/System.err。",
       "trigger": "浏览器 SSE 订阅 URL 携带长期 token 泄露、使用 ?token= 复用 URL 绕过请求头鉴权、Redis 会话有效但 DB 短暂抖动时用户被误注销返回 401、JWT 解析异常打印堆栈。",
-      "fixCommit": "working-tree",
+      "fixCommit": "7d3de45",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1654,7 +1654,7 @@
       "title": "缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200",
       "symptom": "参数校验失败、类型不匹配、405 方法不支持、ServiceException、唯一键冲突、未预期 RuntimeException 无统一脱敏与状态码契约；OperationsController 本地 invalid/denied 把参数错误和权限拒绝包成 HTTP 200；部分 catch 直接把 e.getMessage() 或 JSON 500 原文回前端。",
       "trigger": "提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。",
-      "fixCommit": "working-tree",
+      "fixCommit": "7d3de45",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1671,7 +1671,7 @@
       "title": "ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致",
       "symptom": "ResultVoEnum TokenFail/Exist/SystemException 等数值重复导致前端按数值分支误判；HttpStatus.PARAMS_ERROR 与 SYSTEM_EXCEPTION 同为 1505；AjaxResult 2 参构造器不带 data、isError 语义偏差、无标准 getCode/getMsg；部分本地 @ExceptionHandler 返回 AjaxResult 参数错误或吞 403。",
       "trigger": "前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。",
-      "fixCommit": "working-tree",
+      "fixCommit": "7d3de45",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1688,7 +1688,7 @@
       "title": "仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息",
       "symptom": "仓库根目录存在大型调试菜单 JSON 文件 menus.json（仓库根调试导出误入库），缺少 gitignore 防护导致重复产生；ServletUtils、PddOAuthController、CaptchaController 直接 printStackTrace 或把异常原文写出响应。",
       "trigger": "克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。",
-      "fixCommit": "working-tree",
+      "fixCommit": "7d3de45",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
@@ -1698,6 +1698,41 @@
         { "type": "file-contains", "file": "common/src/main/resources/messages_zh_CN.properties", "text": "user.password.not.match" }
       ],
       "notes": "已通过 git rm 删除仓库根调试产物 menus.json（git 跟踪中移除）并在 .gitignore 追加 /menus.json 防止再次误提交；ServletUtils renderString 的 printStackTrace 改 SLF4J error 日志；PddOAuthController 去掉 printStackTrace 和 sendJsonResponse(response, 500, e.getMessage()) 异常原文回显，改安全中文提示；CaptchaController IOException 改 log.error 加固定中文提示，不再回显内部异常；配合 messages_zh_CN.properties 保证 i18n key 不外泄。"
+    },
+    {
+      "id": "BUG-106",
+      "module": "角色数据权限假残留清理（M-08）",
+      "title": "角色管理 dataScope/deptIds 假数据权限与死端点残留：写入 data_scope 列却无数据权限拦截效果，deptTree 依赖空实现误导前端与审计",
+      "symptom": "SysRoleController.deptTree 调用 selectDeptListByRoleId 返回角色部门壳数据，SysRoleServiceImpl 保留 authDataScope/insertRoleDept 空壳与 roleDeptMapper 注释死代码；SysRoleMapper.xml insertRole/updateRole 仍把 dataScope 写入 sys_role.data_scope（或 update 时写 data_scope）造成已配置数据权限的错觉，但项目实际数据权限拦截并不依据该链路生效，形成假安全边界。",
+      "trigger": "管理员在角色管理配置 dataScope/deptIds 并保存后查询角色详情或部门树，看到 data_scope 已写入和部门回显，误以为数据范围隔离已生效；实际上该权限边界未生效，误导安全审计与多角色部署。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.role.RoleDataScopeResidualCleanupTest", "method": "brokenRoleDeptEndpointsAndEmptyShellMethodsAreRemoved" },
+        { "type": "junit", "class": "com.aierp.erp.role.RoleDataScopeResidualCleanupTest", "method": "roleMapperNeverWritesIneffectiveDataScopeAndVue3HasNoDataScopeConfig" }
+      ],
+      "notes": "按 M-08 既定处置（真实拦截能力未接入前清理假数据权限残留，不伪造数据权限切面）：删除 SysRoleController.deptTree 死端点、deptService 依赖与 ISysDeptService/SysDept import；删除 ISysDeptService/SysDeptServiceImpl/SysDeptMapper/XML 的 selectDeptListByRoleId 与 SysDeptServiceImpl 不再使用的 roleMapper 字段；删除 ISysRoleService/SysRoleServiceImpl 的 authDataScope、insertRoleDept 及 roleDeptMapper/SysRoleDept 注释死代码（保留独立的正常权限校验方法 checkRoleDataScope 不动）；SysRoleMapper.xml insertRole/updateRole 删除 dataScope 写入分支，仅保留既有 <result> 映射、r.data_scope 只读查询兼容与 SysRole.dataScope 字段及说明注释；前端 vue3（非冻结 vue2）本就不含角色数据权限配置控件，用静态断言防回归。ControllerSecurityGateTest 全 classpath 门禁验证删除 deptTree 后所有 Mapping 权限依然合规。"
+    },
+    {
+      "id": "BUG-107",
+      "module": "调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09）",
+      "title": "全部 @Scheduled 共用单线程池、SSE 心跳饿死、MessageScheduler 同步阻塞慢 LLM、僵尸 status=3 推送永久卡死、重试无锁无上限导致多实例重复外发、无渠道假成功与 AI 预警重复刷消息",
+      "symptom": "未配置 TaskScheduler 池隔离，MemoryExecution 自定义默认调度器导致心跳与长任务同池；MessageScheduler.run 在调度线程同步 .get() 阻塞等待 LLM（实测阻塞 2.4s）；失败推送 notify_status=2 重试先查后推非原子，两个实例并发 retryFailedNotify 对 3 条失败消息实际外发 6 次；推送中途崩溃留下的 notify_status=3 僵尸记录超过 15 分钟也无人回收；notify_status=2 重试无次数上限永不进入死信；0 启用渠道时 NotifierService.notifyAll 返回 true 造成假成功，Insight/MQ/手动重推各写各的状态码（2/3 混用）；AI 巡检对相同指标问题重复落库刷预警。",
+      "trigger": "配置慢模型/超时 LLM、数据库或 webhook 抖动、两个后端实例并发执行失败推送重试、推送线程中途异常退出、未配置任何启用告警渠道、AI 巡检多轮输出相同指标异常。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2026-12-31",
+      "level": "L1",
+      "checks": [
+        { "type": "junit", "class": "com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest", "method": "scheduledTasksUseIsolatedSchedulersAndHeartbeatPoolNeverStarves" },
+        { "type": "junit", "class": "com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest", "method": "llmInspectionRunsOnBoundedExecutorOffSchedulerThreadAndDedupsByMetric" },
+        { "type": "junit", "class": "com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest", "method": "failedPushRetryUsesAtomicCasClaimAndMaxFiveRetriesAndDeadLetter" },
+        { "type": "junit", "class": "com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest", "method": "scheduledAndManualRetryNeverDoublePushAcrossInstancesAndRespectDistributedLock" },
+        { "type": "junit", "class": "com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest", "method": "noChannelStatusIsFiveAndMqAndInsightAndManualRetryNeverFakeSuccess" },
+        { "type": "file-contains", "file": "docs/migrations/20261231_notify_retry_claim.sql", "text": "notify_retry_count" },
+        { "type": "file-contains", "file": "erp-api/src/main/java/com/aierp/erp/notify/RedisTaskLock.java", "text": "setIfAbsent" }
+      ],
+      "notes": "新增 SchedulerPoolConfig（@Primary taskScheduler pool=8、独立 sseHeartbeatScheduler pool=1、longTaskScheduler pool=8 与专用有界 aiInspectionExecutor core=2/max=4/queue=32），SseService.sendHeartbeats 绑定 sseHeartbeatScheduler，MessageScheduler.run/retryFailedNotify、MemoryMaintenance.tick、InsightScheduler.scheduledDailyBrief 绑定 longTaskScheduler，移除 MemoryExecution 自定义 taskScheduler Bean 消除覆盖冲突。MessageScheduler.run 完成同步规则检查后把 AI 巡检投递到 aiInspectionExecutor 立即返回（不在调度线程 .get），AI 线程抢 Redis 分布式锁 erp:lock:ai-analysis 后执行 LLM（不占 ForkJoinPool.commonPool），按 metric 生成稳定指纹，同轮 Set 去重 + 数据库标题前缀 [AI:fp] existsRecentAiFingerprint 跨轮窗口去重，落库 title<=200（代理对安全截断）、content<=2000、level 白名单 high/medium/low。新增 RedisTaskLock（setIfAbsent 令牌 + Lua 原子 CAS 删除）保护 erp:lock:message-inspect、erp:lock:message-retry、erp:lock:ai-analysis。统一 notify_status 口径：0 无需推送/1 推送成功/2 推送失败待重试/3 推送中（>15 分钟僵尸可回收）/4 超过最大重试次数死信（重试>=5 次）/5 无可用启用推送渠道（落库保存但不假报推送成功）。ISysMessageService 新增 claimFailedNotify（条件 UPDATE 原子认领，status 2 超 10 分钟或 status 3 超 15 分钟且 retry<5 才置 3 并 notify_retry_count+1）、completeNotifyAttempt（仅 status=3 才结算，成功置 1、失败未达上限回 2、>=5 置 4 并写 notify_time）、MAX_NOTIFY_RETRY=5、existsRecentAiFingerprint；getFailedNotify 只选可重试且未死信记录并按 notify_time LIMIT 20。NotifierService.notifyAll 改用抽象 listEnabledChannels() 查询启用渠道（兼容单测桩，避免 IService.list 默认方法假实现问题），无渠道返回 false；SpringAlertPublisher/MqConsumer/Insight 在 needNotify 时先判 hasEnabledChannels()，无渠道置 5 且不外发，有渠道推送后写 notify_time；手动重推 /sys/message/retryNotify 逐条 claimFailedNotify 原子认领，有实例已认领或锁被占用则跳过（不重复外发），无渠道返回非 200 错误 AjaxResult，响应附带 successCount/attemptedCount/skippedCount。新增幂等迁移 20261231_notify_retry_claim.sql（information_schema 判列 + PREPARE 加列，MODIFY notify_status 注释），docs/qihang-erp.sql 同步、docker-compose 挂载 19-notify-retry-claim.sql、ALERT-DESIGN.md 补充状态与并发认领说明。测试装配说明：FakeStringRedisTemplate 增加 setIfAbsent 原子占位与 Lua CAS 解锁分支（保持原有 incr 与 SSE ticket GET+DEL 分支不变，LoginSecurityHardeningTest/SseTicketAndFilterSecurityTest 13 条回归全过）；测试用 H2 真实建 sys_message 表走 SqlSessionTemplate 多线程 CAS，验证真实 SQL 更新行数而非 mock 计数；调度池断言用 Spring 容器初始化后 ScheduledThreadPoolExecutor.getCorePoolSize() 校验配置池大小。"
     }
   ]
 }

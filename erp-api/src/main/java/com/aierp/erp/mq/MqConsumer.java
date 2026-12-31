@@ -45,7 +45,17 @@ public class MqConsumer {
         row.setNotifyStatus(0);
         row.setCreatedTime(LocalDateTime.now());
         messageService.save(row);
-        boolean ok = notifierService.notifyAll(title, message);
+        if (!notifierService.hasEnabledChannels()) {
+            row.setNotifyStatus(5);
+            messageService.save(row);
+            return;
+        }
+        boolean ok = false;
+        try {
+            ok = notifierService.notifyAll(title, message);
+        } catch (RuntimeException e) {
+            log.warn("MQ 外部推送异常: {}", e.toString());
+        }
         row.setNotifyStatus(ok ? 1 : 2);
         row.setNotifyTime(LocalDateTime.now());
         messageService.save(row);

@@ -4,12 +4,10 @@ import com.aierp.common.ServiceException;
 import com.aierp.common.constant.Convert;
 import com.aierp.common.constant.UserConstants;
 import com.aierp.common.utils.StringUtils;
-import com.aierp.model.entity.SysRole;
 import com.aierp.model.entity.SysUser;
 import com.aierp.model.SysDept;
 import com.aierp.model.vo.TreeSelect;
 import com.aierp.mapper.SysDeptMapper;
-import com.aierp.mapper.SysRoleMapper;
 import com.aierp.service.ISysDeptService;
 import com.aierp.common.utils.SpringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,8 +28,6 @@ public class SysDeptServiceImpl implements ISysDeptService
     @Autowired
     private SysDeptMapper deptMapper;
 
-    @Autowired
-    private SysRoleMapper roleMapper;
 
     /**
      * 查询部门管理数据
@@ -100,18 +96,6 @@ public class SysDeptServiceImpl implements ISysDeptService
         return deptTrees.stream().map(TreeSelect::new).collect(Collectors.toList());
     }
 
-    /**
-     * 根据角色ID查询部门树信息
-     * 
-     * @param roleId 角色ID
-     * @return 选中部门列表
-     */
-    @Override
-    public List<Long> selectDeptListByRoleId(Long roleId)
-    {
-        SysRole role = roleMapper.selectRoleById(roleId);
-        return deptMapper.selectDeptListByRoleId(roleId, role.isDeptCheckStrictly());
-    }
 
     /**
      * 根据部门ID查询信息

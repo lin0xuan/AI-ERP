@@ -34,6 +34,21 @@ public class FakeStringRedisTemplate extends StringRedisTemplate {
                     evictIfExpired(key);
                     return store.get(key);
                 }
+                case "setIfAbsent" -> {
+                    evictIfExpired(key);
+                    String value = String.valueOf((Object) invocation.getArgument(1));
+                    long ttlSeconds = -1;
+                    if (invocation.getArguments().length == 3) {
+                        Object third = invocation.getArgument(2);
+                        if (third instanceof Duration d) ttlSeconds = d.getSeconds();
+                        else if (third instanceof Long l) ttlSeconds = l;
+                    }
+                    String prev = store.putIfAbsent(key, value);
+                    if (prev != null) return false;
+                    if (ttlSeconds > 0) expireAtMs.put(key, System.currentTimeMillis() + ttlSeconds * 1000L);
+                    else expireAtMs.remove(key);
+                    return true;
+                }
                 case "set" -> {
                     String value = String.valueOf((Object) invocation.getArgument(1));
                     long ttlSeconds = -1;
@@ -63,6 +78,16 @@ public class FakeStringRedisTemplate extends StringRedisTemplate {
         String lua = script.getScriptAsString().toLowerCase(Locale.ROOT);
         String key = keys.get(0);
         evictIfExpired(key);
+        if (lua.contains("==") && lua.contains("'del'")) {
+            String expected = String.valueOf(args.length > 0 ? args[0] : "");
+            String current = store.get(key);
+            if (current != null && current.equals(expected)) {
+                store.remove(key);
+                expireAtMs.remove(key);
+                return (T) Long.valueOf(1L);
+            }
+            return (T) Long.valueOf(0L);
+        }
         if (lua.contains("incr")) {
             long ttl = args.length > 0 ? Long.parseLong(String.valueOf(args[0])) : 600L;
             long cur = store.containsKey(key) ? Long.parseLong(store.get(key)) : 0L;

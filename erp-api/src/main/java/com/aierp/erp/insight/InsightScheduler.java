@@ -35,7 +35,7 @@ public class InsightScheduler {
         this.enabled = enabled;
     }
 
-    @Scheduled(cron = "${insight.brief.cron:0 30 8 * * *}", zone = "Asia/Shanghai")
+    @Scheduled(cron = "${insight.brief.cron:0 30 8 * * *}", zone = "Asia/Shanghai", scheduler = "longTaskScheduler")
     public void scheduledDailyBrief() {
         if (!enabled) return;
         LocalDate today = LocalDate.now(clock.withZone(DataCenterService.ZONE));

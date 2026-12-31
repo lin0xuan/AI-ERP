@@ -5,6 +5,8 @@ import com.aierp.mapper.SysMessageMapper;
 import com.aierp.model.entity.SysMessage;
 import com.aierp.service.ISysMessageService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -53,13 +55,61 @@ public class SysMessageServiceImpl implements ISysMessageService {
 
     @Override
     public List<SysMessage> getFailedNotify() {
-        LambdaQueryWrapper<SysMessage> w = new LambdaQueryWrapper<>();
-        w.eq(SysMessage::getNeedNotify, 1);
-        w.eq(SysMessage::getNotifyStatus, 2);
-        w.lt(SysMessage::getNotifyTime, LocalDateTime.now().minusMinutes(10));
-        w.orderByAsc(SysMessage::getNotifyTime);
-        w.last("LIMIT 20");
+        LocalDateTime now = LocalDateTime.now();
+        QueryWrapper<SysMessage> w = new QueryWrapper<>();
+        w.eq("need_notify", 1)
+                .lt("notify_retry_count", ISysMessageService.MAX_NOTIFY_RETRY)
+                .and(q -> q.eq("notify_status", 2).lt("notify_time", now.minusMinutes(10))
+                        .or(r -> r.eq("notify_status", 3).lt("notify_time", now.minusMinutes(15))))
+                .orderByAsc("notify_time")
+                .last("LIMIT 20");
         return mapper.selectList(w);
+    }
+
+    @Override
+    public boolean claimFailedNotify(Long id) {
+        if (id == null) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        UpdateWrapper<SysMessage> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+                .eq("need_notify", 1)
+                .lt("notify_retry_count", ISysMessageService.MAX_NOTIFY_RETRY)
+                .and(q -> q.eq("notify_status", 2)
+                        .or(r -> r.eq("notify_status", 3).lt("notify_time", now.minusMinutes(15))))
+                .set("notify_status", 3)
+                .set("notify_time", now)
+                .setSql("notify_retry_count = COALESCE(notify_retry_count, 0) + 1");
+        return mapper.update(null, uw) == 1;
+    }
+
+    @Override
+    public void completeNotifyAttempt(Long id, boolean success) {
+        if (id == null) {
+            return;
+        }
+        SysMessage current = mapper.selectById(id);
+        int retryCount = current != null && current.getNotifyRetryCount() != null ? current.getNotifyRetryCount() : 0;
+        int nextStatus = success ? 1 : (retryCount >= ISysMessageService.MAX_NOTIFY_RETRY ? 4 : 2);
+        UpdateWrapper<SysMessage> uw = new UpdateWrapper<>();
+        uw.eq("id", id)
+                .eq("notify_status", 3)
+                .set("notify_status", nextStatus)
+                .set("notify_time", LocalDateTime.now());
+        mapper.update(null, uw);
+    }
+
+    @Override
+    public boolean existsRecentAiFingerprint(String fingerprint, LocalDateTime since) {
+        if (fingerprint == null || fingerprint.isBlank() || since == null) {
+            return false;
+        }
+        QueryWrapper<SysMessage> w = new QueryWrapper<>();
+        w.eq("type", "ai_analysis")
+                .likeRight("title", "[AI:" + fingerprint + "]")
+                .ge("created_time", since);
+        return mapper.selectCount(w) > 0;
     }
 
     @Override

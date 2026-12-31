@@ -43,6 +43,8 @@
     "PushAndManualShipContractTest",
     "LoginSecurityHardeningTest",
     "SseTicketAndFilterSecurityTest",
-    "GlobalExceptionAndBusinessCodeTest"
+    "GlobalExceptionAndBusinessCodeTest",
+    "SchedulerIsolationAndPushRetryTest",
+    "RoleDataScopeResidualCleanupTest"
   ]
 }

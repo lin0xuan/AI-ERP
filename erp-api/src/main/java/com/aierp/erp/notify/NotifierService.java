@@ -2,7 +2,6 @@ package com.aierp.erp.notify;
 
 import com.aierp.model.entity.SysAlertChannel;
 import com.aierp.service.ISysAlertChannelService;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,10 +18,16 @@ public class NotifierService {
     private final DingTalkNotifier dingTalkNotifier;
     private final WeChatNotifier weChatNotifier;
 
+    public boolean hasEnabledChannels() {
+        return !channelService.listEnabledChannels().isEmpty();
+    }
+
     public boolean notifyAll(String title, String content) {
-        List<SysAlertChannel> channels = channelService.list(
-                new LambdaQueryWrapper<SysAlertChannel>().eq(SysAlertChannel::getStatus, 1));
-        if (channels.isEmpty()) return true;
+        List<SysAlertChannel> channels = channelService.listEnabledChannels();
+        if (channels.isEmpty()) {
+            log.warn("未配置启用的外部推送渠道，notifyAll 未执行任何外部送达，返回 false");
+            return false;
+        }
 
         boolean allOk = true;
         for (SysAlertChannel ch : channels) {

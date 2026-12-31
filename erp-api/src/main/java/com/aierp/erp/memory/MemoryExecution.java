@@ -6,12 +6,6 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 @Configuration
 public class MemoryExecution {
-    @Bean
-    public org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler taskScheduler() {
-        var scheduler=new org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(2);scheduler.setThreadNamePrefix("memory-scheduler-");
-        return scheduler;
-    }
     @Bean("chatMemoryExecutor")
     public ThreadPoolTaskExecutor chatMemoryExecutor() {
         var pool=new ThreadPoolTaskExecutor();

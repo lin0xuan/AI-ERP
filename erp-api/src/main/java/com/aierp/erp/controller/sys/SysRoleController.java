@@ -5,13 +5,11 @@ import com.aierp.common.TableDataInfo;
 import com.aierp.common.utils.StringUtils;
 import com.aierp.model.entity.SysRole;
 import com.aierp.model.entity.SysUser;
-import com.aierp.model.SysDept;
 import com.aierp.model.SysUserRole;
 
 import com.aierp.security.LoginUser;
 import com.aierp.security.TokenService;
 import com.aierp.security.common.BaseController;
-import com.aierp.service.ISysDeptService;
 import com.aierp.service.ISysRoleService;
 import com.aierp.service.ISysUserService;
 import com.aierp.service.SysPermissionService;
@@ -43,8 +41,6 @@ public class SysRoleController extends BaseController
     @Autowired
     private ISysUserService userService;
 
-    @Autowired
-    private ISysDeptService deptService;
 
     @PreAuthorize("@ss.hasPermi('system:role:list')")
     @GetMapping("/list")
@@ -213,16 +209,4 @@ public class SysRoleController extends BaseController
         return toAjax(roleService.insertAuthUsers(roleId, userIds));
     }
 
-    /**
-     * 获取对应角色部门树列表
-     */
-    @PreAuthorize("@ss.hasPermi('system:role:query')")
-    @GetMapping(value = "/deptTree/{roleId}")
-    public AjaxResult deptTree(@PathVariable("roleId") Long roleId)
-    {
-        AjaxResult ajax = AjaxResult.success();
-        ajax.put("checkedKeys", deptService.selectDeptListByRoleId(roleId));
-        ajax.put("depts", deptService.selectDeptTreeList(new SysDept()));
-        return ajax;
-    }
 }

@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-31 ｜ 共 **105** 条（L1=95、L3=7、L4=1、L5=2） ｜ 登记断言 **416** 条
+> 数据更新：2026-12-31 ｜ 共 **107** 条（L1=97、L3=7、L4=1、L5=2） ｜ 登记断言 **425** 条
 
 ## 分级与触发
 
@@ -121,16 +121,18 @@
 | BUG-098 | 分页拦截器 COUNT 统计与容错（M-07） | 分页 COUNT SQL 用 indexOf(' FROM ') 与 ORDER BY 正则截断致子查询/函数排序 SQL 语法错误或错行数、COUNT 异常被吞成 total=0、GROUP BY 总数错取第一组行数 | 带 SELECT 列表子查询、函数表达式 ORDER BY、GROUP BY 分组分页或含 ? 的 ORDER BY/LIMIT 的分页查询；数据库约束异常导致 COUNT SQL 执行失败时。 | `102ffa3` (2026-12-31) | L1 | MyBatisPaginationCountSqlTest.java（6）；MyBatisPaginationInterceptor.java 静态片段 | 已覆盖 |
 | BUG-099 | 批量推送与手动发货假成功（M-10） | push_oms 全败/空 ids 仍返回 code=200 假成功且部分失败也弹绿字、manual_ship.vue 不调后端假发货提示、/refund/pushErp 空壳返回 success() 及前端多个指向不存在后端的死 API 包装 | 推送 OMS 全部失败或传空 ids、点击云仓手动确认发货、调用 /refund/pushErp/{ids} 或误用死 API 包装函数。 | `102ffa3` (2026-12-31) | L1 | PushAndManualShipContractTest.java（3）；shopGoodsAndManualShipGates.test.ts（3）；RefundController.java 静态片段 | 已覆盖 |
 | BUG-100 | 商品库 SKU 编辑接口与提示（L-01） | ShopGoodsController.editSku 恒返回未保存死桩、skuUpdate 缺参错报“缺少参数：shopId”、OGoodsSkuServiceImpl.updateSku merchantId 拆箱 NPE 且公共库归属错误文案与主键不存在混淆 | 调用 PUT /sku/edit 或 POST /sku/update 缺 id/id<=0；商户 SKU 的 merchantId 为 null 或引用的 outerErpSkuId 指向私有商户商品。 | `102ffa3` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（3）；ShopGoodsController.java 静态片段；shopGoodsAndManualShipGates.test.ts | 已覆盖 |
-| BUG-101 | 登录安全加固（M-01） | 登录错误提示区分账号是否存在、卡 20 位密码上限、验证码可空 NPE 且默认可关、无 Redis 失败计数锁定与审计、IP 黑名单未接入 | 枚举不存在的用户名与错误密码差异响应、25 位正确密码登录、缺验证码 uuid/code、连续 6 次错误密码、命中 IP 黑名单或读取消息资源失败。 | `working-tree` (2026-12-31) | L1 | LoginSecurityHardeningTest.java（7）；authAndSseTicketGates.test.ts；LoginAttemptGuard.java 静态片段；20261231_login_security_hardening.sql 静态片段 | 已覆盖 |
-| BUG-102 | SSE 一次性短期票据、Token 回退收口与 503 容错（M-02 / L-05 尾巴） | SSE 前端把长期 JWT 拼进 URL ?token= 鉴权且后端 TokenService 读请求参数；JWT Filter 把 DB 瞬时故障误判账号失效注销 token 返 401，残留 printStackTrace | 浏览器 SSE 订阅 URL 携带长期 token 泄露、使用 ?token= 复用 URL 绕过请求头鉴权、Redis 会话有效但 DB 短暂抖动时用户被误注销返回 401、JWT 解析异常打印堆栈。 | `working-tree` (2026-12-31) | L1 | SseTicketAndFilterSecurityTest.java（6）；SecurityEntryPointAndTokenTest.java；authAndSseTicketGates.test.ts；SseTicketService.java 静态片段；NotifyController.java 静态片段 | 已覆盖 |
-| BUG-103 | 全局异常脱敏与 HTTP/业务码语义（L-03） | 缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200 | 提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。 | `working-tree` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（3）；GlobalExceptionHandler.java 静态片段 | 已覆盖 |
-| BUG-104 | 业务返回码与 AjaxResult 一致性（L-06） | ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致 | 前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。 | `working-tree` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（2）；HttpStatus.java 静态片段；ResultVoEnum.java 静态片段 | 已覆盖 |
-| BUG-105 | 调试产物与堆栈/敏感输出清理（L-07） | 仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息 | 克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。 | `working-tree` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java；LoginSecurityHardeningTest.java；.gitignore 静态片段；messages_zh_CN.properties 静态片段 | 已覆盖 |
+| BUG-101 | 登录安全加固（M-01） | 登录错误提示区分账号是否存在、卡 20 位密码上限、验证码可空 NPE 且默认可关、无 Redis 失败计数锁定与审计、IP 黑名单未接入 | 枚举不存在的用户名与错误密码差异响应、25 位正确密码登录、缺验证码 uuid/code、连续 6 次错误密码、命中 IP 黑名单或读取消息资源失败。 | `7d3de45` (2026-12-31) | L1 | LoginSecurityHardeningTest.java（7）；authAndSseTicketGates.test.ts；LoginAttemptGuard.java 静态片段；20261231_login_security_hardening.sql 静态片段 | 已覆盖 |
+| BUG-102 | SSE 一次性短期票据、Token 回退收口与 503 容错（M-02 / L-05 尾巴） | SSE 前端把长期 JWT 拼进 URL ?token= 鉴权且后端 TokenService 读请求参数；JWT Filter 把 DB 瞬时故障误判账号失效注销 token 返 401，残留 printStackTrace | 浏览器 SSE 订阅 URL 携带长期 token 泄露、使用 ?token= 复用 URL 绕过请求头鉴权、Redis 会话有效但 DB 短暂抖动时用户被误注销返回 401、JWT 解析异常打印堆栈。 | `7d3de45` (2026-12-31) | L1 | SseTicketAndFilterSecurityTest.java（6）；SecurityEntryPointAndTokenTest.java；authAndSseTicketGates.test.ts；SseTicketService.java 静态片段；NotifyController.java 静态片段 | 已覆盖 |
+| BUG-103 | 全局异常脱敏与 HTTP/业务码语义（L-03） | 缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200 | 提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。 | `7d3de45` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（3）；GlobalExceptionHandler.java 静态片段 | 已覆盖 |
+| BUG-104 | 业务返回码与 AjaxResult 一致性（L-06） | ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致 | 前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。 | `7d3de45` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java（2）；HttpStatus.java 静态片段；ResultVoEnum.java 静态片段 | 已覆盖 |
+| BUG-105 | 调试产物与堆栈/敏感输出清理（L-07） | 仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息 | 克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。 | `7d3de45` (2026-12-31) | L1 | GlobalExceptionAndBusinessCodeTest.java；LoginSecurityHardeningTest.java；.gitignore 静态片段；messages_zh_CN.properties 静态片段 | 已覆盖 |
+| BUG-106 | 角色数据权限假残留清理（M-08） | 角色管理 dataScope/deptIds 假数据权限与死端点残留：写入 data_scope 列却无数据权限拦截效果，deptTree 依赖空实现误导前端与审计 | 管理员在角色管理配置 dataScope/deptIds 并保存后查询角色详情或部门树，看到 data_scope 已写入和部门回显，误以为数据范围隔离已生效；实际上该权限边界未生效，误导安全审计与多角色部署。 | `working-tree` (2026-12-31) | L1 | RoleDataScopeResidualCleanupTest.java（2） | 已覆盖 |
+| BUG-107 | 调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09） | 全部 @Scheduled 共用单线程池、SSE 心跳饿死、MessageScheduler 同步阻塞慢 LLM、僵尸 status=3 推送永久卡死、重试无锁无上限导致多实例重复外发、无渠道假成功与 AI 预警重复刷消息 | 配置慢模型/超时 LLM、数据库或 webhook 抖动、两个后端实例并发执行失败推送重试、推送线程中途异常退出、未配置任何启用告警渠道、AI 巡检多轮输出相同指标异常。 | `working-tree` (2026-12-31) | L1 | SchedulerIsolationAndPushRetryTest.java（5）；20261231_notify_retry_claim.sql 静态片段；RedisTaskLock.java 静态片段 | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 105 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 107 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -1132,7 +1134,7 @@
 - **备注**：按审计首选建议删除 0 调用方的 PUT /sku/edit 死桩方法（保留正式编辑入口 POST /sku/update 及原有权限码，ControllerSecurityGateTest 与 NonAdminAuthorizationMatrixTest 原样通过）；skuUpdate 对 id==null 返回 paramError('缺少参数：id（店铺商品SKU主键）')、id<=0 返回 paramError('参数错误：id 必须为正整数')；updateSku 对 sku 空值防御、merchantId null 安全判断，区分 '商品库商品SkuID不存在' 与 '引用的商品库SKU不属于公共商品库（归属商户非公共），请使用公共商品库SKU' 并保留原有 skuName 拼接更新逻辑。
 
 ### BUG-101 登录错误提示区分账号是否存在、卡 20 位密码上限、验证码可空 NPE 且默认可关、无 Redis 失败计数锁定与审计、IP 黑名单未接入
-- **模块**：登录安全加固（M-01） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：登录安全加固（M-01） ｜ **级别**：L1 ｜ **修复**：`7d3de45`（2026-12-31）
 - **症状**：SysLoginService 抛 UserNotExistsException 与密码错误区分提示暴露有效账号，loginPreCheck 把密码>20 位直接拒绝；validateCaptcha 对 null code 直接 equals 抛 NPE 且配置缺行/空值默认关闭验证码，sys_config captcha 种子为 false；登录失败无按用户名窗口计数锁定，第 6 次仍可无限猜密码；sys.login.blackIPList 参数未读取拦截；无 sys_logininfor 登录审计表与落库；i18n key 缺失时 MessageUtils/BaseException 把 user.password.not.match 原文回显。
 - **触发条件**：枚举不存在的用户名与错误密码差异响应、25 位正确密码登录、缺验证码 uuid/code、连续 6 次错误密码、命中 IP 黑名单或读取消息资源失败。
 - **自动验证**：
@@ -1149,7 +1151,7 @@
 - **备注**：统一防枚举话术“用户不存在或密码错误”（不存在/停用/删除在 UserDetailsServiceImpl 统一 UsernameNotFoundException，认证失败统一 UserPasswordNotMatchException）；取消 20 位密码上限（保留 64 位用户名/128 位密码 DoS 边界）；验证码仅显式配置 'false' 才关闭（缺行/null/空值一律默认开启，DDL 种子与迁移改为 true），Redis 读取后立即删除一次性消费且空 code/过期安全抛中文异常；新增 LoginAttemptGuard 用 Lua incr+expire 在 Redis 原子窗口计数（sys.user.password.maxRetryCount 默认 5、lockTime 默认 10 分钟），第 5 次失败即提示锁定、锁定期内第 6 次直接短路不再调用 authenticationManager、成功清零；IP 黑名单（sys.login.blackIPList，走 configMapper.selectList LIMIT 1）与验证码失败短路认证；新增 SysLogininfor/Mapper 与 migration 20261231_login_security_hardening.sql（docker-compose 挂载 18 号）写 sys_logininfor（用户/状态/IP/消息列长截断，写库异常降级 WARN 不阻断登录）；基础设施异常（非预期认证异常）不计失败次数，返回“登录服务暂时不可用”且登录控制器 catch 干净映射；新增 messages.properties/messages_zh_CN.properties（UTF-8）与 spring.messages UTF-8 配置，MessageUtils/BaseException 多级回退绝不返回 key 原文。两段 Lua 脚本已在真实 Redis 7.4（DB15 临时键、测后清理）实测通过。
 
 ### BUG-102 SSE 前端把长期 JWT 拼进 URL ?token= 鉴权且后端 TokenService 读请求参数；JWT Filter 把 DB 瞬时故障误判账号失效注销 token 返 401，残留 printStackTrace
-- **模块**：SSE 一次性短期票据、Token 回退收口与 503 容错（M-02 / L-05 尾巴） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：SSE 一次性短期票据、Token 回退收口与 503 容错（M-02 / L-05 尾巴） ｜ **级别**：L1 ｜ **修复**：`7d3de45`（2026-12-31）
 - **症状**：Navbar.vue EventSource URL 直接拼接长期 token；TokenService.getToken 在无 Bearer 头时读取 getParameter('token') 使长期凭证出现在 URL/日志/Referer 中；JwtAuthenticationTokenFilter 对 userService.selectUserById 抛出的数据库瞬时异常一律当未登录/失效清 token 返 401，且 TokenService 解析异常调用 printStackTrace/System.err。
 - **触发条件**：浏览器 SSE 订阅 URL 携带长期 token 泄露、使用 ?token= 复用 URL 绕过请求头鉴权、Redis 会话有效但 DB 短暂抖动时用户被误注销返回 401、JWT 解析异常打印堆栈。
 - **自动验证**：
@@ -1166,7 +1168,7 @@
 - **备注**：新增 SseTicketService 与 GET /api/erp-api/sse/ticket（@AuthenticatedOnly GET 端点，不加匿名白名单、不需要额外角色勾选权限节点）：SecureRandom 32 字节生成 64 位小写 hex 票据，Redis sse_ticket: 存 userId 且 TTL=90 秒，消费用 Lua 原子 GET+DEL 单次有效，仅 64 位 hex 格式合法才访问 Redis，校验用户存在且未停用/未删除并重新加载权限构造 LoginUser，绝不换发长期 JWT。JwtAuthenticationTokenFilter 仅在 GET 且路径精确为 /api/erp-api/sse/notify_msg 带 ticket 参数时消费票据；TokenService.getToken 彻底删除 request.getParameter('token') 回退——SecurityEntryPointAndTokenTest 中 Task #5 明确注释‘待 M-02 上线后替换’的过渡断言 assertEquals('sse-uuid-1', getToken(?token=)) 按原设计意图替换为 assertNull（收紧而非放宽，前端 Navbar 已切到 ?ticket=）。账号状态查询明确区分：停用/删除（status!=0 或 delFlag!=0）清 token 返 HTTP 401，DB/连接瞬时异常记 WARN 返回 HTTP 503 JSON（code=503，不泄露 Hikari/Communications link failure，不删 Redis token、不执行下游业务），JWT 解析失败改 SLF4J debug 去除 printStackTrace/System.err。前端新增 getSseTicket API，Navbar connectSse 先领短期票据再拼 &ticket=，防并发/卸载守卫与 30s 重连。
 
 ### BUG-103 缺少统一 GlobalExceptionHandler，Controller 本地 @ExceptionHandler 回显 e.getMessage()（SQL/类名泄露）且把 403 吞成 HTTP 200
-- **模块**：全局异常脱敏与 HTTP/业务码语义（L-03） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：全局异常脱敏与 HTTP/业务码语义（L-03） ｜ **级别**：L1 ｜ **修复**：`7d3de45`（2026-12-31）
 - **症状**：参数校验失败、类型不匹配、405 方法不支持、ServiceException、唯一键冲突、未预期 RuntimeException 无统一脱敏与状态码契约；OperationsController 本地 invalid/denied 把参数错误和权限拒绝包成 HTTP 200；部分 catch 直接把 e.getMessage() 或 JSON 500 原文回前端。
 - **触发条件**：提交非法参数/格式错误 JSON、访问错误 HTTP 方法、触发 SQL 唯一键约束异常、抛出含 SQL 的未知异常或抛出 AccessDeniedException/AuthenticationException。
 - **自动验证**：
@@ -1177,7 +1179,7 @@
 - **备注**：新增全局 @RestControllerAdvice GlobalExceptionHandler（不限制 basePackages，避免 405 映射阶段 handler 为空导致 advice 不命中只回容器空 body）：参数校验/绑定/ConstraintViolation/参数类型/缺参/IllegalArgumentException 返回 HTTP 400（body code=400 中文 msg），405/415/406/404 对应真实 HTTP 状态码与非 200 code；ServiceException/BaseException 返回 HTTP 200 + code=2001，经 safeClientMessage 过滤 SQL/堆栈/包名/换行/超长文本；DuplicateKey/DataIntegrityViolation 返回 code=2001 固定中文提示；未知异常生成 traceId 写 X-Trace-Id 响应头和中文提示（msg 内嵌流水号），完整堆栈仅写服务端 SLF4J。首轮测试抓出 Exception.class 兜底同样匹配 AccessDeniedException 会绕过 Security 的真实问题并已修复：handleUnknown 沿 cause 链显式识别并原样重抛 AccessDeniedException/AuthenticationException，实测由 AccessDeniedExceptionHandler 返 HTTP 403 code=403、AuthenticationExceptionHandler 返 HTTP 401 code=401。CaptchaController、PddOAuthController 去除 printStackTrace 与 e.getMessage() 原文回显。
 
 ### BUG-104 ResultVoEnum 多组枚举撞码（TokenFail/Exist/SystemException 同码歧义），enums.HttpStatus 参数错/系统错同码，AjaxResult.isError 判断与 getCode/getMsg 不一致
-- **模块**：业务返回码与 AjaxResult 一致性（L-06） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：业务返回码与 AjaxResult 一致性（L-06） ｜ **级别**：L1 ｜ **修复**：`7d3de45`（2026-12-31）
 - **症状**：ResultVoEnum TokenFail/Exist/SystemException 等数值重复导致前端按数值分支误判；HttpStatus.PARAMS_ERROR 与 SYSTEM_EXCEPTION 同为 1505；AjaxResult 2 参构造器不带 data、isError 语义偏差、无标准 getCode/getMsg；部分本地 @ExceptionHandler 返回 AjaxResult 参数错误或吞 403。
 - **触发条件**：前端按 code 数值区分 Token 失效（1402）与店铺授权过期（1401）、已存在数据（1503）与参数/系统错误（1505/1506），或调用 isError/getCode 判断请求结果。
 - **自动验证**：
@@ -1188,7 +1190,7 @@
 - **备注**：消除数值撞码：TokenFail=1402（1401 保留给 UNAUTHORIZED 店铺授权过期语义）、Exist=1503、SystemException=1506、ParamsError=1505；统一业务拒绝保留 API_FAIL=2001（与前端 request.ts 业务分支及 L3 压测断言契约一致，避免破坏现有非 200 业务提示拦截）。ResultVoEnum 新增实例 getCode() 返回 index、静态 getLabelByCode(int)，原 getName(int) 标记 @Deprecated 委托兼容；enums.HttpStatus 对齐 PARAMS_ERROR=1505、SYSTEM_EXCEPTION=1506；AjaxResult 2 参/3 参构造器统一放 data 键、新增 getCode()/getMsg()、isError() 统一为 !isSuccess()。OperationsController invalid/denied 改返回 ResponseEntity<AjaxResult>（HTTP 400/403），DataCenter/Order/AiTraceController 本地 invalid 改用 paramError 并 safeClientMessage 清洗。ResultVo 内部 code=0 成功语义与 open-sdk 独立 ApiResultVoEnum 保持不动以免破坏开放接口协议。
 
 ### BUG-105 仓库根目录误提交调试导出 menus.json，后端多处 printStackTrace/e.getMessage 原文打印或回显敏感调试信息
-- **模块**：调试产物与堆栈/敏感输出清理（L-07） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：调试产物与堆栈/敏感输出清理（L-07） ｜ **级别**：L1 ｜ **修复**：`7d3de45`（2026-12-31）
 - **症状**：仓库根目录存在大型调试菜单 JSON 文件 menus.json（仓库根调试导出误入库），缺少 gitignore 防护导致重复产生；ServletUtils、PddOAuthController、CaptchaController 直接 printStackTrace 或把异常原文写出响应。
 - **触发条件**：克隆仓库看到根目录 menus.json 调试残留；触发 ServletUtils 渲染 IO 异常、拼多多 OAuth 回调异常或验证码生成 IOException。
 - **自动验证**：
@@ -1197,6 +1199,29 @@
   - [静态片段] `.gitignore` 包含「/menus.json」
   - [静态片段] `common/src/main/resources/messages_zh_CN.properties` 包含「user.password.not.match」
 - **备注**：已通过 git rm 删除仓库根调试产物 menus.json（git 跟踪中移除）并在 .gitignore 追加 /menus.json 防止再次误提交；ServletUtils renderString 的 printStackTrace 改 SLF4J error 日志；PddOAuthController 去掉 printStackTrace 和 sendJsonResponse(response, 500, e.getMessage()) 异常原文回显，改安全中文提示；CaptchaController IOException 改 log.error 加固定中文提示，不再回显内部异常；配合 messages_zh_CN.properties 保证 i18n key 不外泄。
+
+### BUG-106 角色管理 dataScope/deptIds 假数据权限与死端点残留：写入 data_scope 列却无数据权限拦截效果，deptTree 依赖空实现误导前端与审计
+- **模块**：角色数据权限假残留清理（M-08） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：SysRoleController.deptTree 调用 selectDeptListByRoleId 返回角色部门壳数据，SysRoleServiceImpl 保留 authDataScope/insertRoleDept 空壳与 roleDeptMapper 注释死代码；SysRoleMapper.xml insertRole/updateRole 仍把 dataScope 写入 sys_role.data_scope（或 update 时写 data_scope）造成已配置数据权限的错觉，但项目实际数据权限拦截并不依据该链路生效，形成假安全边界。
+- **触发条件**：管理员在角色管理配置 dataScope/deptIds 并保存后查询角色详情或部门树，看到 data_scope 已写入和部门回显，误以为数据范围隔离已生效；实际上该权限边界未生效，误导安全审计与多角色部署。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.role.RoleDataScopeResidualCleanupTest#brokenRoleDeptEndpointsAndEmptyShellMethodsAreRemoved`
+  - [JUnit] `com.aierp.erp.role.RoleDataScopeResidualCleanupTest#roleMapperNeverWritesIneffectiveDataScopeAndVue3HasNoDataScopeConfig`
+- **备注**：按 M-08 既定处置（真实拦截能力未接入前清理假数据权限残留，不伪造数据权限切面）：删除 SysRoleController.deptTree 死端点、deptService 依赖与 ISysDeptService/SysDept import；删除 ISysDeptService/SysDeptServiceImpl/SysDeptMapper/XML 的 selectDeptListByRoleId 与 SysDeptServiceImpl 不再使用的 roleMapper 字段；删除 ISysRoleService/SysRoleServiceImpl 的 authDataScope、insertRoleDept 及 roleDeptMapper/SysRoleDept 注释死代码（保留独立的正常权限校验方法 checkRoleDataScope 不动）；SysRoleMapper.xml insertRole/updateRole 删除 dataScope 写入分支，仅保留既有 <result> 映射、r.data_scope 只读查询兼容与 SysRole.dataScope 字段及说明注释；前端 vue3（非冻结 vue2）本就不含角色数据权限配置控件，用静态断言防回归。ControllerSecurityGateTest 全 classpath 门禁验证删除 deptTree 后所有 Mapping 权限依然合规。
+
+### BUG-107 全部 @Scheduled 共用单线程池、SSE 心跳饿死、MessageScheduler 同步阻塞慢 LLM、僵尸 status=3 推送永久卡死、重试无锁无上限导致多实例重复外发、无渠道假成功与 AI 预警重复刷消息
+- **模块**：调度隔离、推送锁与原子认领重试、AI 预警业务指纹去重（M-09） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：未配置 TaskScheduler 池隔离，MemoryExecution 自定义默认调度器导致心跳与长任务同池；MessageScheduler.run 在调度线程同步 .get() 阻塞等待 LLM（实测阻塞 2.4s）；失败推送 notify_status=2 重试先查后推非原子，两个实例并发 retryFailedNotify 对 3 条失败消息实际外发 6 次；推送中途崩溃留下的 notify_status=3 僵尸记录超过 15 分钟也无人回收；notify_status=2 重试无次数上限永不进入死信；0 启用渠道时 NotifierService.notifyAll 返回 true 造成假成功，Insight/MQ/手动重推各写各的状态码（2/3 混用）；AI 巡检对相同指标问题重复落库刷预警。
+- **触发条件**：配置慢模型/超时 LLM、数据库或 webhook 抖动、两个后端实例并发执行失败推送重试、推送线程中途异常退出、未配置任何启用告警渠道、AI 巡检多轮输出相同指标异常。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest#scheduledTasksUseIsolatedSchedulersAndHeartbeatPoolNeverStarves`
+  - [JUnit] `com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest#llmInspectionRunsOnBoundedExecutorOffSchedulerThreadAndDedupsByMetric`
+  - [JUnit] `com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest#failedPushRetryUsesAtomicCasClaimAndMaxFiveRetriesAndDeadLetter`
+  - [JUnit] `com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest#scheduledAndManualRetryNeverDoublePushAcrossInstancesAndRespectDistributedLock`
+  - [JUnit] `com.aierp.erp.schedule.SchedulerIsolationAndPushRetryTest#noChannelStatusIsFiveAndMqAndInsightAndManualRetryNeverFakeSuccess`
+  - [静态片段] `docs/migrations/20261231_notify_retry_claim.sql` 包含「notify_retry_count」
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/notify/RedisTaskLock.java` 包含「setIfAbsent」
+- **备注**：新增 SchedulerPoolConfig（@Primary taskScheduler pool=8、独立 sseHeartbeatScheduler pool=1、longTaskScheduler pool=8 与专用有界 aiInspectionExecutor core=2/max=4/queue=32），SseService.sendHeartbeats 绑定 sseHeartbeatScheduler，MessageScheduler.run/retryFailedNotify、MemoryMaintenance.tick、InsightScheduler.scheduledDailyBrief 绑定 longTaskScheduler，移除 MemoryExecution 自定义 taskScheduler Bean 消除覆盖冲突。MessageScheduler.run 完成同步规则检查后把 AI 巡检投递到 aiInspectionExecutor 立即返回（不在调度线程 .get），AI 线程抢 Redis 分布式锁 erp:lock:ai-analysis 后执行 LLM（不占 ForkJoinPool.commonPool），按 metric 生成稳定指纹，同轮 Set 去重 + 数据库标题前缀 [AI:fp] existsRecentAiFingerprint 跨轮窗口去重，落库 title<=200（代理对安全截断）、content<=2000、level 白名单 high/medium/low。新增 RedisTaskLock（setIfAbsent 令牌 + Lua 原子 CAS 删除）保护 erp:lock:message-inspect、erp:lock:message-retry、erp:lock:ai-analysis。统一 notify_status 口径：0 无需推送/1 推送成功/2 推送失败待重试/3 推送中（>15 分钟僵尸可回收）/4 超过最大重试次数死信（重试>=5 次）/5 无可用启用推送渠道（落库保存但不假报推送成功）。ISysMessageService 新增 claimFailedNotify（条件 UPDATE 原子认领，status 2 超 10 分钟或 status 3 超 15 分钟且 retry<5 才置 3 并 notify_retry_count+1）、completeNotifyAttempt（仅 status=3 才结算，成功置 1、失败未达上限回 2、>=5 置 4 并写 notify_time）、MAX_NOTIFY_RETRY=5、existsRecentAiFingerprint；getFailedNotify 只选可重试且未死信记录并按 notify_time LIMIT 20。NotifierService.notifyAll 改用抽象 listEnabledChannels() 查询启用渠道（兼容单测桩，避免 IService.list 默认方法假实现问题），无渠道返回 false；SpringAlertPublisher/MqConsumer/Insight 在 needNotify 时先判 hasEnabledChannels()，无渠道置 5 且不外发，有渠道推送后写 notify_time；手动重推 /sys/message/retryNotify 逐条 claimFailedNotify 原子认领，有实例已认领或锁被占用则跳过（不重复外发），无渠道返回非 200 错误 AjaxResult，响应附带 successCount/attemptedCount/skippedCount。新增幂等迁移 20261231_notify_retry_claim.sql（information_schema 判列 + PREPARE 加列，MODIFY notify_status 注释），docs/qihang-erp.sql 同步、docker-compose 挂载 19-notify-retry-claim.sql、ALERT-DESIGN.md 补充状态与并发认领说明。测试装配说明：FakeStringRedisTemplate 增加 setIfAbsent 原子占位与 Lua CAS 解锁分支（保持原有 incr 与 SSE ticket GET+DEL 分支不变，LoginSecurityHardeningTest/SseTicketAndFilterSecurityTest 13 条回归全过）；测试用 H2 真实建 sys_message 表走 SqlSessionTemplate 多线程 CAS，验证真实 SQL 更新行数而非 mock 计数；调度池断言用 Spring 容器初始化后 ScheduledThreadPoolExecutor.getCorePoolSize() 校验配置池大小。
 
 </details>
 

@@ -11,4 +11,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SysAlertChannelServiceImpl extends ServiceImpl<SysAlertChannelMapper, SysAlertChannel>
         implements ISysAlertChannelService {
+
+    @Override
+    public java.util.List<SysAlertChannel> listEnabledChannels() {
+        return baseMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<SysAlertChannel>()
+                .eq("status", 1));
+    }
 }

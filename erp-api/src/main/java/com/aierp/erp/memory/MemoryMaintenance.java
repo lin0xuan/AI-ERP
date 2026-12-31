@@ -15,7 +15,7 @@ public class MemoryMaintenance {
     private final ConversationMemory memory;
     private final MemoryModel model;
 
-    @Scheduled(fixedDelayString="${ai.memory.maintenance-delay-ms:60000}",initialDelay=60000)
+    @Scheduled(fixedDelayString="${ai.memory.maintenance-delay-ms:60000}",initialDelay=60000,scheduler = "longTaskScheduler")
     public void tick() {
         for(var session:store.idle()) process(session,false);
         for(var session:store.oldSessions()) process(session,true);

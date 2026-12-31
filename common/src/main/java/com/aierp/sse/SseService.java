@@ -245,7 +245,7 @@ public class SseService {
      * 定时向所有客户端发送心跳消息
      * 每 30 秒执行一次
      */
-    @Scheduled(fixedRate = 30000) // 30秒发送一次心跳
+    @Scheduled(fixedRate = 30000, scheduler = "sseHeartbeatScheduler") // 30秒发送一次心跳（独立单线程心跳池）
     public void sendHeartbeats() {
         List<String> clientIdsSnapshot = new ArrayList<>(clientEmitters.keySet());
 //        log.info("发送心跳： {} clients", clientIdsSnapshot.size());
