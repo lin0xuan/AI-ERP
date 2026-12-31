@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 云仓/供应商发货Controller - 推送订单Item到云仓/供应商（保存到备货表）
@@ -27,6 +28,7 @@ public class ShipOrderItemPushController extends BaseController {
     /**
      * 推送订单Item到云仓（按订单Item维度）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:cloud:push')")
     @PostMapping("/push_order_item_to_cloud_warehouse")
     public AjaxResult pushOrderItemToCloudWarehouse(@RequestBody Map<String, List<Long>> request) {
         List<Long> ids = request.get("ids");
@@ -40,6 +42,7 @@ public class ShipOrderItemPushController extends BaseController {
     /**
      * 推送订单商品到供应商发货（按商品维度）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:supplier:push')")
     @PostMapping("/push_order_item_to_supplier")
     public AjaxResult pushOrderItemToSupplier(@RequestBody Map<String, Object> request) {
         @SuppressWarnings("unchecked")

@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 商品相关openApi
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 public class GoodsApiController extends BaseController {
 
 
+    @PreAuthorize("@ss.hasPermi('goods:goods:list')")
     @PostMapping("/goods/sku_list")
     public TableDataInfo skuList()
     {
@@ -23,6 +25,7 @@ public class GoodsApiController extends BaseController {
         return getDataTableError("开源版本暂不支持商品查询功能");
     }
 
+    @PreAuthorize("@ss.hasPermi('goods:goods:list')")
     @PostMapping("/goods/list")
     public TableDataInfo list()
     {

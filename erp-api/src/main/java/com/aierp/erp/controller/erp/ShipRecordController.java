@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 统一发货记录查询 Controller
@@ -34,6 +35,7 @@ public class ShipRecordController extends BaseController {
      * @param pageQuery 分页参数
      * @return 分页结果
      */
+    @PreAuthorize("@ss.hasPermi('shipping:record:list')")
     @GetMapping("/record_list")
     public TableDataInfo recordList(ShipRecordQueryRequest request, PageQuery pageQuery) {
         PageResult<OOrderStocking> pageResult = stockingService.queryShipRecordPageList(request, pageQuery);

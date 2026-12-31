@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 供应商报价管理
@@ -30,6 +31,7 @@ public class SupplierPriceController extends BaseController {
     /**
      * 分页查询供应商报价列表
      */
+    @PreAuthorize("@ss.hasPermi('supplier:price:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpSupplierGoodsPrice query, PageQuery pageQuery) {
         var pageList = supplierGoodsPriceService.queryPageList(query, pageQuery);
@@ -39,6 +41,7 @@ public class SupplierPriceController extends BaseController {
     /**
      * 获取供应商报价详情
      */
+    @PreAuthorize("@ss.hasPermi('supplier:price:query')")
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id) {
         return success(supplierGoodsPriceService.getById(id));
@@ -47,6 +50,7 @@ public class SupplierPriceController extends BaseController {
     /**
      * 新增供应商报价
      */
+    @PreAuthorize("@ss.hasPermi('supplier:price:add')")
     @PostMapping("/add")
     public AjaxResult add(@RequestBody ErpSupplierGoodsPrice bo) {
         bo.setCreateBy(getUsername());
@@ -58,6 +62,7 @@ public class SupplierPriceController extends BaseController {
     /**
      * 修改供应商报价
      */
+    @PreAuthorize("@ss.hasPermi('supplier:price:edit')")
     @PutMapping("/edit")
     public AjaxResult edit(@RequestBody ErpSupplierGoodsPrice bo) {
         bo.setUpdateBy(getUsername());
@@ -67,6 +72,7 @@ public class SupplierPriceController extends BaseController {
     /**
      * 删除供应商报价
      */
+    @PreAuthorize("@ss.hasPermi('supplier:price:remove')")
     @DeleteMapping("/del/{id}")
     public AjaxResult remove(@PathVariable Long id) {
         return toAjax(supplierGoodsPriceService.removeById(id));
@@ -75,6 +81,7 @@ public class SupplierPriceController extends BaseController {
     /**
      * 保存供应商报价（更新SKU最新价+新增报价记录）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:price:add')")
     @PostMapping("/savePrice")
     public AjaxResult savePrice(@RequestBody SupplierPriceSaveBo bo) {
         if (bo.getSupplierId() == null) return error("供应商ID不能为空");

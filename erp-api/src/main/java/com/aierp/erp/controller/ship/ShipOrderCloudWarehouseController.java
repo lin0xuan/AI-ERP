@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 云仓发货Controller - 推送订单到云仓（保存到备货表）
@@ -27,6 +28,7 @@ public class ShipOrderCloudWarehouseController extends BaseController {
     /**
      * 推送订单到云仓（按订单维度）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:cloud:push')")
     @PostMapping("/pushToCloudWarehouse")
     public AjaxResult pushToCloudWarehouse(@RequestBody Map<String, List<Long>> request) {
         List<Long> ids = request.get("ids");

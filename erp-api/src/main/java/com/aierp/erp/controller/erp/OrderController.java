@@ -22,12 +22,14 @@ public class OrderController extends BaseController {
     private final OOrderService orderService;
     private final OOrderItemService orderItemService;
 
+    @PreAuthorize("@ss.hasPermi('order:order:list')")
     @GetMapping("/list")
     public TableDataInfo list(OrderSearchRequest query, PageQuery pageQuery) {
         return getDataTable(orderService.queryPageList(query, pageQuery));
     }
 
     /** 订单列表深分页入口：按 (create_time, id) 游标翻页；/list 保留为 OFFSET 基准对照。 */
+    @PreAuthorize("@ss.hasPermi('order:order:list')")
     @GetMapping("/cursor")
     public CursorPageResult<com.aierp.model.entity.OOrder> cursor(OrderSearchRequest query,
             @RequestParam(required = false) String cursor,
@@ -41,21 +43,25 @@ public class OrderController extends BaseController {
         return AjaxResult.error(ex.getMessage());
     }
 
+    @PreAuthorize("@ss.hasPermi('order:order:query')")
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id) {
         return success(orderService.queryDetailById(id));
     }
 
+    @PreAuthorize("@ss.hasPermi('order:order:list')")
     @GetMapping("/wait_dist_order_list")
     public TableDataInfo waitDistOrderList(OrderSearchRequest query, PageQuery pageQuery) {
         return getDataTable(orderService.queryWaitDistOrderPageList(query, pageQuery));
     }
 
+    @PreAuthorize("@ss.hasPermi('order:order:list')")
     @GetMapping("/wait_dist_order_item_list")
     public TableDataInfo waitDistOrderItemList(OrderSearchRequest query, PageQuery pageQuery) {
         return getDataTable(orderItemService.queryWaitDistOrderItemPageList(query, pageQuery));
     }
 
+    @PreAuthorize("@ss.hasPermi('order:order:ship')")
     @PostMapping("/manualShipment")
     public AjaxResult manualShipment(@RequestBody OrderShipRequest request) {
         ErpOrderShipBo ship = new ErpOrderShipBo();

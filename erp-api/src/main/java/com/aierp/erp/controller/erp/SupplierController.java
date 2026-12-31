@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Arrays;
 import java.time.LocalDateTime;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
@@ -32,6 +33,7 @@ public class SupplierController extends BaseController {
      * @param pageQuery
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:list')")
     @GetMapping("/list_all")
     public TableDataInfo list_all(ErpSupplier bo, PageQuery pageQuery) {
         var pageList = supplierService.list(new LambdaQueryWrapper<ErpSupplier>()
@@ -40,6 +42,7 @@ public class SupplierController extends BaseController {
         );
         return getDataTable(pageList);
     }
+    @PreAuthorize("@ss.hasPermi('supplier:info:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpSupplier bo, PageQuery pageQuery)
     {
@@ -50,6 +53,7 @@ public class SupplierController extends BaseController {
     /**
      * 供应商客户列表
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:list')")
     @GetMapping("/customer/list")
     public TableDataInfo customerList(ErpSupplierCustomer bo, PageQuery pageQuery)
     {
@@ -59,6 +63,7 @@ public class SupplierController extends BaseController {
     /**
      * 启用/禁用供应商客户
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:edit')")
     @PutMapping("/customer/status")
     public AjaxResult customerStatus(@RequestBody Map<String, Object> body)
     {
@@ -72,6 +77,7 @@ public class SupplierController extends BaseController {
     /**
      * 设置供应商登录账号
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:edit')")
     @PostMapping("/setLoginName")
     public AjaxResult setLoginName(@RequestBody Map<String, Object> body)
     {
@@ -101,6 +107,7 @@ public class SupplierController extends BaseController {
     /**
      * 获取【请填写功能名称】详细信息
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -110,6 +117,7 @@ public class SupplierController extends BaseController {
     /**
      * 新增【请填写功能名称】
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:add')")
     @PostMapping
     public AjaxResult add(@RequestBody ErpSupplier scmSupplier)
     {
@@ -121,6 +129,7 @@ public class SupplierController extends BaseController {
     /**
      * 修改【请填写功能名称】
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:edit')")
     @PutMapping
     public AjaxResult edit(@RequestBody ErpSupplier scmSupplier)
     {
@@ -130,6 +139,7 @@ public class SupplierController extends BaseController {
     /**
      * 删除【请填写功能名称】
      */
+    @PreAuthorize("@ss.hasPermi('supplier:info:remove')")
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {

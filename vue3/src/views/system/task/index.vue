@@ -25,7 +25,7 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
         <template #default="scope">
-          <el-button size="small" type="text" @click="handleUpdate(scope.row)" v-hasPermi="['system:notice:edit']"><el-icon><Edit /></el-icon>修改</el-button>
+          <el-button size="small" type="text" @click="handleUpdate(scope.row)" v-hasPermi="['system:task:edit']"><el-icon><Edit /></el-icon>修改</el-button>
           <el-button size="small" type="text" @click="handleViewLogs(scope.row.id)"><el-icon><View /></el-icon>查看日志</el-button>
         </template>
       </el-table-column>

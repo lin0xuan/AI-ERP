@@ -11,6 +11,7 @@ import com.aierp.service.ErpSupplierProductItemService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 供应商商品管理 - SKU维度
@@ -26,6 +27,7 @@ public class SupplierGoodsSkuController extends BaseController {
     /**
      * 分页查询供应商商品SKU列表
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpSupplierProductItem query, PageQuery pageQuery) {
         var pageList = supplierProductItemService.queryPageList(query, pageQuery);
@@ -35,6 +37,7 @@ public class SupplierGoodsSkuController extends BaseController {
     /**
      * 获取供应商商品SKU详情
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:query')")
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id) {
         return success(supplierProductItemService.getById(id));
@@ -43,6 +46,7 @@ public class SupplierGoodsSkuController extends BaseController {
     /**
      * 修改供应商商品SKU
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:edit')")
     @PutMapping("/edit")
     public AjaxResult edit(@RequestBody ErpSupplierProductItem item) {
         return toAjax(supplierProductItemService.updateById(item));
@@ -51,6 +55,7 @@ public class SupplierGoodsSkuController extends BaseController {
     /**
      * 删除供应商商品SKU（同时删除关联的报价记录）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:remove')")
     @DeleteMapping("/del/{id}")
     public AjaxResult remove(@PathVariable Long id) {
         // 先删除报价记录
@@ -63,6 +68,7 @@ public class SupplierGoodsSkuController extends BaseController {
     /**
      * 绑定商品库SKU（关联ERP商品库SKU）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:edit')")
     @PutMapping("/bind")
     public AjaxResult bind(@RequestBody ErpSupplierProductItem bo) {
         ErpSupplierProductItem update = new ErpSupplierProductItem();

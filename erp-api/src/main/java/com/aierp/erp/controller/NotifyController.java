@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.UUID;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 实时消息推送（SSE）
@@ -21,6 +22,7 @@ public class NotifyController {
 
     private final SseService sseService;
 
+    @AuthenticatedOnly(reason = "订阅当前登录用户本人的实时消息推送 SSE 通道，登录认证后建立连接")
     @GetMapping(value = "/api/erp-api/sse/notify_msg", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter handleSse() {
         long userId = SecurityUtils.getUserId();

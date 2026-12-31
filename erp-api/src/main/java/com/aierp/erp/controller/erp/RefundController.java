@@ -56,6 +56,7 @@ public class RefundController extends BaseController
      * @param ids
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('api:returned:pushErp')")
     @PostMapping("/pushErp/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {
@@ -79,6 +80,7 @@ public class RefundController extends BaseController
     }
 
 
+    @PreAuthorize("@ss.hasPermi('api:returned:processing')")
     @PostMapping("/processing")
     public AjaxResult refundProcessing(@RequestBody RefundProcessingBo bo ) {
         if (bo.getRefundId() == null) return AjaxResult.error(500, "缺少参数refundId");

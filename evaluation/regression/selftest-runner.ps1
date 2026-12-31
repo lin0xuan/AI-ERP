@@ -372,7 +372,8 @@ try {
                 $realHasMore = ($rowIds.Count -gt 0 -and ($off + $rowIds.Count) -lt $Rows)
                 $hasMore = $realHasMore
                 $next = if ($realHasMore) { New-Tok ([int]$rowIds[-1]) } else { $null }
-                if ($mode -eq 'bad-hasmore') { $hasMore = $false }
+                # 反转真实 hasMore 而非恒写 false：避免末页恰好真实 hasMore=false 时随机抽中末页导致状态校验“蒙对”通过（约 25% 概率 flaky）
+                if ($mode -eq 'bad-hasmore') { $hasMore = (-not $realHasMore) }
                 elseif ($mode -eq 'bad-nextcursor') { $next = $null }
                 $tot = $null
                 if ($q.ContainsKey('includeTotal') -and $q['includeTotal'] -eq 'true') {

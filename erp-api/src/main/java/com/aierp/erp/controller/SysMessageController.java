@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 @Slf4j
 @RestController
@@ -21,11 +23,13 @@ public class SysMessageController {
     private final ISysMessageService messageService;
     private final NotifierService notifierService;
 
+    @AuthenticatedOnly(reason = "查询当前登录用户本人的未读消息与未读数量，service 按登录 userId 隔离")
     @GetMapping("/unread")
     public AjaxResult getUnread() {
         return AjaxResult.success(visibleMessages(messageService.getUnread()));
     }
 
+    @AuthenticatedOnly(reason = "查询当前登录用户本人的未读消息与未读数量，service 按登录 userId 隔离")
     @GetMapping("/count")
     public AjaxResult countUnread() {
         if (InsightAccess.allowed("brief:read")) {
@@ -40,18 +44,21 @@ public class SysMessageController {
         return messages.stream().filter(m -> m == null || !"insight".equals(m.getSource())).toList();
     }
 
+    @AuthenticatedOnly(reason = "仅标记当前登录用户本人的消息为已读，服务端按登录 userId 过滤不可操作他人消息")
     @PostMapping("/read/{id}")
     public AjaxResult markRead(@PathVariable Long id) {
         messageService.markRead(id);
         return AjaxResult.success();
     }
 
+    @AuthenticatedOnly(reason = "仅标记当前登录用户本人的消息为已读，服务端按登录 userId 过滤不可操作他人消息")
     @PostMapping("/read-all")
     public AjaxResult markAllRead() {
         messageService.markAllRead();
         return AjaxResult.success();
     }
 
+    @PreAuthorize("@ss.hasPermi('system:message:retry')")
     @PostMapping("/retry-notify")
     public AjaxResult retryNotify() {
         List<SysMessage> failed = messageService.getFailedNotify();

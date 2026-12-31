@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
@@ -28,6 +29,7 @@ public class SysAlertChannelController extends BaseController {
     private final DingTalkNotifier dingTalkNotifier;
     private final WeChatNotifier weChatNotifier;
 
+    @PreAuthorize("@ss.hasPermi('system:alertChannel:list')")
     @GetMapping("/list")
     public TableDataInfo list(SysAlertChannel bo, PageQuery pageQuery) {
         LambdaQueryWrapper<SysAlertChannel> w = new LambdaQueryWrapper<>();
@@ -36,17 +38,20 @@ public class SysAlertChannelController extends BaseController {
         return getDataTable(PageResult.build(page));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:alertChannel:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable Long id) {
         return success(channelService.getById(id));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:alertChannel:add')")
     @PostMapping
     public AjaxResult add(@RequestBody SysAlertChannel entity) {
         entity.setCreateTime(LocalDateTime.now());
         return toAjax(channelService.save(entity));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:alertChannel:edit')")
     @PutMapping
     public AjaxResult edit(@RequestBody SysAlertChannel entity) {
         entity.setUpdateTime(LocalDateTime.now());
@@ -54,6 +59,7 @@ public class SysAlertChannelController extends BaseController {
     }
 
     @SuppressWarnings("unchecked")
+    @PreAuthorize("@ss.hasPermi('system:alertChannel:test')")
     @PostMapping("/test")
     public AjaxResult test(@RequestBody Map<String, Object> body) {
         String channelType = (String) body.get("channelType");
@@ -83,6 +89,7 @@ public class SysAlertChannelController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('system:alertChannel:remove')")
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids) {
         return toAjax(channelService.removeByIds(Arrays.asList(ids)));

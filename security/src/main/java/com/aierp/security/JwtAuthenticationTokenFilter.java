@@ -1,13 +1,11 @@
 package com.aierp.security;
 
-
 import com.aierp.common.AjaxResult;
 import com.aierp.enums.HttpStatus;
 import com.aierp.enums.UserStatus;
 import com.aierp.model.entity.SysUser;
 import com.aierp.service.ISysUserService;
 import com.alibaba.fastjson2.JSON;
-
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,7 +13,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,34 +21,24 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.io.PrintWriter;
 
 /**
  * token过滤器 验证token有效性
- * 
- * @author qihang
+ * 匿名放行严格委托给 {@link SecurityWhitelist}（HTTP 方法 + 精确路径），与 Spring Security URL 授权保持一致。
  */
 @Component
 public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationTokenFilter.class);
+
     @Autowired
     private TokenService tokenService;
     @Autowired
     private ISysUserService userService;
-    /**
-     * 需要拦截的请求头信息
-     */
-    @Value("${token.header:'Authorization'}")
-    public String TOKEN_HEADER = "Authorization";
-    private Logger log = LoggerFactory.getLogger(getClass());
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-//        String token = exchange.getRequest().getHeaders().getFirst(TOKEN_HEADER);
-//        String token = request.getHeader("Authorization");
-//        if(StringUtils.isEmpty(token)){
-//            token = request.getParameter("token");
-//        }
         if (isAnonymous(request)) {
             chain.doFilter(request, response);
             return;
@@ -63,37 +50,15 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
             authenticationToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             SecurityContextHolder.getContext().setAuthentication(authenticationToken);
         } else {
-            fallback(" 授权过期！", response);
+            fallback("未登录或登录状态已失效，请重新登录", response);
             return;
         }
         chain.doFilter(request, response);
     }
 
-    /** 只放行精确的登录、验证码和平台回跳。不能用 contains，否则路径里带 login 或 config 就会跳过令牌。 */
+    /** 委托统一白名单：仅精确 (HTTP 方法, 路径) 放行，禁止 contains、endsWith 或后缀通配。 */
     private boolean isAnonymous(HttpServletRequest request) {
-        String url = request.getRequestURI();
-        return "/login".equals(url)
-                || "/api/sys-api/login".equals(url)
-                || "/captchaImage".equals(url)
-                || "/api/sys-api/captchaImage".equals(url)
-                || "/favicon.ico".equals(url)
-                || "/home".equals(url)
-                || "/api/ops/health".equals(url)
-                || "/api/ops/health/live".equals(url)
-                || "/error".equals(url)
-                || url.endsWith("/oauth_callback")
-                || url.endsWith("/code_callback")
-                || isPublicConfig(url);
-    }
-
-    private boolean isPublicConfig(String url) {
-        for (String key : new String[]{"sys.name", "sys.name.mms", "sys.name.vms", "sys.account.captchaEnabled"}) {
-            if (url.equals("/api/sys-api/system/config/getConfigValue/" + key)
-                    || url.equals("/api/sys-api/system/config/configKey/" + key)) {
-                return true;
-            }
-        }
-        return false;
+        return SecurityWhitelist.isPermitted(request);
     }
 
     private boolean accountStillActive(LoginUser loginUser) {
@@ -116,20 +81,11 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setCharacterEncoding("UTF-8");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        PrintWriter writer = null;
+        AjaxResult res = AjaxResult.error(HttpStatus.UNAUTHORIZED, message);
         try {
-            if (message == null) {
-                message = "401 Forbidden";
-            }
-            AjaxResult res = AjaxResult.error(HttpStatus.UNAUTHORIZED, message);
-            writer = response.getWriter();
-            writer.append(JSON.toJSONString(res));
+            response.getWriter().write(JSON.toJSONString(res));
         } catch (IOException e) {
-            log.error(e.getMessage());
-        } finally {
-            if (writer != null) {
-                writer.close();
-            }
+            log.error("写入过滤器 401 响应失败: {}", e.getMessage());
         }
     }
 }

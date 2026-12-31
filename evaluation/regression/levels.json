@@ -28,6 +28,11 @@
     "AiTraceServiceTest",
     "JwtAnonymousPathsTest",
     "PlatformRefundMappingContractTest",
-    "ShopRefundStateMachineIntegrationTest"
+    "ShopRefundStateMachineIntegrationTest",
+    "SecurityEntryPointAndTokenTest",
+    "ControllerSecurityGateTest",
+    "SysOpenAuthSecurityTest",
+    "NonAdminAuthorizationMatrixTest",
+    "ShopPlatformSecretSecurityTest"
   ]
 }

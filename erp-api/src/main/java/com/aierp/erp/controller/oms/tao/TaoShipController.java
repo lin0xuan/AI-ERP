@@ -7,6 +7,7 @@ import com.aierp.security.common.BaseController;
 import lombok.AllArgsConstructor;
 import lombok.extern.java.Log;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @Log
 @AllArgsConstructor
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/oms-api/tao/ship")
 public class TaoShipController extends BaseController {
 
+    @PreAuthorize("@ss.hasPermi('order:order:ship')")
     @PostMapping("/order_ship")
     @ResponseBody
     public AjaxResult orderShip(@RequestBody TaoOrderShipBo bo) {

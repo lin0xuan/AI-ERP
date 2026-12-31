@@ -33,8 +33,8 @@ import java.util.concurrent.TimeUnit;
 public class TokenService
 {
     // 令牌自定义标识
-//    @Value("${token.header:'Authorization'}")
-//    private String header;
+    @Value("${token.header:Authorization}")
+    private String header = "Authorization";
 
     // 令牌秘钥
     @Value("${token.secret}")
@@ -220,15 +220,21 @@ public class TokenService
      */
     private String getToken(HttpServletRequest request)
     {
-        String token = request.getHeader("Authorization");
-        if(org.springframework.util.StringUtils.isEmpty(token)){
-            token = request.getParameter("token");
-        }
-        if (StringUtils.isNotEmpty(token) && token.startsWith(Constants.TOKEN_PREFIX))
+        String rawHeader = request.getHeader(header);
+        if (StringUtils.isNotEmpty(rawHeader))
         {
-            token = token.replace(Constants.TOKEN_PREFIX, "");
+            String bearer = rawHeader.trim();
+            // RFC 6750：请求头必须携带 Bearer 前缀，裸串一律拒绝；substring 只剥离开头一个前缀
+            if (!bearer.startsWith(Constants.TOKEN_PREFIX))
+            {
+                return null;
+            }
+            String token = bearer.substring(Constants.TOKEN_PREFIX.length()).trim();
+            return StringUtils.isEmpty(token) ? null : token;
         }
-        return token;
+        // 兼容存量 SSE EventSource（?token= 无 Bearer 头），Task #10（M-02）上线短期票据后移除
+        String paramToken = request.getParameter("token");
+        return StringUtils.isEmpty(paramToken) ? null : paramToken.trim();
     }
 
     private String getTokenKey(String uuid)

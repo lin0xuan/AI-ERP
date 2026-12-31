@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 商品管理Controller
@@ -30,6 +31,7 @@ public class PurchaseLogisticsController extends BaseController
     /**
      *
      */
+    @PreAuthorize("@ss.hasPermi('purchase:logistics:list')")
     @GetMapping("/list")
     public TableDataInfo list(Integer status)
     {
@@ -43,6 +45,7 @@ public class PurchaseLogisticsController extends BaseController
     /**
      * 获取物流公司详细信息
      */
+    @PreAuthorize("@ss.hasPermi('purchase:logistics:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -52,6 +55,7 @@ public class PurchaseLogisticsController extends BaseController
     /**
      * 修改物流公司
      */
+    @PreAuthorize("@ss.hasPermi('purchase:logistics:edit')")
     @PutMapping("/update")
     public AjaxResult edit(@RequestBody ErpPurchaseLogistics bLogisticsCompany)
     {
@@ -59,6 +63,7 @@ public class PurchaseLogisticsController extends BaseController
     }
 
 
+    @PreAuthorize("@ss.hasPermi('purchase:logistics:edit')")
     @PutMapping("/updateStatus")
     public AjaxResult logisticsUpdateStatus(@RequestBody ErpPurchaseLogistics company)
     {
@@ -73,6 +78,7 @@ public class PurchaseLogisticsController extends BaseController
     /**
      * 新增物流公司
      */
+    @PreAuthorize("@ss.hasPermi('purchase:logistics:add')")
     @PostMapping("/add")
     public AjaxResult add(@RequestBody ErpPurchaseLogistics bLogisticsCompany)
     {
@@ -84,6 +90,7 @@ public class PurchaseLogisticsController extends BaseController
     /**
      * 删除物流公司
      */
+    @PreAuthorize("@ss.hasPermi('purchase:logistics:remove')")
     @DeleteMapping("/del/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {

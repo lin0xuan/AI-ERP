@@ -10,6 +10,7 @@ import com.aierp.security.common.BaseController;
 import com.aierp.service.ErpSupplierProductService;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 供应商商品管理 - SPU维度
@@ -24,6 +25,7 @@ public class SupplierGoodsController extends BaseController {
     /**
      * 分页查询供应商商品列表
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpSupplierProduct query, PageQuery pageQuery) {
         var pageList = supplierProductService.queryPageList(query, pageQuery);
@@ -33,6 +35,7 @@ public class SupplierGoodsController extends BaseController {
     /**
      * 获取供应商商品详情（含SKU列表）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:query')")
     @GetMapping("/{id}")
     public AjaxResult getInfo(@PathVariable Long id) {
         ErpSupplierProduct product = supplierProductService.getById(id);
@@ -46,6 +49,7 @@ public class SupplierGoodsController extends BaseController {
     /**
      * 新增供应商商品（含SKU列表）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:add')")
     @PostMapping("/add")
     public AjaxResult add(@RequestBody SupplierProductAddBo bo) {
         var result = supplierProductService.addProduct(getUsername(), bo);
@@ -55,6 +59,7 @@ public class SupplierGoodsController extends BaseController {
     /**
      * 修改供应商商品（含SKU列表）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:edit')")
     @PutMapping("/edit")
     public AjaxResult edit(@RequestBody SupplierProductAddBo bo) {
         var result = supplierProductService.updateProduct(getUsername(), bo);
@@ -64,6 +69,7 @@ public class SupplierGoodsController extends BaseController {
     /**
      * 删除供应商商品
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:remove')")
     @DeleteMapping("/del/{id}")
     public AjaxResult remove(@PathVariable Long id) {
         supplierProductService.deleteProduct(id);
@@ -73,6 +79,7 @@ public class SupplierGoodsController extends BaseController {
     /**
      * 修改供应商商品状态（审核/下架）
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:edit')")
     @PutMapping("/status")
     public AjaxResult updateStatus(@RequestBody ErpSupplierProduct bo) {
         supplierProductService.updateStatus(bo.getId(), bo.getStatus());
@@ -84,6 +91,7 @@ public class SupplierGoodsController extends BaseController {
      * 支持批量添加SKU，已存在的SKU自动更新价格
      * @param bo {supplierId, goodsId, skus:[{skuId, price, skuCode, skuName}]}
      */
+    @PreAuthorize("@ss.hasPermi('supplier:goods:edit')")
     @PostMapping("/link")
     public AjaxResult linkGoods(@RequestBody SupplierGoodsLinkBo bo) {
         var result = supplierProductService.linkGoodsFromLibrary(getUsername(), bo);

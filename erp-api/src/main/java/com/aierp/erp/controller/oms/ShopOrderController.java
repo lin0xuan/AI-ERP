@@ -47,6 +47,7 @@ public class ShopOrderController extends BaseController {
         return AjaxResult.error(result.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:order:list')")
     @GetMapping("/list")
     public TableDataInfo list(ShopOrderQueryBo bo, PageQuery pageQuery) {
         PageResult<ShopOrder> pageList = shopOrderService.queryOrderPageList(bo, pageQuery);
@@ -56,6 +57,7 @@ public class ShopOrderController extends BaseController {
     /**
      * 查询店铺订单明细列表
      */
+    @PreAuthorize("@ss.hasPermi('shop:order:list')")
     @GetMapping("/item_list")
     public TableDataInfo itemList(ShopOrderQueryBo bo, PageQuery pageQuery) {
         PageResult<ShopOrderItem> pageList = shopOrderItemService.queryPageList(bo, pageQuery);
@@ -66,6 +68,7 @@ public class ShopOrderController extends BaseController {
      * 拉取店铺订单列表（按下单日期，根据 shopType 路由到对应平台 SDK）。
      * 前端：{@code /api/oms-api/shop/order/pull_list}，参数 {shopId, startTime, endTime}
      */
+    @PreAuthorize("@ss.hasPermi('shop:order:pull')")
     @PostMapping("/pull_list")
     public AjaxResult pullList(@RequestBody OrderPullRequest req) {
         ResultVo<String> result = shopPullApiService.pullOrder(req.getShopId(), req.getStartTime(), req.getEndTime());
@@ -79,6 +82,7 @@ public class ShopOrderController extends BaseController {
      * 拉取单个订单详情并同步。
      * 前端：{@code /api/oms-api/shop/order/pull_detail}，参数 {shopId, orderId}
      */
+    @PreAuthorize("@ss.hasPermi('shop:order:pull')")
     @PostMapping("/pull_detail")
     public AjaxResult pullDetail(@RequestBody OrderPullRequest req) {
         ResultVo<String> result = shopPullApiService.pullOrderDetail(req.getShopId(), req.getOrderId());
@@ -92,6 +96,7 @@ public class ShopOrderController extends BaseController {
      * 推送到 OMS（同步 oms_shop_order → o_order）。
      * 前端：{@code /api/oms-api/shop/order/push_oms}，参数 {ids:[shopOrderId...]}
      */
+    @PreAuthorize("@ss.hasPermi('shop:order:push')")
     @PostMapping("/push_oms")
     public AjaxResult pushOms(@RequestBody Map<String, Object> body) {
         Object idsObj = body.get("ids");

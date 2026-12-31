@@ -9,6 +9,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 店铺拉取日志 Controller
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ShopPullLogsController extends BaseController {
     private final OShopPullLogsService pullLogsService;
 
+    @PreAuthorize("@ss.hasPermi('shop:pull:logs')")
     @GetMapping("/pull_logs_list")
     public TableDataInfo list(OShopPullLogs logs, PageQuery pageQuery) {
         var pageList = pullLogsService.queryPageList(logs, pageQuery);

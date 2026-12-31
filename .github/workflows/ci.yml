@@ -202,7 +202,7 @@ jobs:
         run: |
           nohup java -jar erp-api/target/ai-erp-api-4.1.0.jar > backend.log 2>&1 &
           for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18088/api/sys-api/login || true)
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18088/api/ops/health/live || true)
             if [ "$code" = "200" ]; then echo "backend ready after ${i} tries"; exit 0; fi
             sleep 2
           done

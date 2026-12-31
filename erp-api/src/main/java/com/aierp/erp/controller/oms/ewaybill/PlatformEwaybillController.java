@@ -50,6 +50,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 平台电子面单 Controller（统一入口：/api/oms-api/{platform}/ewaybill/*）
@@ -77,6 +78,7 @@ public class PlatformEwaybillController extends BaseController {
     /**
      * 电子面单取号
      */
+    @PreAuthorize("@ss.hasPermi('shipping:ewaybill:print')")
     @PostMapping("/get_waybill_code")
     public AjaxResult getWaybillCode(@PathVariable("platform") String platform,
                                      @RequestBody(required = false) EwaybillActionRequest request) {
@@ -229,6 +231,7 @@ public class PlatformEwaybillController extends BaseController {
     /**
      * 获取电子面单打印数据（调用平台 logistics.waybillApply 拉取密文并落库）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:ewaybill:print')")
     @PostMapping("/get_print_data")
     public AjaxResult getPrintData(@PathVariable("platform") String platform,
                                    @RequestBody(required = false) EwaybillActionRequest request) {
@@ -357,6 +360,7 @@ public class PlatformEwaybillController extends BaseController {
     /**
      * 打印组件回调：标记电子面单已打印
      */
+    @PreAuthorize("@ss.hasPermi('shipping:ewaybill:print')")
     @PostMapping("/push_print_success")
     public AjaxResult pushPrintSuccess(@PathVariable("platform") String platform,
                                        @RequestBody(required = false) EwaybillActionRequest request) {
@@ -418,6 +422,7 @@ public class PlatformEwaybillController extends BaseController {
     /**
      * 电子面单发货（回传平台物流单号）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:ewaybill:ship')")
     @PostMapping("/push_ship_send")
     public AjaxResult pushShipSend(@PathVariable("platform") String platform,
                                    @RequestBody(required = false) EwaybillActionRequest request) {
@@ -503,6 +508,7 @@ public class PlatformEwaybillController extends BaseController {
      * 回收电子面单号：先调用抖店平台取消接口，平台取消成功后再清理本地数据；
      * 平台取消失败时保留本地状态，避免 ERP 与平台状态不一致（仅未发货订单可回收）。
      */
+    @PreAuthorize("@ss.hasPermi('shipping:ewaybill:cancel')")
     @PostMapping("/cancel_waybill_code")
     public AjaxResult cancelWaybillCode(@PathVariable("platform") String platform,
                                         @RequestBody(required = false) EwaybillActionRequest request) {

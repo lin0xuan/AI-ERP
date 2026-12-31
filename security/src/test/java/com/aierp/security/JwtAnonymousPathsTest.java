@@ -15,7 +15,11 @@ class JwtAnonymousPathsTest {
     private final JwtAuthenticationTokenFilter filter = new JwtAuthenticationTokenFilter();
 
     private boolean anonymous(String uri) {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+        return anonymous("GET", uri);
+    }
+
+    private boolean anonymous(String method, String uri) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
         Boolean result = ReflectionTestUtils.invokeMethod(filter, "isAnonymous", request);
         return Boolean.TRUE.equals(result);
     }
@@ -30,8 +34,10 @@ class JwtAnonymousPathsTest {
 
     @Test
     void loginCaptchaAndPlatformCallbacksStayAnonymous() {
-        assertTrue(anonymous("/login"));
-        assertTrue(anonymous("/api/sys-api/login"));
+        assertTrue(anonymous("POST", "/login"));
+        assertFalse(anonymous("GET", "/login"));
+        assertTrue(anonymous("POST", "/api/sys-api/login"));
+        assertFalse(anonymous("GET", "/api/sys-api/login"));
         assertTrue(anonymous("/captchaImage"));
         assertTrue(anonymous("/api/sys-api/captchaImage"));
         assertTrue(anonymous("/favicon.ico"));

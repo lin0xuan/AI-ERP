@@ -10,6 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 数据字典信息
@@ -97,6 +98,7 @@ public class SysDictTypeController extends BaseController
     /**
      * 获取字典选择框列表
      */
+    @AuthenticatedOnly(reason = "字典类型下拉选项查询，供各业务表单字典选择框使用，登录用户可读")
     @GetMapping("/optionselect")
     public AjaxResult optionselect()
     {

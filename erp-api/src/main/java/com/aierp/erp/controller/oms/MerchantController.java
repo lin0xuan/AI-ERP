@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.time.LocalDateTime;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
@@ -25,6 +26,7 @@ public class MerchantController extends BaseController {
     private final ISysUserService userService;
 
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:list')")
     @GetMapping("/list")
     public TableDataInfo list(MerchantQuery bo, PageQuery pageQuery) {
         var list = merchantService.list(new LambdaQueryWrapper<ErpMerchant>().eq(ErpMerchant::getStatus, 0));
@@ -35,6 +37,7 @@ public class MerchantController extends BaseController {
         return getDataTable(list);
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:list')")
     @GetMapping("/pageList")
     public TableDataInfo pageList(MerchantQuery bo, PageQuery pageQuery) {
         // 管理员
@@ -59,6 +62,7 @@ public class MerchantController extends BaseController {
      * 全部商户（仅总部查询）
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:merchant:list')")
     @GetMapping("/list_all")
     public AjaxResult listAll() {
         var list = merchantService.list(new LambdaQueryWrapper<ErpMerchant>().eq(ErpMerchant::getStatus, 0));
@@ -66,6 +70,7 @@ public class MerchantController extends BaseController {
     }
 
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -73,6 +78,7 @@ public class MerchantController extends BaseController {
     }
 
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:add')")
     @PostMapping("/add")
     public AjaxResult add(@RequestBody MerchantAddBo bo) {
         ResultVo<ErpMerchant> resultVo = merchantService.add(bo, getUsername());
@@ -80,6 +86,7 @@ public class MerchantController extends BaseController {
         else return AjaxResult.error(resultVo.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:edit')")
     @PutMapping("/edit")
     public AjaxResult edit(@RequestBody ErpMerchant bo)
     {
@@ -90,6 +97,7 @@ public class MerchantController extends BaseController {
         return toAjax(1);
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:edit')")
     @PostMapping("/setLoginName")
     public AjaxResult setLoginName(@RequestBody ErpMerchant form) {
         if (form.getId() == null || !StringUtils.hasText(form.getLoginName()) || !StringUtils.hasText(form.getPassword())) {
@@ -127,6 +135,7 @@ public class MerchantController extends BaseController {
         return AjaxResult.success();
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:merchant:remove')")
     @DeleteMapping("/del/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {

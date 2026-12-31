@@ -11,6 +11,7 @@ import com.aierp.service.SysTaskService;
 import lombok.AllArgsConstructor;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  *
@@ -24,6 +25,7 @@ public class SysTaskController extends BaseController
 {
     private final SysTaskService taskService;
     private final SysTaskLogsService taskLogsService;
+    @PreAuthorize("@ss.hasPermi('system:task:list')")
     @GetMapping("/list")
     public TableDataInfo list(PageQuery pageQuery)
     {
@@ -31,18 +33,21 @@ public class SysTaskController extends BaseController
         return getDataTable(pageResult);
     }
 
+    @PreAuthorize("@ss.hasPermi('system:task:query')")
     @GetMapping(value = "/{taskId}")
     public AjaxResult getInfo(@PathVariable Long taskId)
     {
         return success(taskService.getById(taskId));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:task:query')")
     @GetMapping(value = "/logs/{taskId}")
     public AjaxResult getLogs(@PathVariable Integer taskId)
     {
         return success(taskLogsService.queryPageList(taskId,new PageQuery()));
     }
 
+    @PreAuthorize("@ss.hasPermi('system:task:edit')")
     @PutMapping
     public AjaxResult edit(@RequestBody SysTask task)
     {

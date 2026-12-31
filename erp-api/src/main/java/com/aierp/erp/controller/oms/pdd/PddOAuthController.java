@@ -53,6 +53,7 @@ public class PddOAuthController {
         return AjaxResult.success("SUCCESS",url);
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:shop:edit')")
     @PostMapping("/getToken")
     public AjaxResult getToken(@RequestBody PddTokenCreateBo bo) throws IOException, InterruptedException {
         log.info("/**********获取拼多多授权token*********/");

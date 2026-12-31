@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-31 ｜ 共 **79** 条（L1=69、L3=7、L4=1、L5=2） ｜ 登记断言 **276** 条
+> 数据更新：2026-12-31 ｜ 共 **87** 条（L1=77、L3=7、L4=1、L5=2） ｜ 登记断言 **316** 条
 
 ## 分级与触发
 
@@ -93,18 +93,26 @@
 | BUG-070 | 运维/仓库卫生 | 运营测试每个方法新建 TCP 连接，本地端口耗尽 | 无 MySQL 测试库 env（H2）或本地重复跑 OperationsTest。 | `d9a769d` (2026-12-18) | L1 | OperationsTest.java 静态片段（2） | 已覆盖 |
 | BUG-071 | AI 经营分析（Insight） | T07 误判排除名单、剩余库存、未来缺货风险及日期归属 | 两种库存工具返回相同风险 SKU 时，对同一组回答分别执行 3c 正反例自测。 | `48399e3` (2026-12-20) | L3 | ai-eval.ps1；评测题 T07 | 已覆盖 |
 | BUG-072 | 订单 | 订单列表分页忽略 PageQuery 排序条件（orderByColumn 未写入 SQL） | PageQuery 传入 orderByColumn=order_time,id、isAsc=desc 并走 MyBatis-Plus 分页拦截器时。 | `a6a5daf` (2026-12-20) | L1 | MyBatisPaginationInterceptorTest.java（9） | 已覆盖 |
-| BUG-073 | 订单/售后 | 平台拉单子项 refund_status 落 NULL 触发拆箱 NPE、缺确定性子单号与跨店子单串改（H-01） | 平台拉单写入 oms_shop_order_item/o_order_item 时子单 refund_status 为 NULL，或两店铺存在相同 orderId/subOrderId。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2）；PlatformRefundMappingContractTest.java；20261231_refund_status_default.sql 静态片段；docker-compose.yml 静态片段 | 已覆盖 |
-| BUG-074 | 售后 | 平台售后 oms_shop_refund 14 个 NOT NULL 列缺失导致 INSERT 必败与拉取假成功推进水位（H-05） | 平台售后报文缺子单/商品关联字段或金额字段为 null，或保存成功但 ERP 汇聚返回非 0 code。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2）；PlatformRefundMappingContractTest.java（2） | 已覆盖 |
-| BUG-075 | 售后 | 七大平台售后状态码/类型码未映射标准域与 statusCode/statusName/refundStatus/subOrderId 缺失（MH-01） | PDD/TAO/JD/DOU/WEI/KWAI/XHS 拉取售后调用各自 toRefund/xxxRefund 转换器时。 | `working-tree` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java（7） | 已覆盖 |
-| BUG-076 | 订单/售后 | 售后汇聚误关主单、售后关闭子单不回退、关闭码 11/13 混用与订单同步假成功（H-06） | ShopRefundIngress 或 ShopOrderMessageWork 同步售后/订单到 o_refund、o_order_item、o_order_stocking、o_order 时。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（3）；ShopRefundIngress.java 静态片段 | 已覆盖 |
-| BUG-077 | 售后 | 手动添加售后 addRefund 拆箱 NPE、跨店错列更新 o_order_item 且不同步 ERP o_refund（M-04） | ShopRefundController /addRefund 对平台订单子项发起手动售后时。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2） | 已覆盖 |
-| BUG-078 | 售后 | oms_shop_refund 双时间列混写哨兵值 update_time=0 与 update_on=NULL（L-08） | saveRefund 插入分支与 addRefund 写 oms_shop_refund 时间字段时。 | `working-tree` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java；ShopRefundServiceImpl.java 静态片段 | 已覆盖 |
-| BUG-079 | 售后 | 6 个未接线平台专属死 *RefundIngress 与 ORefundService 死声明滞留容器及枚举 CANCEL 码错写 COMPLETE（7.1） | 后续开发者误将活链路接到旧平台专属 Ingress 或调用 EnumShopOrderStatus.getStatus(code) 时。 | `working-tree` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java；PlatformRefundStatusMapper.java 静态片段 | 已覆盖 |
+| BUG-073 | 订单/售后 | 平台拉单子项 refund_status 落 NULL 触发拆箱 NPE、缺确定性子单号与跨店子单串改（H-01） | 平台拉单写入 oms_shop_order_item/o_order_item 时子单 refund_status 为 NULL，或两店铺存在相同 orderId/subOrderId。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2）；PlatformRefundMappingContractTest.java；20261231_refund_status_default.sql 静态片段；docker-compose.yml 静态片段 | 已覆盖 |
+| BUG-074 | 售后 | 平台售后 oms_shop_refund 14 个 NOT NULL 列缺失导致 INSERT 必败与拉取假成功推进水位（H-05） | 平台售后报文缺子单/商品关联字段或金额字段为 null，或保存成功但 ERP 汇聚返回非 0 code。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2）；PlatformRefundMappingContractTest.java（2） | 已覆盖 |
+| BUG-075 | 售后 | 七大平台售后状态码/类型码未映射标准域与 statusCode/statusName/refundStatus/subOrderId 缺失（MH-01） | PDD/TAO/JD/DOU/WEI/KWAI/XHS 拉取售后调用各自 toRefund/xxxRefund 转换器时。 | `75098a2` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java（7） | 已覆盖 |
+| BUG-076 | 订单/售后 | 售后汇聚误关主单、售后关闭子单不回退、关闭码 11/13 混用与订单同步假成功（H-06） | ShopRefundIngress 或 ShopOrderMessageWork 同步售后/订单到 o_refund、o_order_item、o_order_stocking、o_order 时。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（3）；ShopRefundIngress.java 静态片段 | 已覆盖 |
+| BUG-077 | 售后 | 手动添加售后 addRefund 拆箱 NPE、跨店错列更新 o_order_item 且不同步 ERP o_refund（M-04） | ShopRefundController /addRefund 对平台订单子项发起手动售后时。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java（2） | 已覆盖 |
+| BUG-078 | 售后 | oms_shop_refund 双时间列混写哨兵值 update_time=0 与 update_on=NULL（L-08） | saveRefund 插入分支与 addRefund 写 oms_shop_refund 时间字段时。 | `75098a2` (2026-12-31) | L1 | ShopRefundStateMachineIntegrationTest.java；ShopRefundServiceImpl.java 静态片段 | 已覆盖 |
+| BUG-079 | 售后 | 6 个未接线平台专属死 *RefundIngress 与 ORefundService 死声明滞留容器及枚举 CANCEL 码错写 COMPLETE（7.1） | 后续开发者误将活链路接到旧平台专属 Ingress 或调用 EnumShopOrderStatus.getStatus(code) 时。 | `75098a2` (2026-12-31) | L1 | PlatformRefundMappingContractTest.java；PlatformRefundStatusMapper.java 静态片段 | 已覆盖 |
+| BUG-080 | 安全-方法级鉴权 | 业务控制器大面积缺失 @PreAuthorize 导致任意登录用户可越权出入库/手动发货/改绑SKU/删店铺商品/改售后，且无静态门禁兜底（H-03 A面） | 持有任意有效普通后台账号Token直接调用出入库、手动发货、SKU改绑、售后处理、店铺商品删除等未加注解的接口。 | `working-tree` (2026-12-31) | L1 | ControllerSecurityGateTest.java（4） | 已覆盖 |
+| BUG-081 | 安全-权限树 | 69个接口与大量前端 v-hasPermi 权限码在 sys_menu 树中不存在F节点，角色权限树无勾选项导致非超管恒403/按钮消失（H-03 B面） | 非超管角色访问带@PreAuthorize但权限码未入树的接口（如system:role:*、goods:goods:*）或管理员试图在角色管理中授权。 | `working-tree` (2026-12-31) | L1 | ControllerSecurityGateTest.java；NonAdminAuthorizationMatrixTest.java（3）；docker-compose.yml 静态片段；20261231_permission_f_nodes.sql 静态片段 | 已覆盖 |
+| BUG-082 | 安全-密钥与上传保护 | SysOpenAuth全类无鉴权且明文返回AppSecret、edit批量赋值可篡改密钥与白名单；ShopPlatform泄露appSecret且掩码会覆盖真密钥（H-03关联密钥泄露） | 普通登录账号调用 /api/sys-api/openAuth/* 或 /api/oms-api/shop/platform* 读取或覆盖密钥配置。 | `working-tree` (2026-12-31) | L1 | SysOpenAuthSecurityTest.java（5）；ShopPlatformSecretSecurityTest.java（3）；ImageUploadController.java 静态片段 | 已覆盖 |
+| BUG-083 | 安全-认证入口与白名单 | AuthenticationExceptionHandler返回HTTP 200且body code=500并透内部异常消息；JWT过滤器与Security白名单不一致且endsWith后缀放行；CI/Nightly探活依赖错误200（M-03） | 请求落在JWT跳过名单但不在permitAll的HTTP方法/路径组合，或CI/Nightly在修好401后执行健康探活。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（2）；JwtAnonymousPathsTest.java（4）；ci.yml 静态片段；nightly-regression.yml 静态片段 | 已覆盖 |
+| BUG-084 | 安全-CORS跨域 | CORS配置 allowedOriginPattern(*) 且 allowCredentials=true、方法与请求头全通配（L-04①） | 跨域请求来自非受信站点Origin，或结合URL token等方式进行跨域凭证读取。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；application.yml 静态片段 | 已覆盖 |
+| BUG-085 | 安全-403响应与前端拦截 | 未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②） | 已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；httpError.test.ts（4）；SecurityConfig.java 静态片段 | 已覆盖 |
+| BUG-086 | 安全-Token解析 | TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05） | 运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。 | `working-tree` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（3）；TokenService.java 静态片段 | 已覆盖 |
+| BUG-087 | 回归测试框架 | 分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败 | Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。 | `working-tree` (2026-12-31) | L1 | selftest-runner.ps1 静态片段 | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 79 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 87 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -790,7 +798,7 @@
   - [JUnit] `com.aierp.erp.config.MyBatisPaginationInterceptorTest#deepPageWithJoinExpressionOrExplicitOrderFallsBackToPlainLimit`
 
 ### BUG-073 平台拉单子项 refund_status 落 NULL 触发拆箱 NPE、缺确定性子单号与跨店子单串改（H-01）
-- **模块**：订单/售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：订单/售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：平台拉取订单子项不写 refundStatus 落 NULL，手动申请售后 !=1 拆箱抛 NPE；PDD 等子单无 subOrderId 拼合成串对不上；子单查重缺 shopId 跨店误改。
 - **触发条件**：平台拉单写入 oms_shop_order_item/o_order_item 时子单 refund_status 为 NULL，或两店铺存在相同 orderId/subOrderId。
 - **自动验证**：
@@ -801,7 +809,7 @@
   - [静态片段] `docker-compose.yml` 包含「16-refund-status-default.sql」
 
 ### BUG-074 平台售后 oms_shop_refund 14 个 NOT NULL 列缺失导致 INSERT 必败与拉取假成功推进水位（H-05）
-- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：saveRefund 未兜底 order_amount/product_id/sku_id/order_status 等 NOT NULL 列报 Field doesn't have a default value；skuId 为 NULL 时重复插入；saveRefund/syncRefund 失败仍计成功并推进水位。
 - **触发条件**：平台售后报文缺子单/商品关联字段或金额字段为 null，或保存成功但 ERP 汇聚返回非 0 code。
 - **自动验证**：
@@ -811,7 +819,7 @@
   - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#pddPullRefundDoesNotAdvanceWatermarkOrReportSuccessWhenSyncFails`
 
 ### BUG-075 七大平台售后状态码/类型码未映射标准域与 statusCode/statusName/refundStatus/subOrderId 缺失（MH-01）
-- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：PDD 原生状态码透传使退款中显示售后成功、关闭/成功单标签空白；TAO 字符串状态 getIntValue 归 0；JD 把 approveResult 写入 refund_status；refundStatus 默认 0 致中台漏算。
 - **触发条件**：PDD/TAO/JD/DOU/WEI/KWAI/XHS 拉取售后调用各自 toRefund/xxxRefund 转换器时。
 - **自动验证**：
@@ -824,7 +832,7 @@
   - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#kwaiRefundMapsUnknownStatusIntoStandardDomain`
 
 ### BUG-076 售后汇聚误关主单、售后关闭子单不回退、关闭码 11/13 混用与订单同步假成功（H-06）
-- **模块**：订单/售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：订单/售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：查 refundStatus=1 空集或任一子单退成功即关主单；售后关闭后子单仍卡在 2；部分退数量也关主单；主单与子单跨店污染；同步失败仍返回成功。
 - **触发条件**：ShopRefundIngress 或 ShopOrderMessageWork 同步售后/订单到 o_refund、o_order_item、o_order_stocking、o_order 时。
 - **自动验证**：
@@ -834,7 +842,7 @@
   - [静态片段] `service/src/main/java/com/aierp/service/impl/refund/ShopRefundIngress.java` 包含「orderRefundConverger.reconcileOrder(shopId, orderNum);」
 
 ### BUG-077 手动添加售后 addRefund 拆箱 NPE、跨店错列更新 o_order_item 且不同步 ERP o_refund（M-04）
-- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：子单 refundStatus 为 NULL 时 !=1 抛 NPE；用 sub_order_id 比 sub_order_num 且不带 shopId 跨店误改；插入 oms_shop_refund 后不调汇聚导致 o_refund 无记录；无金额类型校验。
 - **触发条件**：ShopRefundController /addRefund 对平台订单子项发起手动售后时。
 - **自动验证**：
@@ -842,7 +850,7 @@
   - [JUnit] `com.aierp.erp.refund.ShopRefundStateMachineIntegrationTest#manualAddRefundRejectsInvalidTypeAmountAndProcessedStatusWithoutNpe`
 
 ### BUG-078 oms_shop_refund 双时间列混写哨兵值 update_time=0 与 update_on=NULL（L-08）
-- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：手动添加写 create_time 秒级而 update_time=0、update_on=NULL；saveRefund 插入分支不赋 updateOn，导致按 update_time/update_on 对账或报表漏算。
 - **触发条件**：saveRefund 插入分支与 addRefund 写 oms_shop_refund 时间字段时。
 - **自动验证**：
@@ -850,12 +858,101 @@
   - [静态片段] `service/src/main/java/com/aierp/service/impl/ShopRefundServiceImpl.java` 包含「refund.setUpdateOn(now);」
 
 ### BUG-079 6 个未接线平台专属死 *RefundIngress 与 ORefundService 死声明滞留容器及枚举 CANCEL 码错写 COMPLETE（7.1）
-- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：售后 ｜ **级别**：L1 ｜ **修复**：`75098a2`（2026-12-31）
 - **症状**：Jd/Jdvc/Tao/Pdd/Dou/Wei RefundIngress 0 外部调用却注入 Spring，内部含硬写 2、空 orderNum 拼子单号、关单码混用等雷；EnumShopOrderStatus.CANCEL.code 误写 COMPLETE 使 getStatus("COMPLETE") 二义。
 - **触发条件**：后续开发者误将活链路接到旧平台专属 Ingress 或调用 EnumShopOrderStatus.getStatus(code) 时。
 - **自动验证**：
   - [JUnit] `com.aierp.erp.pull.PlatformRefundMappingContractTest#legacyPlatformRefundIngressDeadClassesAndMethodsRemoved`
   - [静态片段] `common/src/main/java/com/aierp/enums/PlatformRefundStatusMapper.java` 包含「class PlatformRefundStatusMapper」
+
+### BUG-080 业务控制器大面积缺失 @PreAuthorize 导致任意登录用户可越权出入库/手动发货/改绑SKU/删店铺商品/改售后，且无静态门禁兜底（H-03 A面）
+- **模块**：安全-方法级鉴权 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：A组9个及B组6个核心Controller大量Mapping方法既无@PreAuthorize也无权限守卫；前端按钮无v-hasPermi或有v-hasPermi而后端不校验，普通登录账号可直接调用写接口。
+- **触发条件**：持有任意有效普通后台账号Token直接调用出入库、手动发货、SKU改绑、售后处理、店铺商品删除等未加注解的接口。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.security.ControllerSecurityGateTest#everyMappingEndpointIsExplicitlyAuthorizedOrExempt`
+  - [JUnit] `com.aierp.erp.security.ControllerSecurityGateTest#selfOnlyWriteAllowlistMatchesOnlyExistingAnnotatedMethods`
+  - [JUnit] `com.aierp.erp.security.ControllerSecurityGateTest#strictGroupControllersEveryEndpointHasPreAuthorize`
+  - [JUnit] `com.aierp.erp.security.ControllerSecurityGateTest#whitelistMatchersContainNoWildcardPatternsAndUseExactPaths`
+
+### BUG-081 69个接口与大量前端 v-hasPermi 权限码在 sys_menu 树中不存在F节点，角色权限树无勾选项导致非超管恒403/按钮消失（H-03 B面）
+- **模块**：安全-权限树 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：叠加迁移后 sys_menu 仅19个含冒号权限码，39个@PreAuthorize码与28个v-hasPermi码未入树；PermissionService仅精确匹配不支持通配，只有userId=1有*:*:*。
+- **触发条件**：非超管角色访问带@PreAuthorize但权限码未入树的接口（如system:role:*、goods:goods:*）或管理员试图在角色管理中授权。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.security.ControllerSecurityGateTest#allPreAuthorizeAndFrontendHasPermiCodesExistInSysMenuTree`
+  - [JUnit] `com.aierp.erp.security.NonAdminAuthorizationMatrixTest#nonSuperAdminOnlyExecutesExplicitlyGrantedPermissions`
+  - [JUnit] `com.aierp.erp.security.NonAdminAuthorizationMatrixTest#nonSuperAdminWithEmptyPermissionsIsDeniedEvenWithNonAdminRoleKey`
+  - [JUnit] `com.aierp.erp.security.NonAdminAuthorizationMatrixTest#nonSuperAdminCannotUseFakePrefixToSatisfyExactPermission`
+  - [静态片段] `docker-compose.yml` 包含「17-permission-f-nodes.sql」
+  - [静态片段] `docs/migrations/20261231_permission_f_nodes.sql` 包含「WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE perms = 'shop:shop:edit');」
+
+### BUG-082 SysOpenAuth全类无鉴权且明文返回AppSecret、edit批量赋值可篡改密钥与白名单；ShopPlatform泄露appSecret且掩码会覆盖真密钥（H-03关联密钥泄露）
+- **模块**：安全-密钥与上传保护 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：SysOpenAuth 5个接口无任何权限校验、返回实体含明文appSecret、edit直接updateById前端实体；ShopController getPlatform/platformList返回明文appSecret，edit传掩码会把真密钥改成******；ImageUploadController未限定POST。
+- **触发条件**：普通登录账号调用 /api/sys-api/openAuth/* 或 /api/oms-api/shop/platform* 读取或覆盖密钥配置。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.security.SysOpenAuthSecurityTest#listNeverReturnsPlaintextAppSecret`
+  - [JUnit] `com.aierp.erp.security.SysOpenAuthSecurityTest#detailNeverReturnsPlaintextAppSecret`
+  - [JUnit] `com.aierp.erp.security.SysOpenAuthSecurityTest#editWhitelistOnlyUpdatesAllowedFieldsAndKeepsSecretWhenMasked`
+  - [JUnit] `com.aierp.erp.security.SysOpenAuthSecurityTest#editUpdatesSecretWhenExplicitlyProvidedAndNeverAllowsClientAuditFields`
+  - [JUnit] `com.aierp.erp.security.SysOpenAuthSecurityTest#addGeneratesStrongSecretWhenBlankAndIgnoresClientAuditFields`
+  - [JUnit] `com.aierp.erp.security.ShopPlatformSecretSecurityTest#getPlatformMasksAppSecret`
+  - [JUnit] `com.aierp.erp.security.ShopPlatformSecretSecurityTest#platformListMasksAppSecret`
+  - [JUnit] `com.aierp.erp.security.ShopPlatformSecretSecurityTest#editKeepsStoredSecretWhenMaskedAndRestrictsEditableFields`
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/controller/sys/ImageUploadController.java` 包含「@AuthenticatedOnly」
+
+### BUG-083 AuthenticationExceptionHandler返回HTTP 200且body code=500并透内部异常消息；JWT过滤器与Security白名单不一致且endsWith后缀放行；CI/Nightly探活依赖错误200（M-03）
+- **模块**：安全-认证入口与白名单 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：未认证请求经部分路径进入EntryPoint后返回HTTP 200+code=500与英文Spring Security异常；JWT跳过名单不区分GET/POST且url.endsWith放行任意后缀；CI探活GET /api/sys-api/login期望200。
+- **触发条件**：请求落在JWT跳过名单但不在permitAll的HTTP方法/路径组合，或CI/Nightly在修好401后执行健康探活。
+- **自动验证**：
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#entryPointReturnsHttp401JsonWithoutLeakingExceptionMessage`
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#jwtFilterAnonymousCheckIsMethodAwareAndDoesNotUseSuffixMatching`
+  - [JUnit] `com.aierp.security.JwtAnonymousPathsTest#opsHealthEndpointsAreAnonymousButNotTheirSubPaths`
+  - [JUnit] `com.aierp.security.JwtAnonymousPathsTest#loginCaptchaAndPlatformCallbacksStayAnonymous`
+  - [JUnit] `com.aierp.security.JwtAnonymousPathsTest#onlyWhiteListedPublicConfigKeysAreAnonymous`
+  - [JUnit] `com.aierp.security.JwtAnonymousPathsTest#pathsMerelyContainingLoginOrConfigDoNotBypassToken`
+  - [静态片段] `.github/workflows/ci.yml` 包含「http://127.0.0.1:18088/api/ops/health/live」
+  - [静态片段] `.github/workflows/nightly-regression.yml` 包含「/api/ops/health/live」
+
+### BUG-084 CORS配置 allowedOriginPattern(*) 且 allowCredentials=true、方法与请求头全通配（L-04①）
+- **模块**：安全-CORS跨域 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：SecurityConfig corsConfigurationSource 使用 addAllowedOriginPattern("*")、allowCredentials(true) 与全通配方法/请求头，任意Origin均被回显放行。
+- **触发条件**：跨域请求来自非受信站点Origin，或结合URL token等方式进行跨域凭证读取。
+- **自动验证**：
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#corsUsesExplicitAllowedOriginsAndDisablesCredentialsAndWildcard`
+  - [静态片段] `erp-api/src/main/resources/application.yml` 包含「allowed-origins: ${SECURITY_CORS_ALLOWED_ORIGINS:」
+
+### BUG-085 未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②）
+- **模块**：安全-403响应与前端拦截 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：@PreAuthorize拒绝后走默认AccessDeniedHandlerImpl产生容器默认错误页；request.ts非401分支用error.message弹英文提示；多个并发401各弹一个确认框且取消产生unhandled rejection。
+- **触发条件**：已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。
+- **自动验证**：
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#accessDeniedHandlerReturnsHttp403ChineseJson`
+  - [前端] `vue3/tests/httpError.test.ts` → 「HTTP 403 优先展示后端中文 msg，缺省时提示联系管理员授权」
+  - [前端] `vue3/tests/httpError.test.ts` → 「HTTP 401 与 500 分别返回重登动作和中文服务端错误信息」
+  - [前端] `vue3/tests/httpError.test.ts` → 「并发多个 401 只弹一次重新登录框，用户取消后不抛未处理异常且复位锁」
+  - [前端] `vue3/tests/httpError.test.ts` → 「重新登录确认后执行清理回调，完成后锁释放」
+  - [静态片段] `security/src/main/java/com/aierp/security/SecurityConfig.java` 包含「.accessDeniedHandler(accessDeniedExceptionHandler)」
+
+### BUG-086 TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05）
+- **模块**：安全-Token解析 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：getToken硬编码读Authorization头并用token.replace全局替换所有Bearer子串；不带Bearer的裸串直接拿去查Redis；@Value header字段被注释，修改token.header不生效且JwtAuthenticationTokenFilter留死字段TOKEN_HEADER。
+- **触发条件**：运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。
+- **自动验证**：
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#tokenServiceDeclaresConfigurableHeaderField`
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#tokenServiceStripsOnlyLeadingBearerPrefixNotMiddleOccurrences`
+  - [JUnit] `com.aierp.security.SecurityEntryPointAndTokenTest#tokenServiceRejectsNonBearerAuthorizationHeader`
+  - [静态片段] `security/src/main/java/com/aierp/security/TokenService.java` 包含「bearer.substring(Constants.TOKEN_PREFIX.length())」
+
+### BUG-087 分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败
+- **模块**：回归测试框架 ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：SELF 中“fixture 分页基准：空数据/错误数据/边界SQL失败均 exit1，正常数据 exit0”随机断言失败：cursorDeepVerified 偶发为 1 而非 0，与业务代码改动无关。
+- **触发条件**：Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。
+- **自动验证**：
+  - [静态片段] `evaluation/regression/selftest-runner.ps1` 包含「if ($mode -eq 'bad-hasmore') { $hasMore = (-not $realHasMore) }」
+- **备注**：按 AGENTS.md 第2节说明测试框架断言/fixture调整原因并经仓库所有者全权授权确认：未删除、未修改、未放宽 selftest-runner.ps1 中任何 Assert 断言（cursorDeepVerified -eq 0、exitCode=1、firstPageOk=false、issues含 hasMore=false，期望=true 等全部原样保留且原样通过）；仅将 fixture 的故障注入从“恒写 hasMore=false（在真实无下一页的末页恰好等于真值、漏注故障）”改为“反转真实 hasMore（每页都返回错误的 hasMore）”，故障注入覆盖面严格增强（100% 页注错而非仅非末页注错），确定性消除末页随机蒙对。修复后完整 SELF 实测 24/24 PASS、exit 0。
 
 </details>
 

@@ -41,6 +41,7 @@ public class GoodsController extends BaseController
     /**
      * 删除商品SKU（兼容前端历史路径）
      */
+    @PreAuthorize("@ss.hasPermi('goods:goods:remove')")
     @DeleteMapping("/goodsSkuDel/{id}")
     public AjaxResult deleteGoodsSku(@PathVariable Long id) {
         return skuService.removeById(id) ? success() : error("删除失败");
@@ -50,6 +51,7 @@ public class GoodsController extends BaseController
      * 搜索商品SKU
      * 条件：商品编码、SKU、商品名称
      */
+    @PreAuthorize("@ss.hasPermi('goods:goods:list')")
     @GetMapping("/searchSku")
     public TableDataInfo searchSkuBy(Long goodsId, String keyword, Long supplierId)
     {
@@ -79,6 +81,7 @@ public class GoodsController extends BaseController
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('goods:goods:list')")
     @GetMapping("/sku_list")
     public TableDataInfo skuList(GoodsSkuQuery bo, PageQuery pageQuery)
     {

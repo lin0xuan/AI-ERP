@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 供应商发货Controller - 分配订单到供应商发货
@@ -31,6 +32,7 @@ public class ShipOrderVendorController extends BaseController {
     /**
      * 推送订单到供应商发货（按订单维度）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:supplier:push')")
     @PostMapping("/pushOrderToSupplier")
     public AjaxResult pushOrderToSupplier(@RequestBody Map<String, Object> request) {
         @SuppressWarnings("unchecked")
@@ -60,6 +62,7 @@ public class ShipOrderVendorController extends BaseController {
     /**
      * 供应商确认发货（填写快递公司与运单号）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:supplier:confirm')")
     @PostMapping("/supplier_ship_confirm")
     public AjaxResult supplierShipConfirm(@RequestBody Map<String, Object> request) {
         Object idObj = request.get("id");

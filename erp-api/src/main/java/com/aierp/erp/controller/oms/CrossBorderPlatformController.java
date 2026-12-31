@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * Amazon SP-API and Shopify Admin API entry points.
@@ -33,6 +34,7 @@ import java.time.Instant;
 public class CrossBorderPlatformController extends BaseController {
     private final OShopService shopService;
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/{shopId}/connection")
     public AjaxResult connection(@PathVariable Long shopId) {
         try {
@@ -50,6 +52,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/amazon/{shopId}/orders")
     public AjaxResult amazonOrders(@PathVariable Long shopId,
                                    @RequestParam(required = false) String updatedAfter,
@@ -65,6 +68,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/amazon/{shopId}/orders/{orderId}")
     public AjaxResult amazonOrder(@PathVariable Long shopId, @PathVariable String orderId) {
         try {
@@ -74,6 +78,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/amazon/{shopId}/products")
     public AjaxResult amazonProducts(@PathVariable Long shopId,
                                      @RequestParam(required = false) String pageToken,
@@ -87,6 +92,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:operate')")
     @PostMapping("/amazon/{shopId}/inventory")
     public AjaxResult amazonInventory(@PathVariable Long shopId, @RequestBody AmazonInventoryRequest request) {
         try {
@@ -98,6 +104,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:operate')")
     @PostMapping("/amazon/{shopId}/shipment-status")
     public AjaxResult amazonShipment(@PathVariable Long shopId, @RequestBody AmazonShipmentRequest request) {
         try {
@@ -108,6 +115,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/shopify/{shopId}/orders")
     public AjaxResult shopifyOrders(@PathVariable Long shopId,
                                     @RequestParam(required = false) String updatedAt,
@@ -120,6 +128,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/shopify/{shopId}/products")
     public AjaxResult shopifyProducts(@PathVariable Long shopId,
                                       @RequestParam(required = false) String cursor,
@@ -131,6 +140,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:operate')")
     @PostMapping("/shopify/{shopId}/inventory")
     public AjaxResult shopifyInventory(@PathVariable Long shopId, @RequestBody ShopifyInventoryRequest request) {
         try {
@@ -142,6 +152,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:list')")
     @GetMapping("/shopify/{shopId}/orders/{orderId}/fulfillment-orders")
     public AjaxResult shopifyFulfillmentOrders(@PathVariable Long shopId, @PathVariable String orderId) {
         try {
@@ -151,6 +162,7 @@ public class CrossBorderPlatformController extends BaseController {
         }
     }
 
+    @PreAuthorize("@ss.hasPermi('crossborder:platform:operate')")
     @PostMapping("/shopify/{shopId}/fulfillments")
     public AjaxResult shopifyFulfillment(@PathVariable Long shopId, @RequestBody ShopifyFulfillmentRequest request) {
         try {

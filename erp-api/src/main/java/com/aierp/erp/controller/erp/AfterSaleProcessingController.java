@@ -21,24 +21,28 @@ import org.springframework.web.bind.annotation.*;
 public class AfterSaleProcessingController extends BaseController {
     private final ORefundAfterSaleService afterSaleService;
 
+    @PreAuthorize("@ss.hasPermi('api:returned:list')")
     @GetMapping("/list")
     public TableDataInfo list(ORefundAfterSale query, PageQuery pageQuery) {
         PageResult<ORefundAfterSale> result = afterSaleService.queryPageList(query, pageQuery);
         return getDataTable(result);
     }
 
+    @PreAuthorize("@ss.hasPermi('api:returned:processing')")
     @PostMapping("/returnedConfirmAndStockIn")
     public AjaxResult returnedConfirmAndStockIn(@RequestBody AfterSalesReturnedAndStockInRequest request) {
         if (request.getId() == null) return AjaxResult.error("售后ID不能为空");
         return result(afterSaleService.returnedConfirmAndStockIn(request, getUserId()));
     }
 
+    @PreAuthorize("@ss.hasPermi('api:returned:processing')")
     @PostMapping("/shipAgainConfirm")
     public AjaxResult shipAgainConfirm(@RequestBody AfterSalesShipAgainConfirmRequest request) {
         if (request.getId() == null) return AjaxResult.error("售后ID不能为空");
         return result(afterSaleService.shipAgainConfirm(request, getUserId()));
     }
 
+    @PreAuthorize("@ss.hasPermi('api:returned:processing')")
     @PostMapping("/exchangeConfirm")
     public AjaxResult exchangeConfirm(@RequestBody AfterSalesExchangeConfirmRequest request) {
         if (request.getId() == null) return AjaxResult.error("售后ID不能为空");

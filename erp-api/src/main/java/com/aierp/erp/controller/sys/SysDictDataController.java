@@ -13,6 +13,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import java.util.ArrayList;
 import java.util.List;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 数据字典信息
@@ -51,6 +52,7 @@ public class SysDictDataController extends BaseController
     /**
      * 根据字典类型查询字典数据信息
      */
+    @AuthenticatedOnly(reason = "业务表单通用字典数据下拉查询，供各模块表单字典选项渲染，登录用户可读")
     @GetMapping(value = "/type/{dictType}")
     public AjaxResult dictType(@PathVariable String dictType)
     {

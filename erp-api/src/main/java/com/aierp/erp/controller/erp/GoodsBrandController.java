@@ -11,12 +11,14 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
 import java.time.LocalDateTime;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
 @RequestMapping("/api/erp-api/goods_brand")
 public class GoodsBrandController extends BaseController {
     private final OGoodsBrandService brandService;
+    @PreAuthorize("@ss.hasPermi('goods:brand:list')")
     @GetMapping("/list")
     public TableDataInfo skuList(OGoodsBrand bo, PageQuery pageQuery)
     {
@@ -27,6 +29,7 @@ public class GoodsBrandController extends BaseController {
     /**
      * 获取商品品牌详细信息
      */
+    @PreAuthorize("@ss.hasPermi('goods:brand:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -36,6 +39,7 @@ public class GoodsBrandController extends BaseController {
     /**
      * 新增商品品牌
      */
+    @PreAuthorize("@ss.hasPermi('goods:brand:add')")
     @PostMapping
     public AjaxResult add(@RequestBody OGoodsBrand erpGoodsBrand)
     {
@@ -48,6 +52,7 @@ public class GoodsBrandController extends BaseController {
     /**
      * 修改商品品牌
      */
+    @PreAuthorize("@ss.hasPermi('goods:brand:edit')")
     @PutMapping
     public AjaxResult edit(@RequestBody OGoodsBrand erpGoodsBrand)
     {
@@ -59,6 +64,7 @@ public class GoodsBrandController extends BaseController {
     /**
      * 删除商品品牌
      */
+    @PreAuthorize("@ss.hasPermi('goods:brand:remove')")
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {

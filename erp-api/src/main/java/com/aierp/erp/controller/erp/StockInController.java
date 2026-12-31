@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/erp-api/stockIn")
 public class StockInController extends BaseController {
     private final ErpStockInService stockInService;
+    @PreAuthorize("@ss.hasPermi('wms:stockIn:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpStockIn bo, PageQuery pageQuery)
     {
@@ -27,6 +28,7 @@ public class StockInController extends BaseController {
         return getDataTable(pageList);
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:stockIn:add')")
     @PostMapping("/create")
     public AjaxResult createEntry(@RequestBody StockInCreateRequest request)
     {
@@ -36,6 +38,7 @@ public class StockInController extends BaseController {
         else return AjaxResult.error(resultVo.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:stockIn:in')")
     @PostMapping("/in")
     public AjaxResult in(@RequestBody StockInRequest request)
     {
@@ -45,6 +48,7 @@ public class StockInController extends BaseController {
         else return AjaxResult.error(resultVo.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:stockIn:in')")
     @PostMapping("/in_local")
     public AjaxResult inLocal(@RequestBody StockInLocalRequest request)
     {
@@ -54,6 +58,7 @@ public class StockInController extends BaseController {
         else return AjaxResult.error(resultVo.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:stockIn:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {

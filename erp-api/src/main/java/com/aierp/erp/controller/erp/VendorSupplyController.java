@@ -9,6 +9,7 @@ import com.aierp.security.common.BaseController;
 import com.aierp.service.VendorSupplyService;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 供应商供货单 Controller
@@ -21,6 +22,7 @@ public class VendorSupplyController extends BaseController {
 
     private final VendorSupplyService vendorSupplyService;
 
+    @PreAuthorize("@ss.hasPermi('vendor:supply:list')")
     @GetMapping("/list")
     public TableDataInfo list(@RequestParam(required = false) String orderNum,
                               @RequestParam(required = false) Integer status,
@@ -29,12 +31,14 @@ public class VendorSupplyController extends BaseController {
         return getDataTable(vendorSupplyService.querySupplyPage(orderNum, status, supplierId, pageQuery));
     }
 
+    @PreAuthorize("@ss.hasPermi('vendor:supply:query')")
     @GetMapping("/detail/{id}")
     public AjaxResult detail(@PathVariable("id") Long id) {
         ErpPurchaseOrder order = vendorSupplyService.getSupplyDetail(id);
         return order == null ? error("供货单不存在") : success(order);
     }
 
+    @PreAuthorize("@ss.hasPermi('vendor:supply:confirm')")
     @PutMapping("/confirm/{id}")
     public AjaxResult confirm(@PathVariable("id") Long id) {
         ResultVo<Void> result = vendorSupplyService.confirmSupply(id, getUsername());

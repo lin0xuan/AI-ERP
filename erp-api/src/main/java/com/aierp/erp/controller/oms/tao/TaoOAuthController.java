@@ -52,7 +52,7 @@ public class TaoOAuthController {
      * @param request
      * @return
      */
-    @RequestMapping({"/oauth_callback", "/code_callback"})
+    @RequestMapping(value = {"/oauth_callback", "/code_callback"}, method = {org.springframework.web.bind.annotation.RequestMethod.GET, org.springframework.web.bind.annotation.RequestMethod.POST})
     public String callback(Model model, HttpServletRequest request) {
         log.info("淘系店铺授权回调开始");
 

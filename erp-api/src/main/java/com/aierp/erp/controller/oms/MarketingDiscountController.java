@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/oms-api/marketing/discount")
@@ -28,6 +29,7 @@ public class MarketingDiscountController extends BaseController {
 
     private final OMarketingDiscountRuleService discountService;
 
+    @PreAuthorize("@ss.hasPermi('marketing:discount:list')")
     @GetMapping("/list")
     public TableDataInfo list(OMarketingDiscountRule query, PageQuery pageQuery) {
         LambdaQueryWrapper<OMarketingDiscountRule> wrapper = new LambdaQueryWrapper<>();
@@ -37,11 +39,13 @@ public class MarketingDiscountController extends BaseController {
         return getDataTable(PageResult.build(page));
     }
 
+    @PreAuthorize("@ss.hasPermi('marketing:discount:query')")
     @GetMapping("/{id}")
     public AjaxResult get(@PathVariable Long id) {
         return success(discountService.getById(id));
     }
 
+    @PreAuthorize("@ss.hasPermi('marketing:discount:add')")
     @PostMapping("/add")
     public AjaxResult add(@RequestBody OMarketingDiscountRule rule) {
         if (!StringUtils.hasText(rule.getRuleName())) return error("折扣名称不能为空");
@@ -55,6 +59,7 @@ public class MarketingDiscountController extends BaseController {
         return success();
     }
 
+    @PreAuthorize("@ss.hasPermi('marketing:discount:audit')")
     @DeleteMapping("/audit/{id}")
     public AjaxResult audit(@PathVariable Long id) {
         OMarketingDiscountRule rule = discountService.getById(id);
@@ -64,6 +69,7 @@ public class MarketingDiscountController extends BaseController {
         return toAjax(discountService.updateById(rule));
     }
 
+    @PreAuthorize("@ss.hasPermi('marketing:discount:remove')")
     @DeleteMapping("/del/{id}")
     public AjaxResult delete(@PathVariable Long id) {
         return toAjax(discountService.removeById(id));

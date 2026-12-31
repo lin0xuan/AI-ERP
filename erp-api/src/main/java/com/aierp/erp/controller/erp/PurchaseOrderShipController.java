@@ -13,6 +13,7 @@ import com.aierp.service.ErpPurchaseOrderShipService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 商品管理Controller
@@ -29,17 +30,20 @@ public class PurchaseOrderShipController extends BaseController
     /**
      *
      */
+    @PreAuthorize("@ss.hasPermi('purchase:ship:list')")
     @GetMapping("/shipList")
     public TableDataInfo shipList(SearchRequest bo, PageQuery pageQuery)
     {
         return getDataTable(shipService.queryPageList(bo, pageQuery));
     }
+    @PreAuthorize("@ss.hasPermi('purchase:ship:query')")
     @GetMapping(value = "/shipDetail/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
         ErpPurchaseOrderShip detail = shipService.getById(id);
         return AjaxResult.success(detail);
     }
+    @PreAuthorize("@ss.hasPermi('purchase:ship:receipt')")
     @PutMapping("/ship/confirmReceipt")
     public AjaxResult confirmReceipt(@RequestBody ErpPurchaseOrderShip erpPurchaseOrderShip, HttpServletRequest request)
     {
@@ -47,6 +51,7 @@ public class PurchaseOrderShipController extends BaseController
         return toAjax(shipService.updateScmPurchaseOrderShip(erpPurchaseOrderShip));
     }
 
+    @PreAuthorize("@ss.hasPermi('purchase:ship:instock')")
     @PostMapping("/ship/createStockInEntry")
     public AjaxResult createStockInEntry(@RequestBody PurchaseOrderStockInBo bo)
     {

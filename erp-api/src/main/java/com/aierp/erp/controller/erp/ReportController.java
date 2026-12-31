@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
@@ -23,6 +24,7 @@ public class ReportController extends BaseController {
     private final OOrderItemService orderItemService;
     private final OShopService shopService;
 
+    @PreAuthorize("@ss.hasPermi('report:sales:list')")
     @GetMapping("/todayDaily")
     public AjaxResult todayDaily()
     {
@@ -42,6 +44,7 @@ public class ReportController extends BaseController {
     }
 
 
+    @PreAuthorize("@ss.hasPermi('report:sales:list')")
     @GetMapping("/salesDaily")
     public AjaxResult salesDaily()
     {

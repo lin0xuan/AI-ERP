@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 
 import java.util.List;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 主系统商品库存 Controller
@@ -32,12 +33,14 @@ public class GoodsInventoryController extends BaseController {
     /**
      * 分页查询主系统库存列表
      */
+    @PreAuthorize("@ss.hasPermi('report:stock:list')")
     @GetMapping("/list")
     public TableDataInfo list(OGoodsInventory bo, PageQuery pageQuery) {
         PageResult<OGoodsInventory> pageResult = goodsInventoryService.queryPageList(bo, pageQuery);
         return getDataTable(pageResult);
     }
 
+    @AuthenticatedOnly(reason = "按 SKU 批量查询库存余量供入库出库采购表单选择商品时调用，登录用户可读")
     @GetMapping("/searchSkuInventoryBatch")
     public TableDataInfo searchSkuInventoryBatch(Long goodsId, Long skuId) {
         if (goodsId == null && skuId == null) return getDataTable(List.of());
@@ -56,6 +59,7 @@ public class GoodsInventoryController extends BaseController {
      *
      * @param id 库存记录ID (o_goods_inventory.id)
      */
+    @PreAuthorize("@ss.hasPermi('report:stock:list')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id) {
         OGoodsInventory goodsInventory = goodsInventoryService.getById(id);

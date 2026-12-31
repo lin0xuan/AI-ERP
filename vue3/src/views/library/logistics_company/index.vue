@@ -21,7 +21,7 @@
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
-        <el-button type="primary" plain size="small" @click="handleAdd" v-hasPermi="['shop:shop:add']">
+        <el-button type="primary" plain size="small" @click="handleAdd" v-hasPermi="['logistics:company:add']">
           <el-icon><Plus /></el-icon>新增
         </el-button>
       </el-col>
@@ -45,8 +45,8 @@
           <el-button size="small" type="text" @click="handleUpdateStatus(scope.row)">
             {{ scope.row.status === 1 ? '关闭' : '开启' }}
           </el-button>
-          <el-button size="small" type="text" @click="handleUpdate(scope.row)" v-hasPermi="['shop:shop:edit']">修改</el-button>
-          <el-button size="small" type="text" @click="handleDelete(scope.row)" v-hasPermi="['shop:shop:remove']">删除</el-button>
+          <el-button size="small" type="text" @click="handleUpdate(scope.row)" v-hasPermi="['logistics:company:edit']">修改</el-button>
+          <el-button size="small" type="text" @click="handleDelete(scope.row)" v-hasPermi="['logistics:company:remove']">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

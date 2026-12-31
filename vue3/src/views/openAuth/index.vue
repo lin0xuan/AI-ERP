@@ -12,7 +12,7 @@
       <el-tab-pane label="授权AppKey" name="appKey">
         <el-row :gutter="10" class="mb8">
           <el-col :span="1.5">
-            <el-button type="primary" plain size="small" @click="handleAdd"><el-icon><Plus /></el-icon>新增授权AppKey</el-button>
+            <el-button v-hasPermi="['system:openAuth:add']" type="primary" plain size="small" @click="handleAdd"><el-icon><Plus /></el-icon>新增授权AppKey</el-button>
           </el-col>
           <RightToolbar :showSearch="showSearch" @queryTable="getList" />
         </el-row>
@@ -39,8 +39,8 @@
           </el-table-column>
           <el-table-column label="操作" align="center" width="150">
             <template #default="scope">
-              <el-button size="small" type="text" @click="handleUpdate(scope.row)">修改</el-button>
-              <el-button size="small" type="text" @click="handleDelete(scope.row)">删除</el-button>
+              <el-button v-hasPermi="['system:openAuth:edit']" size="small" type="text" @click="handleUpdate(scope.row)">修改</el-button>
+              <el-button v-hasPermi="['system:openAuth:remove']" size="small" type="text" @click="handleDelete(scope.row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -61,10 +61,10 @@
     <el-dialog :title="title" v-model="open" width="500px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="AppKey" prop="appKey">
-          <el-input v-model="form.appKey" placeholder="请输入AppKey" />
+          <el-input v-model="form.appKey" :disabled="!!form.id" placeholder="请输入AppKey（创建后不可修改）" />
         </el-form-item>
         <el-form-item label="AppSecret" prop="appSecret">
-          <el-input v-model="form.appSecret" placeholder="请输入AppSecret" show-password />
+          <el-input v-model="form.appSecret" :placeholder="form.id ? '留空保持不变，输入新值则重置' : '留空由服务端自动生成高强度随机密钥'" show-password />
         </el-form-item>
         <el-form-item label="白名单" prop="whiteList">
           <el-input v-model="form.whiteList" type="textarea" rows="5" placeholder="白名单IP，一行一个" />
@@ -112,16 +112,16 @@ const apiTableData=ref<any[]>([
 
 const queryParams=reactive({pageNum:1,pageSize:10})
 const form=reactive<Record<string,any>>({})
-const rules={appKey:[{required:true,message:'不能为空'}],appSecret:[{required:true,message:'不能为空'}]}
+const rules={appKey:[{required:true,message:'AppKey不能为空'}]}
 
 function getList(){loading.value=true;listOpenAuth(queryParams).then((res:any)=>{shopList.value=res.rows||[];total.value=res.total||0;loading.value=false}).catch(()=>{loading.value=false})}
-function handleAdd(){title.value='新增授权';Object.assign(form,{appKey:null,appSecret:null,whiteList:null,type:0,status:1,remark:null});open.value=true}
-function handleUpdate(row:any){Object.assign(form,row||{});title.value='修改授权';open.value=true}
+function handleAdd(){title.value='新增授权';Object.assign(form,{id:null,appKey:null,appSecret:null,whiteList:null,type:20,status:1,remark:null});open.value=true}
+function handleUpdate(row:any){Object.assign(form,row||{});form.appSecret='';title.value='修改授权';open.value=true}
 function handleDelete(row:any){ElMessageBox.confirm('确认删除？').then(()=>delOpenAuth(row.id)).then(()=>{ElMessage.success('删除成功');getList()})}
 function handleSelectionChange(){}
 function submitForm(){
   const api=form.id?updateOpenAuth:addOpenAuth
-  api({...form}).then(()=>{ElMessage.success('保存成功');open.value=false;getList()})
+  api({...form}).then((res:any)=>{open.value=false;getList();const secret=res?.data?.appSecret;if(!form.id&&secret){ElMessageBox.alert(secret,'AppSecret 仅本次展示，请立即妥善保存',{confirmButtonText:'我已保存',type:'warning'}).catch(()=>{})}else{ElMessage.success('保存成功')}})
 }
 function cancel(){open.value=false}
 onMounted(()=>{getList()})

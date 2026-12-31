@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Arrays;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
@@ -29,6 +30,7 @@ public class WarehouseController extends BaseController {
     /**
      * 仓库商品库存列表
      */
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:list')")
     @GetMapping("/goods/item_list")
     public TableDataInfo goodsItemList(String goodsName, String skuCode, PageQuery pageQuery) {
         return getDataTable(warehouseGoodsService.queryPageList(goodsName, skuCode, pageQuery));
@@ -37,6 +39,7 @@ public class WarehouseController extends BaseController {
     /**
      * 关联ERP商品SKU
      */
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:edit')")
     @PostMapping("/goods/linkErpGoodsSku")
     public AjaxResult linkErpGoodsSku(@RequestBody java.util.Map<String, Object> params) {
         Object id = params.get("id");
@@ -52,6 +55,7 @@ public class WarehouseController extends BaseController {
             return error("参数格式错误");
         }
     }
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpWarehouse bo)
     {
@@ -64,11 +68,13 @@ public class WarehouseController extends BaseController {
         return getDataTable(erpWarehouses);
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
         return success(warehouseService.getById(id));
     }
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:add')")
     @PostMapping
     public AjaxResult add(@RequestBody ErpWarehouse warehouse)
     {
@@ -92,6 +98,7 @@ public class WarehouseController extends BaseController {
         }
         return AjaxResult.success();
     }
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:edit')")
     @PutMapping
     public AjaxResult edit(@RequestBody ErpWarehouse warehouse)
     {
@@ -99,6 +106,7 @@ public class WarehouseController extends BaseController {
         warehouse.setUpdateTime(LocalDateTime.now());
         return toAjax(warehouseService.updateById(warehouse));
     }
+	@PreAuthorize("@ss.hasPermi('wms:warehouse:remove')")
 	@DeleteMapping("/{ids}")
 	public AjaxResult remove(@PathVariable Long[] ids)
 	{
@@ -108,6 +116,7 @@ public class WarehouseController extends BaseController {
 	/**
      * 查询云仓列表（用于发货云仓选择，排除本地仓 LOCAL）
      */
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:list')")
     @GetMapping("/cloud_list")
     public TableDataInfo cloudList()
     {
@@ -122,6 +131,7 @@ public class WarehouseController extends BaseController {
     /**
      * 查询所有可用仓库（仅总部查询）
      */
+    @PreAuthorize("@ss.hasPermi('wms:warehouse:list')")
     @GetMapping("/my_available_list")
     public AjaxResult myAvailableList()
 	{
@@ -131,6 +141,7 @@ public class WarehouseController extends BaseController {
 	    return success(list);
 	}
 
+	@PreAuthorize("@ss.hasPermi('wms:position:list')")
 	@GetMapping("/position/list")
     public TableDataInfo positionList(Long warehouseId)
     {
@@ -140,6 +151,7 @@ public class WarehouseController extends BaseController {
         List<ErpWarehousePosition> list = positionService.list(qw);
         return getDataTable(list);
     }
+    @PreAuthorize("@ss.hasPermi('wms:position:list')")
     @GetMapping("/position/search")
     public TableDataInfo searchPosition(Long warehouseId,String number)
     {
@@ -152,6 +164,7 @@ public class WarehouseController extends BaseController {
     }
 
 
+    @PreAuthorize("@ss.hasPermi('wms:position:add')")
     @PostMapping("/position")
     public AjaxResult positionAdd(@RequestBody ErpWarehousePosition position) {
         position.setCreateBy(getUsername());
@@ -163,12 +176,14 @@ public class WarehouseController extends BaseController {
         return AjaxResult.success();
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:position:query')")
     @GetMapping(value = "/position/{id}")
     public AjaxResult getPositionInfo(@PathVariable("id") Long id)
     {
         return success(positionService.getById(id));
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:position:edit')")
     @PutMapping("/position")
     public AjaxResult positionEdit(@RequestBody ErpWarehousePosition position)
     {
@@ -176,6 +191,7 @@ public class WarehouseController extends BaseController {
         position.setUpdateTime(LocalDateTime.now());
         return toAjax(positionService.updateById(position));
     }
+    @PreAuthorize("@ss.hasPermi('wms:position:remove')")
     @DeleteMapping("/position/{ids}")
     public AjaxResult positionRemove(@PathVariable Long[] ids)
     {

@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getToken, removeToken } from './auth'
+import { createReloginGuard, resolveHttpError } from './httpError'
 
 export const baseURL = (import.meta.env.VITE_APP_BASE_API || '').replace(/\/$/, '')
 
@@ -12,6 +13,7 @@ const service = axios.create({
   baseURL,
   timeout: 10000,
 })
+const reloginGuard = createReloginGuard()
 
 service.interceptors.request.use((config) => {
   const token = getToken()
@@ -39,18 +41,24 @@ service.interceptors.response.use(
     return res
   },
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error?.response?.status
+    const serverMsg = error?.response?.data?.msg || error?.response?.data?.message
+    const decision = resolveHttpError(status, serverMsg, error?.message)
+    if (decision.action === 'relogin') {
       removeToken()
-      ElMessageBox.confirm('登录已过期，请重新登录', '提示', {
-        confirmButtonText: '重新登录',
-        cancelButtonText: '取消',
-        type: 'warning',
-      }).then(() => {
-        removeToken()
-        window.location.href = '/login'
-      })
+      void reloginGuard.run(
+        () => ElMessageBox.confirm(decision.message, '提示', {
+          confirmButtonText: '重新登录',
+          cancelButtonText: '取消',
+          type: 'warning',
+        }),
+        () => {
+          removeToken()
+          window.location.href = '/login'
+        },
+      )
     } else {
-      ElMessage.error(error.message || '网络错误')
+      ElMessage.error(decision.message)
     }
     return Promise.reject(error)
   },

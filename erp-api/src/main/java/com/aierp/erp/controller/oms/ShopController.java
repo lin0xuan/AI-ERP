@@ -55,17 +55,20 @@ public class ShopController extends BaseController {
         return getDataTable(list);
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:shop:list')")
     @GetMapping("/pageList")
     public TableDataInfo pageList(OShop shop, PageQuery pageQuery) {
         PageResult<OShop> pageList = shopService.queryPageList(shop, pageQuery);
         return getDataTable(pageList);
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:shop:list')")
     @GetMapping("/group/list")
     public TableDataInfo groupList() {
         return getDataTable(shopGroupService.list());
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:platform:list')")
     @GetMapping("/platformList")
     public TableDataInfo platformList(Integer status) {
         LambdaQueryWrapper<OShopPlatform> qw = new LambdaQueryWrapper<OShopPlatform>()
@@ -73,7 +76,7 @@ public class ShopController extends BaseController {
                 ;
         qw.orderByAsc(OShopPlatform::getSort);
         List<OShopPlatform> list = platformService.list(qw);
-        return getDataTable(list);
+        return getDataTable(list.stream().map(this::maskPlatformSecret).toList());
     }
 
     /**
@@ -86,10 +89,12 @@ public class ShopController extends BaseController {
         return success(shopService.getById(id));
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:platform:list')")
     @GetMapping(value = "/platform/{id}")
     public AjaxResult getPlatform(@PathVariable("id") Long id)
     {
-        return success(platformService.getById(id));
+        OShopPlatform platform = platformService.getById(id);
+        return success(maskPlatformSecret(platform));
     }
 
     /**
@@ -122,20 +127,30 @@ public class ShopController extends BaseController {
      * @param
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:platform:edit')")
     @PutMapping("/platform")
     public AjaxResult edit(@RequestBody OShopPlatform platform)
     {
+        if (platform == null || platform.getId() == null) return AjaxResult.error("缺少参数：id");
+        OShopPlatform db = platformService.getById(platform.getId());
+        if (db == null) return AjaxResult.error("平台配置不存在");
+        // 掩码或留空时保留数据库原 AppSecret，严禁把掩码覆盖回库；appKey/密钥等非白名单批量赋值交给显式字段
+        if (platform.getAppSecret() == null || platform.getAppSecret().trim().isEmpty() || SECRET_MASK.equals(platform.getAppSecret().trim())) {
+            platform.setAppSecret(db.getAppSecret());
+        }
         return toAjax(platformService.updateById(platform));
     }
 
     /**
      * 删除店铺
      */
+    @PreAuthorize("@ss.hasPermi('shop:shop:query')")
     @GetMapping("/pull_lasttime/{shopId}")
     public AjaxResult pullLasttime(@PathVariable Long shopId) {
         return success(pullLasttimeService.getLasttimeByShop(shopId));
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:shop:edit')")
     @PostMapping("/pull_lasttime")
     public AjaxResult savePullLasttime(@RequestBody OShopPullLasttime form) {
         if (form.getShopId() == null || form.getPullType() == null || form.getLasttime() == null) {
@@ -177,4 +192,16 @@ public class ShopController extends BaseController {
 //        PageResult<OLogisticsCompany> result = logisticsCompanyService.queryPageList(type, shopId, pageQuery);
 //        return getDataTable(result);
 //    }
+
+    private static final String SECRET_MASK = "******";
+
+    private OShopPlatform maskPlatformSecret(OShopPlatform src) {
+        if (src == null) return null;
+        OShopPlatform copy = new OShopPlatform();
+        org.springframework.beans.BeanUtils.copyProperties(src, copy);
+        if (copy.getAppSecret() != null && !copy.getAppSecret().isEmpty()) {
+            copy.setAppSecret(SECRET_MASK);
+        }
+        return copy;
+    }
 }

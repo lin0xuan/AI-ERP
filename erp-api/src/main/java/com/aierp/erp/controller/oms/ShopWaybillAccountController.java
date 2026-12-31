@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @Slf4j
 @AllArgsConstructor
@@ -36,6 +37,7 @@ public class ShopWaybillAccountController extends BaseController {
      * @return
      * @throws Exception
      */
+    @PreAuthorize("@ss.hasPermi('waybill:account:list')")
     @GetMapping(value = "/get_waybill_account_list")
     public TableDataInfo getWaybillAccountList(ShopWaybillAccount bo, PageQuery pageQuery) throws Exception {
         PageResult<ShopWaybillAccount> pageResult = shopWaybillAccountService.queryPageList(bo, pageQuery);
@@ -45,6 +47,7 @@ public class ShopWaybillAccountController extends BaseController {
     /**
      * 获取已共享给发货人的电子面单账户
      */
+    @PreAuthorize("@ss.hasPermi('waybill:account:list')")
     @GetMapping("/get_share_waybill_list")
     public TableDataInfo getShareWaybillList(ShopWaybillAccountShare bo, PageQuery pageQuery) {
         // 前端按账户id查询共享记录
@@ -57,6 +60,7 @@ public class ShopWaybillAccountController extends BaseController {
     /**
      * 将电子面单共享给发货人
      */
+    @PreAuthorize("@ss.hasPermi('waybill:account:share')")
     @PostMapping("/shareShipper")
     public AjaxResult shareShipper(@RequestBody java.util.Map<String, Object> params) {
         Long accountId = parseLong(params.get("id"));
@@ -85,6 +89,7 @@ public class ShopWaybillAccountController extends BaseController {
      * @return
      * @throws Exception
      */
+    @PreAuthorize("@ss.hasPermi('waybill:account:edit')")
     @RequestMapping(value = "/updateAccount", method = RequestMethod.POST)
     public AjaxResult updateAccount(@RequestBody WaybillAccountUpdateBo params) throws Exception {
         if (params.getId() == null || params.getId() <= 0) return AjaxResult.error("缺少参数:Id");
@@ -118,6 +123,7 @@ public class ShopWaybillAccountController extends BaseController {
      * @return
      * @throws Exception
      */
+    @PreAuthorize("@ss.hasPermi('waybill:account:list')")
     @RequestMapping(value = "/get_waybill_template_list", method = RequestMethod.GET)
     public AjaxResult getWaybillAccountList(Integer shopType,String cpCode) throws Exception {
         log.info("======获取打印模板====={}:{}",shopType,cpCode);

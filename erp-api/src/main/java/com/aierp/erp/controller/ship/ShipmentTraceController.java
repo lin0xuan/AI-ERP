@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 物流轨迹
@@ -26,6 +27,7 @@ public class ShipmentTraceController extends BaseController {
     /**
      * 查询运单轨迹（来自平台同步的本地轨迹表）
      */
+    @PreAuthorize("@ss.hasPermi('shipping:trace:query')")
     @GetMapping("/wuliuguiji")
     public TableDataInfo track(String waybillCode, String logisticsCompany) {
         if (!StringUtils.hasText(waybillCode)) {

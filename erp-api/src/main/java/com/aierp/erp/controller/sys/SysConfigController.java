@@ -8,10 +8,13 @@ import com.aierp.common.TableDataInfo;
 import com.aierp.enums.HttpStatus;
 import com.aierp.model.entity.SysConfig;
 import com.aierp.security.PermissionService;
+import com.aierp.security.SecurityWhitelist;
 import com.aierp.service.SysConfigService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.AllArgsConstructor;
+import com.aierp.security.annotation.AuthenticatedOnly;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
@@ -25,8 +28,7 @@ import java.util.Set;
 @RequestMapping("/api/sys-api/system/config")
 public class SysConfigController {
     /** 登录页要读系统名和验证码开关。其余键必须有配置权限。 */
-    static final Set<String> PUBLIC_KEYS = Set.of(
-            "sys.name", "sys.name.mms", "sys.name.vms", "sys.account.captchaEnabled");
+    static final Set<String> PUBLIC_KEYS = SecurityWhitelist.PUBLIC_CONFIG_KEYS;
 
     private final SysConfigService configService;
     private final PermissionService permissionService;
@@ -118,11 +120,12 @@ public class SysConfigController {
                 .ne(excludeId != null, SysConfig::getConfigId, excludeId)) > 0;
     }
 
+    @AuthenticatedOnly(reason = "公开配置键在 SecurityWhitelist 放行，非公开键由方法内 canRead 校验 system:config:list 权限并抛 403")
     @GetMapping(value = "/getConfigValue/{key}")
     public AjaxResult getConfigValue(@PathVariable String key)
     {
         if (!canRead(key)) {
-            return AjaxResult.error(HttpStatus.FORBIDDEN, "没有权限");
+            throw new AccessDeniedException("无权限读取该参数配置");
         }
         List<SysConfig> list = configService.list(new LambdaQueryWrapper<SysConfig>().eq(SysConfig::getConfigKey, key));
         if(list!=null && !list.isEmpty())
@@ -138,11 +141,12 @@ public class SysConfigController {
      * @param configKey 参数键名
      * @return
      */
+    @AuthenticatedOnly(reason = "公开配置键在 SecurityWhitelist 放行，非公开键由方法内 canRead 校验 system:config:list 权限并抛 403")
     @GetMapping(value = "configKey/{configKey}")
     public AjaxResult getConfigByKey(@PathVariable String configKey)
     {
         if (!canRead(configKey)) {
-            return AjaxResult.error(HttpStatus.FORBIDDEN, "没有权限");
+            throw new AccessDeniedException("无权限读取该参数配置");
         }
         List<SysConfig> list = configService.list(new LambdaQueryWrapper<SysConfig>().eq(SysConfig::getConfigKey, configKey));
         if(list!=null && !list.isEmpty())
@@ -154,6 +158,6 @@ public class SysConfigController {
     }
 
     private boolean canRead(String key) {
-        return PUBLIC_KEYS.contains(key) || permissionService.hasPermi("system:config:list");
+        return SecurityWhitelist.isPublicConfigKey(key) || permissionService.hasPermi("system:config:list");
     }
 }

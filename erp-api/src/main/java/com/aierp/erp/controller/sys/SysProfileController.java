@@ -10,6 +10,7 @@ import com.aierp.security.common.SecurityUtils;
 import com.aierp.service.ISysUserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 个人信息 业务处理
@@ -29,6 +30,7 @@ public class SysProfileController extends BaseController
     /**
      * 个人信息
      */
+    @AuthenticatedOnly(reason = "查询当前登录用户本人的个人资料信息")
     @GetMapping
     public AjaxResult profile()
     {
@@ -65,6 +67,7 @@ public class SysProfileController extends BaseController
     /**
      * 修改用户
      */
+    @AuthenticatedOnly(reason = "仅修改当前登录用户本人的资料或登录密码，修改范围严格限定为当前会话 userId")
     @PutMapping
     public AjaxResult updateProfile(@RequestBody SysUser user)
     {
@@ -99,6 +102,7 @@ public class SysProfileController extends BaseController
     /**
      * 重置密码
      */
+    @AuthenticatedOnly(reason = "仅修改当前登录用户本人的资料或登录密码，修改范围严格限定为当前会话 userId")
     @PutMapping("/updatePwd")
     public AjaxResult updatePwd(String oldPassword, String newPassword)
     {

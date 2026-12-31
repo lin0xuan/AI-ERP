@@ -15,6 +15,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 
 /**
@@ -53,6 +54,7 @@ public class SysMenuController extends BaseController
     /**
      * 获取菜单下拉树列表
      */
+    @AuthenticatedOnly(reason = "菜单下拉树查询供角色授权弹窗与菜单管理使用，返回菜单结构不含敏感凭据")
     @GetMapping("/treeselect")
     public AjaxResult treeselect(SysMenu menu)
     {
@@ -63,6 +65,7 @@ public class SysMenuController extends BaseController
     /**
      * 加载对应角色菜单列表树
      */
+    @AuthenticatedOnly(reason = "菜单下拉树查询供角色授权弹窗与菜单管理使用，返回菜单结构不含敏感凭据")
     @GetMapping(value = "/roleMenuTreeselect/{roleId}")
     public AjaxResult roleMenuTreeselect(@PathVariable("roleId") Long roleId)
     {

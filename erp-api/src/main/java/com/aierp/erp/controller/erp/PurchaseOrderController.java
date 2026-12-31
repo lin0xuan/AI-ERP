@@ -30,6 +30,7 @@ public class PurchaseOrderController extends BaseController
     /**
      *
      */
+    @PreAuthorize("@ss.hasPermi('purchase:order:list')")
     @GetMapping("/list")
     public TableDataInfo list(SearchRequest bo, PageQuery pageQuery)
     {
@@ -37,6 +38,7 @@ public class PurchaseOrderController extends BaseController
         return getDataTable(pageResult);
     }
 
+    @PreAuthorize("@ss.hasPermi('purchase:order:query')")
     @GetMapping(value = "/detail/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -44,6 +46,7 @@ public class PurchaseOrderController extends BaseController
         return AjaxResult.success(detail);
     }
 
+    @PreAuthorize("@ss.hasPermi('purchase:order:list')")
     @GetMapping("/item_list")
     public TableDataInfo itemList(@RequestParam(required = false) String orderNum,
                                   @RequestParam(required = false) String goodsName,
@@ -54,6 +57,7 @@ public class PurchaseOrderController extends BaseController
         return getDataTable(erpPurchaseOrderService.queryItemPageList(orderNum, goodsName, specNum, specId, pageQuery));
     }
 
+    @PreAuthorize("@ss.hasPermi('purchase:order:add')")
     @PostMapping("/create")
     public AjaxResult add(@RequestBody PurchaseOrderAddRequest addBo, HttpServletRequest request)
     {
@@ -62,6 +66,7 @@ public class PurchaseOrderController extends BaseController
         if (result.getCode() == 0) return AjaxResult.success();
         else return AjaxResult.error(result.getMsg());
     }
+    @PreAuthorize("@ss.hasPermi('purchase:order:edit')")
     @PutMapping("/updateStatus")
     public AjaxResult updateStatus(@RequestBody PurchaseOrderOptionRequest req, HttpServletRequest request)
     {

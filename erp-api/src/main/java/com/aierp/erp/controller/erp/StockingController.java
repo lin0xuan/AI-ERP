@@ -14,6 +14,7 @@ import com.aierp.service.OOrderStockingService;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
  * 备货单管理（发货→备货→出库→减库存）
@@ -30,6 +31,7 @@ public class StockingController extends BaseController {
     /**
      * 备货清单列表
      */
+    @PreAuthorize("@ss.hasPermi('wms:stocking:list')")
     @GetMapping("/stock_up_list")
     public TableDataInfo stockUpList(StockingOrderBo bo, PageQuery pageQuery) {
         var pageList = stockingService.queryStockUpPageList(bo, pageQuery);
@@ -39,6 +41,7 @@ public class StockingController extends BaseController {
     /**
      * 备货商品清单列表
      */
+    @PreAuthorize("@ss.hasPermi('wms:stocking:list')")
     @GetMapping("/stock_up_item_list")
     public TableDataInfo stockUpItemList(StockingOrderItemBo bo, PageQuery pageQuery) {
         var pageList = stockingItemService.queryStockingPageList(bo, pageQuery);
@@ -48,6 +51,7 @@ public class StockingController extends BaseController {
     /**
      * 生成出库单（按明细项）
      */
+    @PreAuthorize("@ss.hasPermi('wms:stocking:out')")
     @PostMapping("/generateStockOutByItem")
     public AjaxResult generateStockOutByItem(@RequestBody ShipStockUpCompleteBo bo) {
         if (bo.getIds() == null || bo.getIds().length == 0) {
@@ -61,6 +65,7 @@ public class StockingController extends BaseController {
     /**
      * 生成出库单（按订单）
      */
+    @PreAuthorize("@ss.hasPermi('wms:stocking:out')")
     @PostMapping("/generateStockOutByOrder")
     public AjaxResult generateStockOutByOrder(@RequestBody ShipStockUpCompleteBo bo) {
         if (bo.getStockingId() == null) {

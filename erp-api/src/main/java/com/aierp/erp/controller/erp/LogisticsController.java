@@ -13,6 +13,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @AllArgsConstructor
 @RestController
@@ -23,6 +24,7 @@ public class LogisticsController extends BaseController {
     /**
      * 查询店铺列表logistics
      */
+    @PreAuthorize("@ss.hasPermi('logistics:company:list')")
     @GetMapping("/list")
     public TableDataInfo logisticsList(LogisticsCompanyRequest request, PageQuery pageQuery)
     {
@@ -36,12 +38,14 @@ public class LogisticsController extends BaseController {
         PageResult<ErpLogisticsCompany> result = logisticsCompanyService.queryPageList(request, pageQuery);
         return getDataTable(result);
     }
+    @PreAuthorize("@ss.hasPermi('logistics:company:list')")
     @GetMapping("/list_status")
     public TableDataInfo logisticsStatusList(Integer status, Integer shopType, Integer shopId)
     {
         var result =logisticsCompanyService.queryListByStatus(null,status,shopType, shopId,null);
         return getDataTable(result);
     }
+    @PreAuthorize("@ss.hasPermi('logistics:company:edit')")
     @PutMapping("/updateStatus")
     public AjaxResult logisticsUpdateStatus(@RequestBody ErpLogisticsCompany company)
     {
@@ -57,6 +61,7 @@ public class LogisticsController extends BaseController {
     /**
      * 获取物流公司详细信息
      */
+    @PreAuthorize("@ss.hasPermi('logistics:company:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -66,6 +71,7 @@ public class LogisticsController extends BaseController {
     /**
      * 新增物流公司
      */
+    @PreAuthorize("@ss.hasPermi('logistics:company:add')")
     @PostMapping("/add")
     public AjaxResult add(@RequestBody ErpLogisticsCompany bLogisticsCompany)
     {
@@ -75,6 +81,7 @@ public class LogisticsController extends BaseController {
     /**
      * 修改物流公司
      */
+    @PreAuthorize("@ss.hasPermi('logistics:company:edit')")
     @PutMapping("/update")
     public AjaxResult edit(@RequestBody ErpLogisticsCompany bLogisticsCompany)
     {
@@ -84,6 +91,7 @@ public class LogisticsController extends BaseController {
     /**
      * 删除物流公司
      */
+    @PreAuthorize("@ss.hasPermi('logistics:company:remove')")
     @DeleteMapping("/del/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
     {

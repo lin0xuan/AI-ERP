@@ -62,7 +62,7 @@
       </el-table-column>
       <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
         <template #default="scope">
-          <el-button size="small" type="text" @click="handleUpdate(scope.row)" v-hasPermi="['api:goodsSpec:edit']"><el-icon><Edit /></el-icon>修改</el-button>
+          <el-button size="small" type="text" @click="handleUpdate(scope.row)" v-hasPermi="['goods:goods:edit']"><el-icon><Edit /></el-icon>修改</el-button>
         </template>
       </el-table-column>
     </el-table>

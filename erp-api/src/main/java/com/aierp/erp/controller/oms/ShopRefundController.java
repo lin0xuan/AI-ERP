@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @Slf4j
 @AllArgsConstructor
@@ -30,6 +31,7 @@ public class ShopRefundController extends BaseController {
     private final ShopSyncService shopSyncService;
     private final ShopPullApiService shopPullApiService;
 
+    @PreAuthorize("@ss.hasPermi('shop:refund:list')")
     @GetMapping("/list")
     public TableDataInfo list(ShopRefund bo, PageQuery pageQuery) {
         PageResult<ShopRefund> pageList = shopRefundService.queryPageList(bo, pageQuery);
@@ -40,6 +42,7 @@ public class ShopRefundController extends BaseController {
      * 拉取店铺售后列表（根据 shopType 路由到对应平台 SDK）。
      * 前端：{@code /api/oms-api/shop/refund/pull_list}，参数 {shopId}
      */
+    @PreAuthorize("@ss.hasPermi('shop:refund:add')")
     @PostMapping("/addRefund")
     public AjaxResult addRefund(@RequestBody SaleOrderAfterAddRequest request) {
         if (request.getOrderItemId() == null) return AjaxResult.error("请选择订单明细");
@@ -49,6 +52,7 @@ public class ShopRefundController extends BaseController {
         return AjaxResult.error(result.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:refund:pull')")
     @PostMapping("/pull_list")
     public AjaxResult pullList(@RequestBody RefundPullRequest req) {
         ResultVo<String> result = shopPullApiService.pullRefund(req.getShopId());
@@ -62,6 +66,7 @@ public class ShopRefundController extends BaseController {
      * 拉取单个售后详情并同步。
      * 前端：{@code /api/oms-api/shop/refund/pull_detail}，参数 {shopId, refundId}
      */
+    @PreAuthorize("@ss.hasPermi('shop:refund:pull')")
     @PostMapping("/pull_detail")
     public AjaxResult pullDetail(@RequestBody RefundPullRequest req) {
         ResultVo<String> result = shopPullApiService.pullRefundDetail(req.getShopId(),
@@ -76,6 +81,7 @@ public class ShopRefundController extends BaseController {
      * 推送到 OMS（同步 oms_shop_refund → o_refund）。
      * 前端：{@code /api/oms-api/shop/refund/push_oms}，参数 {ids:[shopRefundId...]}
      */
+    @PreAuthorize("@ss.hasPermi('shop:refund:push')")
     @PostMapping("/push_oms")
     public AjaxResult pushOms(@RequestBody Map<String, Object> body) {
         Object idsObj = body.get("ids");

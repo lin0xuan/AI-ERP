@@ -17,6 +17,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 发货常用快递公司 Controller
@@ -32,6 +34,7 @@ public class ShipLogisticsController extends BaseController {
     /**
      * 获取平台列表（从快递公司库中获取）
      */
+    @AuthenticatedOnly(reason = "查询可用发货快递与当前用户常用快递收藏下拉选项，供发货表单选择物流使用")
     @GetMapping("/platform_list")
     public AjaxResult platformList() {
         LambdaQueryWrapper<ErpLogisticsCompany> queryWrapper = new LambdaQueryWrapper<ErpLogisticsCompany>()
@@ -82,6 +85,7 @@ public class ShipLogisticsController extends BaseController {
      * 获取当前用户的常用快递公司列表（支持按平台筛选）
      * @param shopType 平台类型，传0或不传表示不过滤（显示全部），传具体平台ID则按平台筛选
      */
+    @AuthenticatedOnly(reason = "查询可用发货快递与当前用户常用快递收藏下拉选项，供发货表单选择物流使用")
     @GetMapping("/favorite_list")
     public AjaxResult favoriteList(@RequestParam(required = false) Integer shopType) {
         List<ErpShipLogistics> list = shipLogisticsService.queryListByEntity();
@@ -100,6 +104,7 @@ public class ShipLogisticsController extends BaseController {
     /**
      * 获取可选择的快递公司列表（支持按平台筛选和模糊搜索）
      */
+    @AuthenticatedOnly(reason = "查询可用发货快递与当前用户常用快递收藏下拉选项，供发货表单选择物流使用")
     @GetMapping("/available_list")
     public AjaxResult availableList(
             @RequestParam(required = false) Integer platformId,
@@ -135,6 +140,7 @@ public class ShipLogisticsController extends BaseController {
     /**
      * 添加常用快递公司
      */
+    @PreAuthorize("@ss.hasPermi('shipping:favorite:edit')")
     @PostMapping("/favorite_add")
     public AjaxResult addFavorite(@RequestBody ErpShipLogistics entity) {
         // Determine entityType and entityId from current user
@@ -162,6 +168,7 @@ public class ShipLogisticsController extends BaseController {
     /**
      * 删除常用快递公司
      */
+    @PreAuthorize("@ss.hasPermi('shipping:favorite:edit')")
     @DeleteMapping("/favorite_delete/{id}")
     public AjaxResult deleteFavorite(@PathVariable Long id) {
         ResultVo<Integer> result = shipLogisticsService.delete(id);
@@ -175,6 +182,7 @@ public class ShipLogisticsController extends BaseController {
     /**
      * 设置默认快递公司
      */
+    @PreAuthorize("@ss.hasPermi('shipping:favorite:edit')")
     @PutMapping("/favorite_set_default/{id}")
     public AjaxResult setDefault(@PathVariable Long id) {
         ResultVo<Integer> result = shipLogisticsService.setDefault(id);

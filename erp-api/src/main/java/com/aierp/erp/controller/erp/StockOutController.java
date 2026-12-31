@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 public class StockOutController extends BaseController {
     private final ErpStockOutService stockOutService;
 
+    @PreAuthorize("@ss.hasPermi('wms:stockOut:list')")
     @GetMapping("/list")
     public TableDataInfo list(ErpStockOut bo, PageQuery pageQuery)
     {
@@ -31,6 +32,7 @@ public class StockOutController extends BaseController {
     /**
      * 出库报表
      */
+    @PreAuthorize("@ss.hasPermi('wms:stockOut:list')")
     @GetMapping("/report")
     public TableDataInfo report(String skuCode, Long shopId, Long shopGroupId, String startDate, String endDate)
     {
@@ -39,6 +41,7 @@ public class StockOutController extends BaseController {
 
 
 
+    @PreAuthorize("@ss.hasPermi('wms:stockOut:add')")
     @PostMapping("/create")
     public AjaxResult createEntry(@RequestBody StockOutCreateRequest request)
     {
@@ -48,12 +51,14 @@ public class StockOutController extends BaseController {
         else return AjaxResult.error(resultVo.getMsg());
     }
 
+    @PreAuthorize("@ss.hasPermi('wms:stockOut:query')")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
         ErpStockOut entry = stockOutService.getDetailAndItemById(id);
         return success(entry);
     }
+    @PreAuthorize("@ss.hasPermi('wms:stockOut:print')")
     @GetMapping(value = "/print/{id}")
     public AjaxResult print(@PathVariable("id") Long id)
     {
@@ -64,6 +69,7 @@ public class StockOutController extends BaseController {
         stockOutService.updateById(out);
         return AjaxResult.success();
     }
+    @PreAuthorize("@ss.hasPermi('wms:stockOut:out')")
     @PostMapping("/out")
     public AjaxResult out(@RequestBody StockOutItemRequest request)
     {

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @Slf4j
 @RequestMapping("/api/oms-api/shop/goods")
@@ -38,6 +39,7 @@ public class ShopGoodsController extends BaseController {
      * @param pageQuery
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:list')")
     @RequestMapping(value = "/list", method = RequestMethod.GET)
     public TableDataInfo goodsList(ShopGoods bo, PageQuery pageQuery) {
         PageResult<ShopGoods> result = goodsService.queryPageList(bo, pageQuery);
@@ -49,6 +51,7 @@ public class ShopGoodsController extends BaseController {
      * @param request
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:edit')")
     @PutMapping("/update")
     public AjaxResult updateGoods(@RequestBody ShopGoods request) {
         if(request.getId()==null) return AjaxResult.error("缺少参数：Id");
@@ -61,6 +64,7 @@ public class ShopGoodsController extends BaseController {
 
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:goods:add')")
     @PostMapping("/add")
     public AjaxResult addGoods(@RequestBody ShopGoodsAddRequest request) {
         if(request.getShopId()==null) return AjaxResult.error("缺少参数：shopId");
@@ -83,6 +87,7 @@ public class ShopGoodsController extends BaseController {
      * @param pageQuery
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:list')")
     @RequestMapping(value = "/skuList", method = RequestMethod.GET)
     public TableDataInfo skuList(ShopGoodsSkuBo bo, PageQuery pageQuery) {
         PageResult<ShopGoodsSku> result = skuService.queryPageList(bo, pageQuery);
@@ -102,6 +107,7 @@ public class ShopGoodsController extends BaseController {
     /**
      * 获取店铺订单详细信息
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:query')")
     @GetMapping(value = "/sku/{id}")
     public AjaxResult getSkuInfo(@PathVariable("id") Long id)
     {
@@ -111,6 +117,7 @@ public class ShopGoodsController extends BaseController {
     /**
      * 删除商品
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:remove')")
     @DeleteMapping("/del/{id}")
     public AjaxResult removeGoods(@PathVariable Long id) {
         ShopGoods shopGoods = goodsService.getById(id);
@@ -131,6 +138,7 @@ public class ShopGoodsController extends BaseController {
      * @param request
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:add')")
     @PostMapping("/sku/insert")
     public AjaxResult skuInsert(@RequestBody ShopGoodsSkuInsertRequest request) {
         if(request.getShopGoodsId()==null) return AjaxResult.error("缺少参数：shopGoodsId");
@@ -142,6 +150,7 @@ public class ShopGoodsController extends BaseController {
         else return AjaxResult.success();
 
     }
+    @PreAuthorize("@ss.hasPermi('shop:goods:add')")
     @PostMapping("/sku/add")
     public AjaxResult skuAdd(@RequestBody ShopGoodsSkuAddRequest request) {
         if(request.getShopId()==null) return AjaxResult.error("缺少参数：shopId");
@@ -161,6 +170,7 @@ public class ShopGoodsController extends BaseController {
      * @param request
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:edit')")
     @PostMapping("/sku/update")
     public AjaxResult skuUpdate(@RequestBody ShopGoodsSkuUpdateRequest request) {
         if(request.getId()==null||request.getId()<=0) return AjaxResult.error("缺少参数：shopId");
@@ -172,6 +182,7 @@ public class ShopGoodsController extends BaseController {
         else return AjaxResult.success();
     }
 
+    @PreAuthorize("@ss.hasPermi('shop:goods:link')")
     @PostMapping(value = "/sku/linkErp")
     public AjaxResult linkErp(@RequestBody LinkErpGoodsSkuBo bo) {
         if(StringUtils.isBlank(bo.getId())){
@@ -192,6 +203,7 @@ public class ShopGoodsController extends BaseController {
      * @param sku
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:edit')")
     @PutMapping("/sku/edit")
     public AjaxResult editSku(@RequestBody OGoodsSku sku) {
 
@@ -201,6 +213,7 @@ public class ShopGoodsController extends BaseController {
     /**
      * 删除商品sku
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:remove')")
     @DeleteMapping("/sku/del/{id}")
     public AjaxResult remove(@PathVariable Long id) {
         boolean result = skuService.removeById(id);
@@ -212,6 +225,7 @@ public class ShopGoodsController extends BaseController {
      * 拉取店铺商品列表（含SKU，根据 shopType 路由到对应平台 SDK）。
      * 前端：{@code /api/oms-api/shop/goods/pull_list}，参数 {shopId, pullType}
      */
+    @PreAuthorize("@ss.hasPermi('shop:goods:pull')")
     @PostMapping("/pull_list")
     public AjaxResult pullList(@RequestBody GoodsPullRequest params) {
         ResultVo<String> result = shopPullApiService.pullGoods(params.getShopId(), params.getPullType());

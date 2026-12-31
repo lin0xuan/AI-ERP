@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Set;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 /**
  * 登录验证
@@ -61,6 +62,7 @@ public class SysLoginController
      * 
      * @return 用户信息
      */
+    @AuthenticatedOnly(reason = "获取当前登录用户本人的用户信息与可见菜单路由，前端登录初始化必调")
     @GetMapping("/api/sys-api/getInfo")
     public AjaxResult getInfo()
     {
@@ -81,6 +83,7 @@ public class SysLoginController
      * 
      * @return 路由信息
      */
+    @AuthenticatedOnly(reason = "获取当前登录用户本人的用户信息与可见菜单路由，前端登录初始化必调")
     @GetMapping("/api/sys-api/getRouters")
     public AjaxResult getRouters()
     {

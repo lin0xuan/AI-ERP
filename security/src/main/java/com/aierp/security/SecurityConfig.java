@@ -1,9 +1,10 @@
 package com.aierp.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -11,34 +12,43 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import jakarta.servlet.DispatcherType;
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    private static final String DEFAULT_CORS_ORIGINS = "http://localhost:88,http://127.0.0.1:88,http://localhost:5173,http://127.0.0.1:5173";
+
     @Autowired
     private UserDetailsServiceImpl userDetailsService;
 
     @Autowired
     private AuthenticationExceptionHandler invalidAuthenticationEntryPoint;
-    /**
-     * 退出处理类
-     */
+
+    @Autowired
+    private AccessDeniedExceptionHandler accessDeniedExceptionHandler;
+
     @Autowired
     private LogoutSuccessHandlerImpl logoutSuccessHandler;
+
+    @Value("${security.cors.allowed-origins:http://localhost:88,http://127.0.0.1:88,http://localhost:5173,http://127.0.0.1:5173}")
+    private String corsAllowedOrigins = DEFAULT_CORS_ORIGINS;
+
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -51,108 +61,63 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-
         http
-                // CORS跨域配置
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                // 禁用basic明文验证
                 .httpBasic(AbstractHttpConfigurer::disable)
-                // 前后端分离架构不需要csrf保护
                 .csrf(AbstractHttpConfigurer::disable)
-                // 禁用默认登录页
                 .formLogin(AbstractHttpConfigurer::disable)
-                // 禁用默认登出页
-//                .logout().disable()
-                // 设置异常的EntryPoint，如果不设置，默认使用Http403ForbiddenEntryPoint
-                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(invalidAuthenticationEntryPoint))
-                // 前后端分离是无状态的，不需要session了，直接禁用。
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(invalidAuthenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedExceptionHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorizeHttpRequests -> authorizeHttpRequests
-                        // 放行异步调度（SseEmitter等）
+                        // 放行异步调度（SseEmitter 等），异步请求已在原始分发完成认证
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
-                        // 允许所有OPTIONS请求
-                        .requestMatchers("/home").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/favicon.ico").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/ops/health", "/api/ops/health/live").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/captchaImage").permitAll()
-                        .requestMatchers(HttpMethod.GET, publicConfigPaths()).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/sys-api/captchaImage").permitAll()
-                        .requestMatchers("/pdd/oauth_callback", "/api/oms-api/pdd/oauth_callback",
-                                "/api/oms-api/tao/oauth_callback", "/api/oms-api/tao/code_callback").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/login").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/sys-api/login").permitAll()
-                        .requestMatchers("/error").permitAll()
-                        // 其他所有接口必须有Authority信息，Authority在登录成功后的UserDetailsImpl对象中默认设置"ROLE_USER"
-                        //.requestMatchers("/**").hasAnyAuthority("ROLE_USER")
-                        // 允许任意请求被已登录用户访问，不检查Authority
+                        // URL 白名单与 JWT 过滤器共用 SecurityWhitelist，严格按 (HTTP 方法, 精确路径) 匹配
+                        .requestMatchers(SecurityWhitelist.permitAllMatchers().toArray(new RequestMatcher[0])).permitAll()
                         .anyRequest().authenticated())
-
                 .authenticationProvider(authenticationProvider())
-                // 加我们自定义的过滤器，替代UsernamePasswordAuthenticationFilter
                 .addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
-        // 添加Logout filter
         http.logout(logout -> logout.logoutUrl("/api/sys-api/logout").logoutSuccessHandler(logoutSuccessHandler));
         return http.build();
     }
 
-    private static String[] publicConfigPaths() {
-        String[] keys = {"sys.name", "sys.name.mms", "sys.name.vms", "sys.account.captchaEnabled"};
-        String[] paths = new String[keys.length * 2];
-        for (int i = 0; i < keys.length; i++) {
-            paths[i * 2] = "/api/sys-api/system/config/getConfigValue/" + keys[i];
-            paths[i * 2 + 1] = "/api/sys-api/system/config/configKey/" + keys[i];
-        }
-        return paths;
-    }
-
     @Bean
     public UserDetailsService userDetailsService() {
-        // 调用 JwtUserDetailService实例执行实际校验
         return username -> userDetailsService.loadUserByUsername(username);
     }
 
-    /**
-     * 调用loadUserByUsername获得UserDetail信息，在AbstractUserDetailsAuthenticationProvider里执行用户状态检查
-     *
-     * @return
-     */
     @Bean
     public AuthenticationProvider authenticationProvider() {
-        // DaoAuthenticationProvider 从自定义的 userDetailsService.loadUserByUsername 方法获取UserDetails
-        // Spring Security 7.x: 构造器直接传入 UserDetailsService
         DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider(userDetailsService());
-        // 设置密码编辑器
         authProvider.setPasswordEncoder(passwordEncoder());
         return authProvider;
     }
 
-    /**
-     * 登录时需要调用AuthenticationManager.authenticate执行一次校验
-     *
-     * @param config
-     * @return
-     * @throws Exception
-     */
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
         return config.getAuthenticationManager();
     }
 
     /**
-     * CORS配置 - Spring Boot 4.1 / Spring Security 7.x 需要显式配置
+     * CORS 配置：显式白名单 Origin（可通过 security.cors.allowed-origins 覆盖），禁止通配 Origin 与 credentials 组合。
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.addAllowedOriginPattern("*");
-        configuration.addAllowedMethod("*");
-        configuration.addAllowedHeader("*");
-        configuration.setAllowCredentials(true);
+        String raw = (corsAllowedOrigins == null || corsAllowedOrigins.isBlank()) ? DEFAULT_CORS_ORIGINS : corsAllowedOrigins;
+        List<String> origins = Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .distinct()
+                .toList();
+        configuration.setAllowedOrigins(origins);
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
+        configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
     }
-
-
 }

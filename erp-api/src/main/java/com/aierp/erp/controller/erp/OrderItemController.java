@@ -29,6 +29,7 @@ public class OrderItemController extends BaseController
     /**
      * 查询店铺订单列表
      */
+    @PreAuthorize("@ss.hasPermi('order:item:list')")
     @GetMapping("/item_list")
     public TableDataInfo list(OrderItemQuery bo, PageQuery pageQuery)
     {
@@ -40,6 +41,7 @@ public class OrderItemController extends BaseController
      * @param bo
      * @return
      */
+    @PreAuthorize("@ss.hasPermi('order:item:edit')")
     @PostMapping("/order_item_sku_id_update")
     public AjaxResult orderItemSpecIdUpdate(@RequestBody OrderItemSpecIdUpdateBo bo)
     {

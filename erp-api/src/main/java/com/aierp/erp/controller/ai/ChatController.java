@@ -14,6 +14,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.UUID;
+import com.aierp.security.annotation.AuthenticatedOnly;
 
 @RequiredArgsConstructor
 @RestController
@@ -25,6 +26,7 @@ public class ChatController extends BaseController {
     private final AiConversationHistoryService historyService;
     private final com.aierp.erp.memory.MemoryStore memoryStore;
 
+    @AuthenticatedOnly(reason = "仅向本人账号发送或删除本人 AI 会话，服务端按当前登录 userId 校验会话归属，严禁越权操作他人会话")
     @PostMapping(value = "/chat/send", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter sendMessage(@RequestBody ChatSendRequest req) {
         if (req.getMessage() == null || req.getMessage().isBlank() || req.getMessage().length() > 16000
@@ -45,18 +47,21 @@ public class ChatController extends BaseController {
         return chatService.send(config, sessionId, userId, req.getMessage());
     }
 
+    @AuthenticatedOnly(reason = "仅访问当前登录用户本人的会话数据，service 内部按登录 userId 过滤与校验归属")
     @GetMapping("/chat/history")
     public AjaxResult getHistory(@RequestParam String sessionId) {
         List<AiConversationHistory> list = historyService.getConversation(sessionId, getUserId());
         return AjaxResult.success(list);
     }
 
+    @AuthenticatedOnly(reason = "仅访问当前登录用户本人的会话数据，service 内部按登录 userId 过滤与校验归属")
     @GetMapping("/chat/sessions")
     public AjaxResult getSessions() {
         List<String> sessions = historyService.getSessions(getUserId());
         return AjaxResult.success(sessions);
     }
 
+    @AuthenticatedOnly(reason = "仅向本人账号发送或删除本人 AI 会话，服务端按当前登录 userId 校验会话归属，严禁越权操作他人会话")
     @DeleteMapping("/chat/session/{sessionId}")
     public AjaxResult deleteSession(@PathVariable String sessionId) {
         long user = getUserId();
