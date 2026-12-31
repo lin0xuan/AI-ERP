@@ -1933,7 +1933,7 @@
       "title": "SseService.createConnection 建立 SSE 连接后不发送任何首帧，HTTP 响应头最坏等待 30s 心跳才提交，导致浏览器 onopen 延迟与 15s 首包超时的网关/客户端在响应头提交前取消连接",
       "symptom": "在 BUG-119 修复后的隔离后端 18088（HEAD 05a0099）重跑 verify_isolated_runtime.ps1：SSE 首次 ?ticket= 请求已确认票据单次消费（Redis EXISTS=0）、重放 401、后端日志同线程打印 JwtAuthenticationTokenFilter 票据认证通过与 NotifyController SSE 连接建立，但 15s ResponseHeadersRead 仍报 exc=The operation was canceled.（23/24）。浏览器 EventSource 的 onopen 同样须等服务端提交响应头，最坏延迟 0～30s，上游 Nginx/网关 15s 代理首包超时会在连接建立瞬间直接 502/断开并重连。",
       "trigger": "任何客户端通过一次性 ?ticket= 或 Bearer 建立 GET /api/erp-api/sse/notify_msg 长连接，若服务端建连后无即时数据下发则 Tomcat/Spring MVC ResponseBodyEmitter 不执行首次 write+flush；系统唯一周期下发是 @Scheduled(fixedRate=30000, scheduler='sseHeartbeatScheduler') 的 30 秒心跳（均匀随机落在 0～30s，均值 15s 逼近超时上限，超过 15s 的首包在严苛网关下 100% 被掐断）。",
-      "fixCommit": "working-tree",
+      "fixCommit": "74b4a73e6ff3f5a4b4104c4d73a4cca602eb739d",
       "fixedAt": "2026-12-31",
       "level": "L1",
       "checks": [
