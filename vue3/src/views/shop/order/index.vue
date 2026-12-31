@@ -389,12 +389,22 @@ function handlePullUpdate(row: any) {
 }
 
 function handleConfirm() {
-  if (ids.length === 0) return
-  ElMessageBox.confirm('是否重新推送订单到订单库？', '提示').then(() => {
-    return orderPushOms({ ids })
-  }).then(() => {
+  const idList = ids.slice()
+  if (idList.length === 0) {
+    ElMessage.warning('请先勾选要推送的订单')
+    return
+  }
+  ElMessageBox.confirm('是否重新推送选中的 ' + idList.length + ' 条订单到订单库？', '提示').then(() => {
+    return orderPushOms({ ids: idList })
+  }).then((res: any) => {
     getList()
-    ElMessage.success('推送成功')
+    // 全败由后端非 200 业务码在拦截器弹出红色错误并 reject；部分成功这里弹 warning，全成功弹 success
+    const failCount = Number(res?.data?.fail || 0)
+    if (failCount > 0) {
+      ElMessage.warning(res?.msg || ('部分订单推送失败，失败：' + failCount + '条'))
+    } else {
+      ElMessage.success(res?.msg || '同步完成')
+    }
   }).catch(() => {})
 }
 

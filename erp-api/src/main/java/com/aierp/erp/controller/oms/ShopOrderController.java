@@ -20,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -103,6 +104,9 @@ public class ShopOrderController extends BaseController {
         if (idsObj == null) {
             return AjaxResult.error("参数错误，缺少ids");
         }
+        if (!(idsObj instanceof List<?> rawIds) || rawIds.isEmpty()) {
+            return AjaxResult.error("参数错误，ids 必须是非空列表");
+        }
         @SuppressWarnings("unchecked")
         List<Object> ids = (List<Object>) idsObj;
         int success = 0, fail = 0;
@@ -117,6 +121,12 @@ public class ShopOrderController extends BaseController {
                 fail++;
             }
         }
-        return AjaxResult.success("同步完成，成功：" + success + "条，失败：" + fail + "条");
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("success", success);
+        summary.put("fail", fail);
+        if (fail > 0 && success == 0) {
+            return AjaxResult.error("推送订单到OMS全部失败，成功：" + success + "条，失败：" + fail + "条", summary);
+        }
+        return AjaxResult.success("同步完成，成功：" + success + "条，失败：" + fail + "条", summary);
     }
 }

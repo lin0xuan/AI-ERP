@@ -18,7 +18,6 @@ import java.util.List;
 */
 public interface OShopService extends IService<OShop> {
     PageResult<OShop> queryPageList(OShop bo, PageQuery pageQuery);
-    ResultVo syncShop();
     List<OShop> selectShopList(OShop shop);
     OShop selectShopById(Long id);
     OShop selectShopByPosId(Long posId);

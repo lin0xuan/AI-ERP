@@ -11,7 +11,6 @@ import com.aierp.service.ORefundService;
 import lombok.AllArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-import java.time.LocalDateTime;
 
 /**
  * 退换货Controller
@@ -58,25 +57,9 @@ public class RefundController extends BaseController
      */
     @PreAuthorize("@ss.hasPermi('api:returned:pushErp')")
     @PostMapping("/pushErp/{ids}")
-    public AjaxResult remove(@PathVariable Long[] ids)
-    {
-//        for (Long id:ids) {
-//            ORefund ORefund = refundService.selectById(id);
-//            if(ORefund!=null) {
-//
-//                ResultVo resultVo = erpPushHelper.pushRefundSingle(ORefund);
-//                ORefund pushUpdate = new ORefund();
-//                pushUpdate.setErpPushStatus(resultVo.getCode()== 0 ? 200:resultVo.getCode());
-//                pushUpdate.setErpPushResult(resultVo.getMsg());
-//                pushUpdate.setErpPushTime(LocalDateTime.now());
-//                pushUpdate.setUpdateBy("手动推送到ERP");
-//                pushUpdate.setUpdateTime(LocalDateTime.now());
-//                pushUpdate.setId(id.toString());
-//                refundService.updateById(pushUpdate);
-//            }
-//        }
-
-        return success();
+    public AjaxResult pushErp(@PathVariable Long[] ids) {
+        // 原 erpPushHelper.pushRefundSingle 在开源代码库中不存在（原实现已整段注释），绝不返回假 success()
+        return AjaxResult.error("退款推送 ERP 功能已停用（未接入 ERP 退款回写通道）");
     }
 
 

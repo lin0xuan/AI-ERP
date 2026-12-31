@@ -43,26 +43,4 @@
         create_on,update_on,bind_ship_sku
     </sql>
 
-    <select id="selectBenshuPageVo" parameterType="com.aierp.model.query.ShopGoodsSkuBo" resultType="com.aierp.model.entity.ShopGoodsSku">
-        SELECT shop.id as shop_id,shop.name as shop_name,shop.merchant_id,
-            bs.goods_name as productTitle,bs.usable_stock as stockNum,
-            sku.id as erpGoodsSkuId,sku.sku_code as outerSkuId,sku.sku_name,sku.color_image as img
-        FROM benshu_stock as bs
-        left join o_shop as shop on shop.id = bs.seller_id
-        left join o_goods_sku as sku on sku.id = bs.goods_id
-        WHERE 1=1
-        <if test="qw.shopId!=null">
-            and shop.id = #{qw.shopId}
-        </if>
-        <if test="qw.merchantId!=null">
-            and shop.merchant_id = #{qw.merchantId}
-        </if>
-        <if test="qw.outerSkuId!=null and qw.outerSkuId!=''">
-            and sku.sku_code = #{qw.outerSkuId}
-        </if>
-        <if test="qw.erpGoodsSkuId!=null and qw.erpGoodsSkuId!=''">
-            and sku.id = #{qw.erpGoodsSkuId}
-        </if>
-        order by bs.goods_id desc
-    </select>
 </mapper>

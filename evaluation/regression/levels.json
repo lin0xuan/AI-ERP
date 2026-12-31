@@ -36,6 +36,10 @@
     "ShopPlatformSecretSecurityTest",
     "SysMenuRouteNameTest",
     "JacksonLocalDateTimeConfigTest",
-    "PurchaseDateAndTimeRangeHttpTest"
+    "PurchaseDateAndTimeRangeHttpTest",
+    "PageQueryOrderTest",
+    "MyBatisPaginationCountSqlTest",
+    "ShopGoodsTransactionAndContractTest",
+    "PushAndManualShipContractTest"
   ]
 }

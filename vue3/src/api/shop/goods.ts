@@ -39,6 +39,3 @@ export function delGoodsSku(id: number | string) {
   return request({ url: '/api/oms-api/shop/goods/sku/del/' + id, method: 'delete' })
 }
 
-export function pullDownloadGoods(data: Record<string, any>) {
-  return request({ url: '/api/oms-api/shop/goods/pull_download', method: 'post', data })
-}

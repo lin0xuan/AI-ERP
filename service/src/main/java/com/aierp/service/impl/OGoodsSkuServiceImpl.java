@@ -66,12 +66,16 @@ public class OGoodsSkuServiceImpl extends ServiceImpl<OGoodsSkuMapper, OGoodsSku
 
     @Override
     public ResultVo updateSku(OGoodsSku sku) {
-        if(sku.getMerchantId()>0){
-            // 商户的商品，要判断商品库SKUID是否存在
+        if (sku == null) {
+            return ResultVo.error("SKU 参数不能为空");
+        }
+        if (sku.getMerchantId() != null && sku.getMerchantId() > 0) {
+            // 商户的商品，要判断商品库SKUID是否存在且归属公共商品库（merchant_id = 0）
             if(StringUtils.hasText(sku.getOuterErpSkuId())) {
                 OGoodsSku oGoodsSku = skuMapper.selectById(sku.getOuterErpSkuId());
                 if(oGoodsSku==null) return ResultVo.error("商品库商品SkuID不存在");
-                else if(oGoodsSku.getMerchantId()!=0) return ResultVo.error("商品库商品SkuID不存在");
+                else if(oGoodsSku.getMerchantId() == null || oGoodsSku.getMerchantId() != 0L)
+                    return ResultVo.error("引用的商品库SKU不属于公共商品库（归属商户非公共），请使用公共商品库SKU");
             }
         }
         String skuName="";

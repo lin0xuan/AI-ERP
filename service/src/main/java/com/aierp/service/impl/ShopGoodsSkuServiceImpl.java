@@ -60,21 +60,6 @@ public class ShopGoodsSkuServiceImpl extends ServiceImpl<ShopGoodsSkuMapper, Sho
     }
 
     @Override
-    public PageResult<ShopGoodsSku> queryBenShuPageList(ShopGoodsSkuBo bo, PageQuery pageQuery) {
-        try {
-            pageQuery.setOrderByColumn("bs.goods_id");
-            pageQuery.setIsAsc("desc");
-            Page<ShopGoodsSku> pages = this.baseMapper.selectBenshuPageVo(pageQuery.build(),bo);
-            return PageResult.build(pages);
-        }catch (Exception e){
-            e.printStackTrace();
-            log.error("=========查询本数线下店铺库存出错：{}",e.getMessage());
-            return PageResult.build(new Page<>(0,0));
-        }
-
-    }
-
-    @Override
     public List<ShopGoodsSku> querySkuList(Long shopGoodsId) {
         return this.baseMapper.selectList(new LambdaQueryWrapper<ShopGoodsSku>().eq(ShopGoodsSku::getShopGoodsId,shopGoodsId));
     }

@@ -8,6 +8,7 @@ import org.apache.ibatis.executor.Executor;
 import org.apache.ibatis.executor.statement.StatementHandler;
 import org.apache.ibatis.mapping.BoundSql;
 import org.apache.ibatis.mapping.MappedStatement;
+import org.apache.ibatis.mapping.ParameterMapping;
 import org.apache.ibatis.mapping.SqlCommandType;
 import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
@@ -52,24 +53,31 @@ public class MyBatisPaginationInterceptor implements InnerInterceptor {
 
         String originalSql = boundSql.getSql();
 
-        // 1. COUNT 查询（使用原始SQL替换SELECT和去除ORDER BY/LIMIT）
+        // 1. COUNT 查询：失败必须显式抛出 SQLException，绝不吞异常后返回 total=0 却带明细行的假分页
+        String countSql = null;
         try {
-            String countSql = buildCountSql(originalSql);
+            CountPlan plan = buildCountPlan(originalSql, boundSql.getParameterMappings());
+            countSql = plan.sql();
+            BoundSql countBoundSql = buildCountBoundSql(ms, boundSql, plan);
             Connection connection = executor.getTransaction().getConnection();
+            org.apache.ibatis.executor.parameter.ParameterHandler ph = ms.getConfiguration()
+                    .newParameterHandler(ms, parameter, countBoundSql);
             try (PreparedStatement ps = connection.prepareStatement(countSql)) {
-                // 复用原始SQL的参数设置方式
-                org.apache.ibatis.executor.parameter.ParameterHandler ph = ms.getConfiguration()
-                        .newParameterHandler(ms, parameter, boundSql);
                 ph.setParameters(ps);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         page.setTotal(rs.getLong(1));
+                    } else {
+                        page.setTotal(0L);
                     }
                 }
             }
         } catch (Exception e) {
-            // COUNT失败时不影响主查询
-            System.err.println("COUNT查询失败: " + e.getMessage());
+            log.error("分页 COUNT 查询失败, sql={}", countSql, e);
+            if (e instanceof SQLException sqlException) {
+                throw sqlException;
+            }
+            throw new SQLException("分页 COUNT 查询失败: " + e.getMessage(), e);
         }
 
         // 2. 应用分页排序（PageQuery / Page.addOrder 指定的 orderByColumn）+ LIMIT
@@ -192,18 +200,206 @@ public class MyBatisPaginationInterceptor implements InnerInterceptor {
         return baseSql + " ORDER BY " + orderBy;
     }
 
-    private String buildCountSql(String sql) {
-        // 去除末尾的 LIMIT 子句
-        sql = sql.replaceAll("(?i)\\s+LIMIT\\s+\\d+(?:\\s*,\\s*\\d+)?\\s*$", "");
-        // 去除 ORDER BY 子句（在子查询中 ORDER BY 无意义）
-        sql = sql.replaceAll("(?i)\\s+ORDER\\s+BY\\s+[^)]+?(?=\\s*(?:LIMIT|$))", "");
-        // 替换 SELECT ... FROM 为 SELECT COUNT(*) FROM
-        // 处理 SELECT DISTINCT / SELECT 等
-        int fromIdx = sql.toUpperCase().indexOf(" FROM ");
-        if (fromIdx > 0) {
-            return "SELECT COUNT(*) " + sql.substring(fromIdx);
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MyBatisPaginationInterceptor.class);
+
+    private record SqlToken(String text, int start, int end) {
+    }
+
+    /** 去掉 SQL 注释并保留字符串/反引号标识符原样，注释位置以单个空格替代以免相邻词粘连。 */
+    private static String stripSqlComments(String sql) {
+        StringBuilder out = new StringBuilder(sql.length());
+        char quote = 0;
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                if (c == '\\' && quote != '`' && i + 1 < n) {
+                    out.append(sql.charAt(++i));
+                } else if (c == quote) {
+                    if (i + 1 < n && sql.charAt(i + 1) == quote) {
+                        out.append(sql.charAt(++i));
+                    } else {
+                        quote = 0;
+                    }
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+                out.append(c);
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-'
+                    && (i + 2 >= n || Character.isWhitespace(sql.charAt(i + 2)))) {
+                while (i < n && sql.charAt(i) != '\n') {
+                    i++;
+                }
+                out.append(' ');
+                if (i < n) {
+                    out.append('\n');
+                }
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int close = sql.indexOf("*/", i + 2);
+                i = close >= 0 ? close + 1 : n - 1;
+                out.append(' ');
+            } else {
+                out.append(c);
+            }
         }
-        return "SELECT COUNT(*) FROM (" + sql + ") tmp_count";
+        return out.toString();
+    }
+
+    /** 收集括号深度为 0 且不在字符串/反引号标识符内的单词 token。 */
+    private static List<SqlToken> topLevelWords(String sql) {
+        List<SqlToken> words = new java.util.ArrayList<>();
+        int depth = 0;
+        char quote = 0;
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (quote != 0) {
+                if (c == '\\' && quote != '`' && i + 1 < n) {
+                    i++;
+                } else if (c == quote) {
+                    if (i + 1 < n && sql.charAt(i + 1) == quote) {
+                        i++;
+                    } else {
+                        quote = 0;
+                    }
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth = Math.max(0, depth - 1);
+            } else if (depth == 0 && (Character.isLetter(c) || c == '_')) {
+                int start = i;
+                while (i + 1 < n && (Character.isLetterOrDigit(sql.charAt(i + 1)) || sql.charAt(i + 1) == '_' || sql.charAt(i + 1) == '$')) {
+                    i++;
+                }
+                words.add(new SqlToken(sql.substring(start, i + 1), start, i + 1));
+            }
+        }
+        return words;
+    }
+
+    private static int countQuestionMarks(String s) {
+        int count = 0;
+        char quote = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) {
+                if (c == '\\' && quote != '`' && i + 1 < s.length()) {
+                    i++;
+                } else if (c == quote) {
+                    if (i + 1 < s.length() && s.charAt(i + 1) == quote) {
+                        i++;
+                    } else {
+                        quote = 0;
+                    }
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            } else if (c == '?') {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private record CountPlan(String sql, List<ParameterMapping> parameterMappings) {
+    }
+
+    /**
+     * 生成 COUNT SQL 计划：
+     * 1. 词法定位括号深度 0 的 LIMIT / ORDER BY 尾部并剥除（函数括号、子查询、字符串字面量与注释不误伤）；
+     * 2. 若被剥除尾部含 ? 占位符，同步从参数映射列表末尾裁剪对应 ParameterMapping，保持 ? 与绑定参数数量/顺序严格对齐；
+     * 3. GROUP BY / DISTINCT / UNION 或 SELECT 列表含 ? 时包装子查询计数，避免分组总数错取第一组行数。
+     */
+    private CountPlan buildCountPlan(String sql, List<ParameterMapping> originalMappings) {
+        String commentFree = stripSqlComments(sql);
+        List<SqlToken> tokens = topLevelWords(commentFree);
+        int len = commentFree.length();
+        int endIdx = len;
+
+        for (int i = 0; i < tokens.size(); i++) {
+            SqlToken t = tokens.get(i);
+            if ("LIMIT".equalsIgnoreCase(t.text())) {
+                String tail = commentFree.substring(t.start());
+                String tailUpper = tail.toUpperCase(java.util.Locale.ROOT);
+                if (!tailUpper.contains(" FOR ") && !tailUpper.contains(" UNION ") && !tail.trim().endsWith(";")) {
+                    endIdx = t.start();
+                }
+                break;
+            }
+        }
+
+        for (int i = 0; i < tokens.size(); i++) {
+            SqlToken t = tokens.get(i);
+            if (t.start() < endIdx && "ORDER".equalsIgnoreCase(t.text())
+                    && i + 1 < tokens.size() && "BY".equalsIgnoreCase(tokens.get(i + 1).text())
+                    && tokens.get(i + 1).start() < endIdx) {
+                endIdx = t.start();
+            }
+        }
+
+        String cleaned = commentFree.substring(0, endIdx).trim();
+        while (cleaned.endsWith(";")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
+        }
+
+        List<SqlToken> cleanedTokens = topLevelWords(cleaned);
+        SqlToken fromTok = null;
+        boolean complex = false;
+        for (SqlToken t : cleanedTokens) {
+            if ("FROM".equalsIgnoreCase(t.text()) && fromTok == null) {
+                fromTok = t;
+            }
+            String w = t.text();
+            if ("GROUP".equalsIgnoreCase(w) || "HAVING".equalsIgnoreCase(w) || "UNION".equalsIgnoreCase(w)
+                    || "EXCEPT".equalsIgnoreCase(w) || "INTERSECT".equalsIgnoreCase(w)) {
+                complex = true;
+            }
+        }
+
+        String countSql;
+        int keptParamCount = countQuestionMarks(cleaned);
+        if (!complex && fromTok != null) {
+            String beforeFrom = cleaned.substring(0, fromTok.start());
+            String afterSelect = beforeFrom.replaceFirst("(?is)^\\s*SELECT\\b", "").trim();
+            boolean distinct = afterSelect.regionMatches(true, 0, "DISTINCTROW", 0, 11)
+                    || afterSelect.regionMatches(true, 0, "DISTINCT", 0, 8);
+            if (!distinct && countQuestionMarks(beforeFrom) == 0) {
+                countSql = "SELECT COUNT(*) " + cleaned.substring(fromTok.start());
+            } else {
+                countSql = "SELECT COUNT(*) FROM (" + cleaned + ") tmp_count";
+            }
+        } else {
+            countSql = "SELECT COUNT(*) FROM (" + cleaned + ") tmp_count";
+        }
+
+        // 被剥除的 ? 仅出现在末尾 ORDER BY / LIMIT 子句中，故保留下来的恰好是前 keptParamCount 个参数映射
+        int safeKept = Math.min(keptParamCount, originalMappings.size());
+        List<ParameterMapping> keptMappings = new java.util.ArrayList<>(originalMappings.subList(0, safeKept));
+        return new CountPlan(countSql, keptMappings);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static BoundSql buildCountBoundSql(MappedStatement ms, BoundSql source, CountPlan plan) {
+        BoundSql result = new BoundSql(ms.getConfiguration(), plan.sql(), plan.parameterMappings(), source.getParameterObject());
+        try {
+            java.lang.reflect.Field f = BoundSql.class.getDeclaredField("additionalParameters");
+            f.setAccessible(true);
+            java.util.Map<String, Object> extra = (java.util.Map<String, Object>) f.get(source);
+            for (java.util.Map.Entry<String, Object> e : extra.entrySet()) {
+                result.setAdditionalParameter(e.getKey(), e.getValue());
+            }
+        } catch (Exception ignored) {
+            // additionalParameters 仅服务 <bind> 自定义属性；常规 #{} 参数不受影响
+        }
+        return result;
     }
 
     @Override public void beforePrepare(StatementHandler sh, Connection connection, Integer transactionTimeout) {}

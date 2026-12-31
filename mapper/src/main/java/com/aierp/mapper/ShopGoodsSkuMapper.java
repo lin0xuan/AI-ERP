@@ -15,7 +15,6 @@ import org.apache.ibatis.annotations.Param;
 * @Entity com.aierp.model.entity.ShopGoodsSku
 */
 public interface ShopGoodsSkuMapper extends BaseMapper<ShopGoodsSku> {
-    Page<ShopGoodsSku> selectBenshuPageVo(@Param("page") Page<ShopGoodsSku> page, @Param("qw") ShopGoodsSkuBo qw);
 }
 
 

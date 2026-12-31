@@ -49,7 +49,4 @@
         refresh_token_timeout,api_request_url,create_time,create_by,
         update_time,update_by,api_status,allow_inventory_share
     </sql>
-    <select id="getBenshuList" resultType="com.aierp.model.entity.OShop">
-        SELECT * from benshu_shop;
-    </select>
 </mapper>

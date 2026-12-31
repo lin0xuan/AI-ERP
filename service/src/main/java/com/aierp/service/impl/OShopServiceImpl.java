@@ -59,44 +59,6 @@ public class OShopServiceImpl extends ServiceImpl<OShopMapper, OShop>
     }
 
     @Override
-    public ResultVo syncShop() {
-        log.info("===========同步店铺数据=========START===");
-        try {
-            List<OShop> benshuList = mapper.getBenshuList();
-            if (benshuList != null) {
-                for (OShop shop : benshuList) {
-                    List<OShop> oShops = mapper.selectList(new LambdaQueryWrapper<OShop>().eq(OShop::getSellerId, shop.getSellerId()));
-                    if(oShops != null && oShops.size() > 0) {
-                        //更新
-                        shop.setId(oShops.get(0).getId());
-                        shop.setStatus("1");
-                        shop.setUpdateBy("同步更新店铺数据");
-                        shop.setUpdateTime(LocalDateTime.now());
-                        mapper.updateById(shop);
-                        log.info("=====同步店铺===更新===");
-                    }else{
-                        shop.setRegionId(0L);
-                        shop.setType(EnumShopType.OFFLINE.getIndex());
-                        shop.setStatus("1");
-                        shop.setCreateBy("同步店铺数据");
-                        shop.setCreateTime(LocalDateTime.now());
-                        mapper.insert(shop);
-                        log.info("=====同步店铺===新增===");
-                    }
-
-                }
-            }
-            log.info("===========同步店铺数据=========SUCCESS===");
-            return ResultVo.success();
-        }catch (Exception e){
-            log.error("===========同步店铺数据=========异常===");
-            log.error(e.getMessage());
-            return ResultVo.error(e.getMessage());
-        }
-
-    }
-
-    @Override
     public List<OShop> selectShopList(OShop shop) {
         LambdaQueryWrapper<OShop> qw = new LambdaQueryWrapper<OShop>()
                 .eq(shop.getMerchantId() != null, OShop::getMerchantId, shop.getMerchantId())

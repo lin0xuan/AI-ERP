@@ -19,7 +19,6 @@ import java.util.List;
 */
 public interface ShopGoodsSkuService extends IService<ShopGoodsSku> {
     PageResult<ShopGoodsSku> queryPageList(ShopGoodsSkuBo bo, PageQuery pageQuery);
-    PageResult<ShopGoodsSku> queryBenShuPageList(ShopGoodsSkuBo bo, PageQuery pageQuery);
     List<ShopGoodsSku> querySkuList(Long shopGoodsId);
     ResultVo linkErpGoodsSku(LinkErpGoodsSkuBo bo);
 

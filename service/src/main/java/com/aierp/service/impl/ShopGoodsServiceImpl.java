@@ -3,6 +3,7 @@ package com.aierp.service.impl;
 import com.aierp.common.PageQuery;
 import com.aierp.common.PageResult;
 import com.aierp.common.ResultVo;
+import com.aierp.common.ServiceException;
 import com.aierp.enums.EnumShopType;
 import com.aierp.model.entity.*;
 import com.aierp.model.request.*;
@@ -580,8 +581,24 @@ public class ShopGoodsServiceImpl extends ServiceImpl<ShopGoodsMapper, ShopGoods
     public boolean save(ShopGoods entity) {
         return super.save(entity);
     }
+
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public ResultVo<Long> removeGoodsWithSkus(Long id) {
+        if (id == null) {
+            return ResultVo.error("缺少参数：id");
+        }
+        ShopGoods shopGoods = this.baseMapper.selectById(id);
+        if (shopGoods == null) {
+            return ResultVo.error("没有找到店铺商品数据");
+        }
+        // 单条 SQL 批量删除全部关联 SKU，避免逐条 N 次 DELETE；随后删除主商品
+        shopGoodsSkuMapper.delete(new LambdaQueryWrapper<ShopGoodsSku>().eq(ShopGoodsSku::getShopGoodsId, id));
+        boolean removed = this.removeById(id);
+        if (!removed) {
+            // 抛运行时异常触发 @Transactional 回滚上面已执行的 SKU 批量删除，绝不留下半删数据
+            throw new ServiceException("删除店铺商品主表失败，已回滚本次 SKU 删除");
+        }
+        return ResultVo.success(id);
+    }
 }
-
-
-
-

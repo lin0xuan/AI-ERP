@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2026-12-31 ｜ 共 **95** 条（L1=85、L3=7、L4=1、L5=2） ｜ 登记断言 **353** 条
+> 数据更新：2026-12-31 ｜ 共 **100** 条（L1=90、L3=7、L4=1、L5=2） ｜ 登记断言 **384** 条
 
 ## 分级与触发
 
@@ -108,19 +108,24 @@
 | BUG-085 | 安全-403响应与前端拦截 | 未配置AccessDeniedHandler导致403走容器/error非AjaxResult结构，前端只弹英文Request failed with status code 403且并发401重复弹窗未捕获取消（L-04②） | 已登录但无权限用户调用受@PreAuthorize保护的接口，或会话过期时页面并发发出多个请求。 | `11019ab` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java；httpError.test.ts（4）；SecurityConfig.java 静态片段 | 已覆盖 |
 | BUG-086 | 安全-Token解析 | TokenService用全局replace去Bearer前缀、放行裸Token请求头且token.header配置项被注释成僵尸配置（L-05） | 运维配置token.header自定义请求头、客户端漏写Bearer前缀发送裸Token，或Token字符串内部包含Bearer子串。 | `11019ab` (2026-12-31) | L1 | SecurityEntryPointAndTokenTest.java（3）；TokenService.java 静态片段 | 已覆盖 |
 | BUG-087 | 回归测试框架 | 分页基准 bad-hasmore 自测 fixture 恒写 hasMore=false 导致末页恰好满足期望、随机深分页约25%概率假失败 | Rows=1000、DeepSamples=3 时，深分页随机页号取自 90..100，末页第100页真实 hasMore 即为 false，fixture bad-hasmore 也恒返回 false 使末页 hasMore 与 nextCursor 恰好正确且 ID 与独立 SQL 一致，3 次随机抽样命中末页概率约 24.85%。 | `11019ab` (2026-12-31) | L1 | selftest-runner.ps1 静态片段 | 已覆盖 |
-| BUG-088 | 系统菜单与前端路由（H-02） | 动态路由 name 取末段 capitalize 致同名末段菜单（Config/Overview）冲突互顶、嵌套路由 name 丢失或空串、标签页串页与目标页 404 | seed dump 72 条菜单 + 4 个菜单迁移共 ≥70 个 M/C 菜单同树加载时，末段 path 同名（config、overview）即触发路由名碰撞与相互覆盖。 | `working-tree` (2026-12-31) | L1 | SysMenuRouteNameTest.java（3）；uiRouteAndFormatGates.test.ts（2）；SysMenuServiceImpl.java 静态片段 | 已覆盖 |
-| BUG-089 | 采购与入库时间契约（H-04） | 采购裸 LocalDateTime 字段无 Jackson 格式兼容致空格/纯日期入参 HTTP 400、UTC toISOString 默认日期跨日偏移、确认入库跳转不存在页面 | 接口调用方或前端表单传空格分隔日期时间或纯日期字符串；UTC+8 凌晨时段打开入库/采购页；确认入库成功后点击跳转。 | `working-tree` (2026-12-31) | L1 | JacksonLocalDateTimeConfigTest.java（5）；PurchaseDateAndTimeRangeHttpTest.java（4）；uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
-| BUG-090 | 隐藏权限路由与角色分配入口（MH-02） | dynamicRoutes 未接入权限路由生成、用户列表“分配角色”handleAuthRole 仅写 TODO、选择用户 /select 无显式子路由致入口断链或全员可达 | 点击用户管理行内分配角色按钮、访问 /system/user-auth/role/:id、/system/role-auth/user/:roleId 及其 /select、/system/dict-data/index/:dictId。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（3）；dynamicRoutes.ts 静态片段；index.vue 静态片段 | 已覆盖 |
-| BUG-091 | 日期控件格式规范（MH-03） | el-date-picker value-format 使用小写 yyyy/dd（dayjs 非日期 token）致提交字面值或错误日期字符串 | 供应商、采购订单创建/详情/列表、采购发货/入库单、参数配置、字典、角色页面任意日期选择控件选值或清空后重选。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；index.vue 静态片段；list.vue 静态片段 | 已覆盖 |
-| BUG-092 | 参数/字典/角色时间筛选（MH-04） | 参数配置用 addDateRange 传 params[beginTime] 而 SysConfig 只有顶层 beginTime/endTime 致筛选完全失效；字典/角色 XML 列上套 date_format 致索引失效 | 参数配置列表选择日期范围点击搜索；字典类型或角色列表按创建时间范围过滤。 | `working-tree` (2026-12-31) | L1 | PurchaseDateAndTimeRangeHttpTest.java；uiRouteAndFormatGates.test.ts；SysDictTypeMapper.xml 静态片段；SysRoleMapper.xml 静态片段 | 已覆盖 |
-| BUG-093 | 店铺授权与拉单提示（MH-05） | 手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗 | 店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2）；request.ts 静态片段；index.vue 静态片段 | 已覆盖 |
-| BUG-094 | 前端孤儿页面清理（L-02） | purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库 | 开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
-| BUG-095 | 前端全仓路由可达性（审计扩展发现） | 链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list | 商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。 | `working-tree` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；categoryAttribute.vue 静态片段 | 已覆盖 |
+| BUG-088 | 系统菜单与前端路由（H-02） | 动态路由 name 取末段 capitalize 致同名末段菜单（Config/Overview）冲突互顶、嵌套路由 name 丢失或空串、标签页串页与目标页 404 | seed dump 72 条菜单 + 4 个菜单迁移共 ≥70 个 M/C 菜单同树加载时，末段 path 同名（config、overview）即触发路由名碰撞与相互覆盖。 | `0483456` (2026-12-31) | L1 | SysMenuRouteNameTest.java（3）；uiRouteAndFormatGates.test.ts（2）；SysMenuServiceImpl.java 静态片段 | 已覆盖 |
+| BUG-089 | 采购与入库时间契约（H-04） | 采购裸 LocalDateTime 字段无 Jackson 格式兼容致空格/纯日期入参 HTTP 400、UTC toISOString 默认日期跨日偏移、确认入库跳转不存在页面 | 接口调用方或前端表单传空格分隔日期时间或纯日期字符串；UTC+8 凌晨时段打开入库/采购页；确认入库成功后点击跳转。 | `0483456` (2026-12-31) | L1 | JacksonLocalDateTimeConfigTest.java（5）；PurchaseDateAndTimeRangeHttpTest.java（4）；uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
+| BUG-090 | 隐藏权限路由与角色分配入口（MH-02） | dynamicRoutes 未接入权限路由生成、用户列表“分配角色”handleAuthRole 仅写 TODO、选择用户 /select 无显式子路由致入口断链或全员可达 | 点击用户管理行内分配角色按钮、访问 /system/user-auth/role/:id、/system/role-auth/user/:roleId 及其 /select、/system/dict-data/index/:dictId。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（3）；dynamicRoutes.ts 静态片段；index.vue 静态片段 | 已覆盖 |
+| BUG-091 | 日期控件格式规范（MH-03） | el-date-picker value-format 使用小写 yyyy/dd（dayjs 非日期 token）致提交字面值或错误日期字符串 | 供应商、采购订单创建/详情/列表、采购发货/入库单、参数配置、字典、角色页面任意日期选择控件选值或清空后重选。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；index.vue 静态片段；list.vue 静态片段 | 已覆盖 |
+| BUG-092 | 参数/字典/角色时间筛选（MH-04） | 参数配置用 addDateRange 传 params[beginTime] 而 SysConfig 只有顶层 beginTime/endTime 致筛选完全失效；字典/角色 XML 列上套 date_format 致索引失效 | 参数配置列表选择日期范围点击搜索；字典类型或角色列表按创建时间范围过滤。 | `0483456` (2026-12-31) | L1 | PurchaseDateAndTimeRangeHttpTest.java；uiRouteAndFormatGates.test.ts；SysDictTypeMapper.xml 静态片段；SysRoleMapper.xml 静态片段 | 已覆盖 |
+| BUG-093 | 店铺授权与拉单提示（MH-05） | 手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗 | 店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2）；request.ts 静态片段；index.vue 静态片段 | 已覆盖 |
+| BUG-094 | 前端孤儿页面清理（L-02） | purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库 | 开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts（2） | 已覆盖 |
+| BUG-095 | 前端全仓路由可达性（审计扩展发现） | 链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list | 商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。 | `0483456` (2026-12-31) | L1 | uiRouteAndFormatGates.test.ts；categoryAttribute.vue 静态片段 | 已覆盖 |
+| BUG-096 | 店铺商品 SKU 查询与级联删除（M-05） | skuList 线下回退查不存在表 benshu_stock 并吞 SQL 异常成空分页、shop/type 空指针；删除商品无事务逐条删 SKU 易半删；关联死同步查不存在 benshu_shop | SKU 查询传入不存在 shopId 或 type 为空的店铺、本数线下回退触发；删除带多条 SKU 的店铺商品时某条删除失败或主商品受约束删除失败。 | `working-tree` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（4）；ShopGoodsServiceImpl.java 静态片段 | 已覆盖 |
+| BUG-097 | 通用分页排序参数解析（M-06） | PageQuery orderByColumn 多于 isAsc 时数组越界 500、isAsc 大小写/空格敏感误报排序参数错误、尾逗号静默复用方向、驼峰列名直拼 SQL Unknown column、非法字符无显式报错 | 分页列表传入多排序列与单方向不符的参数、大写方向 ASC/DESC、尾逗号或驼峰排序字段名（如 createTime）或含非法字符的排序串。 | `working-tree` (2026-12-31) | L1 | PageQueryOrderTest.java（6）；PageQuery.java 静态片段 | 已覆盖 |
+| BUG-098 | 分页拦截器 COUNT 统计与容错（M-07） | 分页 COUNT SQL 用 indexOf(' FROM ') 与 ORDER BY 正则截断致子查询/函数排序 SQL 语法错误或错行数、COUNT 异常被吞成 total=0、GROUP BY 总数错取第一组行数 | 带 SELECT 列表子查询、函数表达式 ORDER BY、GROUP BY 分组分页或含 ? 的 ORDER BY/LIMIT 的分页查询；数据库约束异常导致 COUNT SQL 执行失败时。 | `working-tree` (2026-12-31) | L1 | MyBatisPaginationCountSqlTest.java（6）；MyBatisPaginationInterceptor.java 静态片段 | 已覆盖 |
+| BUG-099 | 批量推送与手动发货假成功（M-10） | push_oms 全败/空 ids 仍返回 code=200 假成功且部分失败也弹绿字、manual_ship.vue 不调后端假发货提示、/refund/pushErp 空壳返回 success() 及前端多个指向不存在后端的死 API 包装 | 推送 OMS 全部失败或传空 ids、点击云仓手动确认发货、调用 /refund/pushErp/{ids} 或误用死 API 包装函数。 | `working-tree` (2026-12-31) | L1 | PushAndManualShipContractTest.java（3）；shopGoodsAndManualShipGates.test.ts（3）；RefundController.java 静态片段 | 已覆盖 |
+| BUG-100 | 商品库 SKU 编辑接口与提示（L-01） | ShopGoodsController.editSku 恒返回未保存死桩、skuUpdate 缺参错报“缺少参数：shopId”、OGoodsSkuServiceImpl.updateSku merchantId 拆箱 NPE 且公共库归属错误文案与主键不存在混淆 | 调用 PUT /sku/edit 或 POST /sku/update 缺 id/id<=0；商户 SKU 的 merchantId 为 null 或引用的 outerErpSkuId 指向私有商户商品。 | `working-tree` (2026-12-31) | L1 | ShopGoodsTransactionAndContractTest.java（3）；ShopGoodsController.java 静态片段；shopGoodsAndManualShipGates.test.ts | 已覆盖 |
 
 ## 断言明细
 
 <details>
-<summary>展开全部 95 条 Bug 的症状、触发条件与自动验证明细</summary>
+<summary>展开全部 100 条 Bug 的症状、触发条件与自动验证明细</summary>
 
 ### BUG-001 并发出库超卖、库存变成负数
 - **模块**：库存/采购/工作台 ｜ **级别**：L1 ｜ **修复**：`55a166c`（2026-12-17）
@@ -963,7 +968,7 @@
 - **备注**：按 AGENTS.md 第2节说明测试框架断言/fixture调整原因并经仓库所有者全权授权确认：未删除、未修改、未放宽 selftest-runner.ps1 中任何 Assert 断言（cursorDeepVerified -eq 0、exitCode=1、firstPageOk=false、issues含 hasMore=false，期望=true 等全部原样保留且原样通过）；仅将 fixture 的故障注入从“恒写 hasMore=false（在真实无下一页的末页恰好等于真值、漏注故障）”改为“反转真实 hasMore（每页都返回错误的 hasMore）”，故障注入覆盖面严格增强（100% 页注错而非仅非末页注错），确定性消除末页随机蒙对。修复后完整 SELF 实测 24/24 PASS、exit 0。
 
 ### BUG-088 动态路由 name 取末段 capitalize 致同名末段菜单（Config/Overview）冲突互顶、嵌套路由 name 丢失或空串、标签页串页与目标页 404
-- **模块**：系统菜单与前端路由（H-02） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：系统菜单与前端路由（H-02） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：/ai/config 与 /system/config、/operations/overview 与 /data-center/overview 生成同名路由（Config、Overview），vue-router addRoute 后注册的同 name 路由顶掉先注册者，先注册菜单点击 404；菜单布局层 name='' 与子路由重名引发告警；前端缺少按完整路径生成命名空间路由名的防御。
 - **触发条件**：seed dump 72 条菜单 + 4 个菜单迁移共 ≥70 个 M/C 菜单同树加载时，末段 path 同名（config、overview）即触发路由名碰撞与相互覆盖。
 - **自动验证**：
@@ -976,7 +981,7 @@
 - **备注**：后端 buildMenus 共享全树 usedNames，按完整 URL 分词生成 PascalCase 路由名（/ai/config→AiConfig、/system/config→SystemConfig），isMenuFrame 外层容器 name 置 null；前端新增纯 TS routeHelpers.ts 以同样命名空间规则兜底，GenerateRoutes 清理上一次注册的 registeredRouteNames 与 CatchAllRoute 再统一注册，避免切换账号残留旧路由。
 
 ### BUG-089 采购裸 LocalDateTime 字段无 Jackson 格式兼容致空格/纯日期入参 HTTP 400、UTC toISOString 默认日期跨日偏移、确认入库跳转不存在页面
-- **模块**：采购与入库时间契约（H-04） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：采购与入库时间契约（H-04） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：PUT /purchase/ship/confirmReceipt、PUT /purchase/updateStatus（supplierDeliveryTime）、POST /purchase/ship/createStockInEntry（receiptTime）传 '2026-12-31 10:20:30' 或 '2026-12-31' 时 Jackson 默认 ISO 解析抛 InvalidFormatException 返回 400；前端 3 处用 new Date().toISOString().slice(0,10) 在东八区 00:00–08:00 默认成昨天；create_stock_in_entry.vue 成功后跳 /purchase/purchase_ship_list 落到 404。
 - **触发条件**：接口调用方或前端表单传空格分隔日期时间或纯日期字符串；UTC+8 凌晨时段打开入库/采购页；确认入库成功后点击跳转。
 - **自动验证**：
@@ -994,7 +999,7 @@
 - **备注**：全局 Jackson 3 JsonMapperBuilderCustomizer 注册宽松 LocalDateTime 反序列化（支持 yyyy-MM-dd HH:mm:ss[.SSS]、yyyy-MM-dd HH:mm、yyyy-MM-dd、ISO、带偏移转 GMT+8、epoch 毫秒；非法日历日如 2026-02-30 仍 HTTP 400），不覆盖字段级显式 @JsonFormat；前端统一 dayjs().format('YYYY-MM-DD')，入库成功跳真实菜单 URL /purchase/purchase_stock_in_list（菜单 2121）。
 
 ### BUG-090 dynamicRoutes 未接入权限路由生成、用户列表“分配角色”handleAuthRole 仅写 TODO、选择用户 /select 无显式子路由致入口断链或全员可达
-- **模块**：隐藏权限路由与角色分配入口（MH-02） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：隐藏权限路由与角色分配入口（MH-02） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：index.ts 导出 dynamicRoutes 但 permission.ts GenerateRoutes 从不合并，AuthRole/AuthUser/Data 隐藏页刷新或直接输入 URL 即 404；若全局无过滤注册则未授权用户也能进入；用户管理 handleAuthRole 只有 TODO 注释点击无反应；authUser.vue 点击添加用户 router.push 到 /select 无对应路由落 404。
 - **触发条件**：点击用户管理行内分配角色按钮、访问 /system/user-auth/role/:id、/system/role-auth/user/:roleId 及其 /select、/system/dict-data/index/:dictId。
 - **自动验证**：
@@ -1006,7 +1011,7 @@
 - **备注**：dynamicRoutes.ts 通过懒加载声明三棵权限路由（system:user:edit / system:role:edit / system:dict:list），permission.ts 按 userStore.permissions 过滤并 ensureUniqueRouteNames 后与后端菜单路由统一注册；按审计备选方案保留 selectUser.vue 整页形态并显式注册 /system/role-auth/user/:roleId(\d+)/select 子路由（meta.activeMenu=/system/role），AppMain 按 route.path 作 key 保证返回 AuthUser 时重新拉取已分配用户。
 
 ### BUG-091 el-date-picker value-format 使用小写 yyyy/dd（dayjs 非日期 token）致提交字面值或错误日期字符串
-- **模块**：日期控件格式规范（MH-03） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：日期控件格式规范（MH-03） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：全仓 18 处 value-format="yyyy-MM-dd" 或 "yyyy-MM-dd HH:mm:ss" 在 Element Plus dayjs 格式化下不被识别为年/日 token（dayjs 规范为大写 YYYY、DD），导致日期筛选与表单提交值不是预期 yyyy-MM-dd 字符串。
 - **触发条件**：供应商、采购订单创建/详情/列表、采购发货/入库单、参数配置、字典、角色页面任意日期选择控件选值或清空后重选。
 - **自动验证**：
@@ -1016,7 +1021,7 @@
 - **备注**：18 处 value-format 全部改为 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss（含删除孤儿 stock_in.vue 中 1 处）；其中传纯日期给 LocalDateTime 的 3 处与全局 Jackson 宽松解析（支持 yyyy-MM-dd）闭环一致并有 HTTP 测试覆盖。
 
 ### BUG-092 参数配置用 addDateRange 传 params[beginTime] 而 SysConfig 只有顶层 beginTime/endTime 致筛选完全失效；字典/角色 XML 列上套 date_format 致索引失效
-- **模块**：参数/字典/角色时间筛选（MH-04） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：参数/字典/角色时间筛选（MH-04） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：参数配置页选创建时间后请求带 params[beginTime] 而 SysConfig 顶层 beginTime/endTime 为 null，查询不过滤时间；SysDictTypeMapper.xml 与 SysRoleMapper.xml 对 create_time 列使用 date_format(...,'%y%m%d') 函数包裹，无法走索引且 '%y' 两位年份在跨世纪比较时错误。
 - **触发条件**：参数配置列表选择日期范围点击搜索；字典类型或角色列表按创建时间范围过滤。
 - **自动验证**：
@@ -1027,7 +1032,7 @@
 - **备注**：SysConfig 用顶层 beginTime/endTime（后端 DateHelper.normalizeDateRange 拼 00:00:00 / 23:59:59，MockMvc 正例断言 LambdaQueryWrapper SQL 含 >= 与 <= 且参数值为 2026-01-01 00:00:00 / 2026-12-31 23:59:59、反例断言旧 params[beginTime] 不拼条件）；SysDictType/SysRole 继承 BaseEntity 有 params Map，保留 addDateRange 与 params[beginTime] 绑定，XML 去列上函数改 create_time >= concat(#{params.beginTime}, ' 00:00:00') / <= concat(..., ' 23:59:59')；已在隔离真实 MySQL 23316 建表插 5 个边界点实测整月与单日范围结果精确无误（临时库已 DROP、实例已关停）。
 
 ### BUG-093 手动添加订单跳不存在 /shop/shop_order_create、1401 判断在 axios 拦截器之后成不可达死代码且确认后跳死链 /shop/list、原生 JSON.stringify 弹窗、confirm 并发重复弹窗
-- **模块**：店铺授权与拉单提示（MH-05） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：店铺授权与拉单提示（MH-05） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：shop/order/index.vue handleAdd 跳 /shop/shop_order_create（真实菜单 URL 是 /sale/shop_order_create，菜单 155）404；handlePull 收到非 200 时 request.ts 已统一 reject 并弹红错，then 内 res.code===200 / 1401 分支永不执行；即便弹 1401 确认框跳 /shop/list 也不存在；用户点取消还触发 .catch 无复位 loading；并发多个 1401 同时弹多个确认框。
 - **触发条件**：店铺订单页点击手动添加、点击拉取订单遇到平台 token 过期（code=1401）、商品资料页点击拉取、售后页拉取。
 - **自动验证**：
@@ -1038,7 +1043,7 @@
 - **备注**：httpError.ts 抽 createConfirmOnceGuard（open 锁 + finally 复位 + 吞取消不抛未处理 rejection），createReloginGuard 与 createShopReauthGuard 各自独立实例；request.ts 在业务码非 200 分支优先拦截 code===1401，用 shopReauthGuard 去重弹窗跳真实授权菜单 /channel/shop_list（菜单 308，去掉不被 shop/index.vue 消费的 type query），返回 rejected promise 交页面 finally 复位 loading；shop/order、shop/goods/goods_list、shop/refund 三页清理不可达死分支与 JSON.stringify 弹窗，成功提示改 res.msg || 默认中文文案。
 
 ### BUG-094 purchase/order/stock_in.vue 假 setTimeout 入库演戏页（含金重/银重珠宝模板残留）与 goods/product_lib 5 个孤儿页面残留仓库
-- **模块**：前端孤儿页面清理（L-02） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：前端孤儿页面清理（L-02） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：purchase/order/stock_in.vue 点击确认入库不调用任何后端接口、仅 setTimeout 模拟成功后提示入库完成，误导开发者/使用者；goods/product_lib/ 下 5 个页面无任何菜单与代码引用，属历史遗留死代码。
 - **触发条件**：开发者误打开或误路由到孤儿页面 stock_in.vue 点击入库；静态维护时误改孤儿代码。
 - **自动验证**：
@@ -1047,13 +1052,79 @@
 - **备注**：git rm 删除 purchase/order/stock_in.vue 与 goods/product_lib/（add_sku.vue、create_new.vue、goods_list.vue、index.vue、sku_list.vue）；删除前全仓大小写/连字符变体 grep 确认 product_lib、add_sku 0 外部引用、0 菜单引用；正式页面 wms/stockIn/stock_in.vue、wms/stockIn/index.vue、goods/goods_list.vue、goods/create_new.vue、goods/index.vue、goods/spec/index.vue 保留并在门禁测试中断言存在。
 
 ### BUG-095 链接扫描器新发现额外路由死链：分类属性值跳驼峰 /goods/goods_category/attributeValue 与商品资料 1401 死链 /shop/list
-- **模块**：前端全仓路由可达性（审计扩展发现） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **模块**：前端全仓路由可达性（审计扩展发现） ｜ **级别**：L1 ｜ **修复**：`0483456`（2026-12-31）
 - **症状**：goods/category/categoryAttribute.vue handleValue 跳转 /goods/goods_category/attributeValue（驼峰），而真实隐藏菜单 412 的 path 为 goods_category/attribute_value，点击后落入 catch-all 404；shop/goods/goods_list.vue 内还有不可达 1401 分支跳 /shop/list。
 - **触发条件**：商品分类页点击属性行“属性值”按钮；商品资料页触发旧版拉取异常分支。
 - **自动验证**：
   - [前端] `vue3/tests/uiRouteAndFormatGates.test.ts` → 「路由门禁：全仓源码中的 router.push / router.replace / router-link 字面量目标均不落入 404（L-02 / MH-02 / MH-05）」
   - [静态片段] `vue3/src/views/goods/category/categoryAttribute.vue` 包含「'/goods/goods_category/attribute_value'」
 - **备注**：categoryAttribute.vue 改跳菜单 412 真实 URL /goods/goods_category/attribute_value（query attributeId/attributeName 与目标组件 categoryAttributeValue.vue 的 Number(route.query.attributeId) 读取一致）；新增的前端路由可达性门禁测试扫描全仓 router.push / router.replace / <router-link> 字符串字面量与可静态求值的 + 拼接表达式，用真实 vue-router createMemoryHistory + 真实菜单树解析断言均不落入 /:pathMatch(.*)*。
+
+### BUG-096 skuList 线下回退查不存在表 benshu_stock 并吞 SQL 异常成空分页、shop/type 空指针；删除商品无事务逐条删 SKU 易半删；关联死同步查不存在 benshu_shop
+- **模块**：店铺商品 SKU 查询与级联删除（M-05） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：ShopGoodsController.skuList 在主查询 total=0 且 shopId 非空时调 shopService.selectShopById(shopId).getType().intValue()，shop 不存在或 type 为 null 直接 NPE 500；queryBenShuPageList 查 benshu_stock 表（DDL 与迁移均不存在），catch 吞掉 SQL 异常 printStackTrace 后返回 total=0 空分页伪装查无数据；OShopServiceImpl.syncShop 查同样不存在的 benshu_shop 并返回 ResultVo.error(e.getMessage()) 透传底层报错；removeGoods 在 Controller 无事务逐条 removeById 删 SKU 再删主商品，中途异常留下半删数据。
+- **触发条件**：SKU 查询传入不存在 shopId 或 type 为空的店铺、本数线下回退触发；删除带多条 SKU 的店铺商品时某条删除失败或主商品受约束删除失败。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#skuListWithMissingShopNullTypeOrOfflineShopDoesNotNpeOrQueryNonexistentBenshuTable`
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#removeGoodsControllerDoesNotLoopPerSkuDeleteAndDelegatesToTransactionalService`
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#cascadeDeleteServiceHasTransactionalAndRollsBackSkusInRealH2TransactionWhenMainDeleteFails`
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#removeGoodsControllerMapsServiceFailureAndSuccessHonestly`
+  - [静态片段] `service/src/main/java/com/aierp/service/impl/ShopGoodsServiceImpl.java` 包含「rollbackFor = Exception.class」
+- **备注**：彻底清理历史本数业务线死代码：删除 queryBenShuPageList / selectBenshuPageVo（含 XML benshu_stock 查询）、OShopMapper.getBenshuList（XML benshu_shop 查询）及全 Java 无调用方且查询不存在表的 OShopService.syncShop；skuList 统一返回按 shopId 过滤的真实主查询结果，不再空 NPE；删除下沉至 ShopGoodsServiceImpl.removeGoodsWithSkus 标 @Transactional(rollbackFor = Exception.class)，单条批量 SQL 删 SKU + 删主商品，主商品影响行数为 0 时抛 ServiceException 回滚——已在真实 H2 + Spring TransactionInterceptor 代理下验证主表删除失败时 3 条 SKU 全部保留。
+
+### BUG-097 PageQuery orderByColumn 多于 isAsc 时数组越界 500、isAsc 大小写/空格敏感误报排序参数错误、尾逗号静默复用方向、驼峰列名直拼 SQL Unknown column、非法字符无显式报错
+- **模块**：通用分页排序参数解析（M-06） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：PageQuery.buildOrderItem 按 split(",") 拆分 orderByColumn 与 isAsc 后直接按下标取 isAscArr[i]：orderByColumn=a,b,c&isAsc=asc,desc 时 i=2 抛 ArrayIndexOutOfBoundsException；isAsc='DESC' 或 'asc, ' 因大小写或空格判等失败抛“排序参数错误”；'asc,' 尾逗号被 split 吞掉空段当成单方向复用；createTime 原样写入 OrderItem 拼出 ORDER BY createTime 在 MySQL 下报 Unknown column；非法特殊字符仅在下游拦截器被静默跳过。
+- **触发条件**：分页列表传入多排序列与单方向不符的参数、大写方向 ASC/DESC、尾逗号或驼峰排序字段名（如 createTime）或含非法字符的排序串。
+- **自动验证**：
+  - [JUnit] `com.aierp.common.PageQueryOrderTest#moreColumnsThanDirectionsThrowsServiceExceptionInsteadOfArrayIndexOutOfBounds`
+  - [JUnit] `com.aierp.common.PageQueryOrderTest#trailingCommaOrBlankDirectionIsRejectedInsteadOfSilentReuse`
+  - [JUnit] `com.aierp.common.PageQueryOrderTest#uppercaseAndPaddedDirectionTokensAreNormalizedCaseInsensitively`
+  - [JUnit] `com.aierp.common.PageQueryOrderTest#camelCaseSortColumnIsMappedToSnakeCaseColumnName`
+  - [JUnit] `com.aierp.common.PageQueryOrderTest#illegalCharactersOrSqlFragmentsInSortColumnAreRejectedExplicitly`
+  - [JUnit] `com.aierp.common.PageQueryOrderTest#singleDirectionAppliesToAllColumnsAndDefaultsRemainIntact`
+  - [静态片段] `common/src/main/java/com/aierp/common/PageQuery.java` 包含「SAFE_ORDER_COLUMN」
+- **备注**：统一 split(",", -1) 保留尾部空段，除单方向复用外要求字段数与方向数一致否则抛 ServiceException；方向 trim+lowercase 后严格校验 asc/desc；排序列先过 SAFE_ORDER_COLUMN 白名单（字母数字下划线加可选单表别名前缀）拒绝注入与特殊字符，再逐段转 snake_case（驼峰转下划线并保留已是下划线列名不变），杜绝 MySQL Unknown column 与静默丢弃排序。
+
+### BUG-098 分页 COUNT SQL 用 indexOf(' FROM ') 与 ORDER BY 正则截断致子查询/函数排序 SQL 语法错误或错行数、COUNT 异常被吞成 total=0、GROUP BY 总数错取第一组行数
+- **模块**：分页拦截器 COUNT 统计与容错（M-07） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：MyBatisPaginationInterceptor.buildCountSql 用 indexOf(' FROM ') 切 SELECT 列表，遇到 SELECT 列表内子查询的 FROM 会截出语法错误的 SQL；ORDER BY 正则 [^)]+? 遇到函数括号 ORDER BY IF(...)/CHAR_LENGTH(...) 无法完整剥除，MySQL ONLY_FULL_GROUP_BY 报 Error 1143 或带出多余排序；catch(Exception) 仅 System.err.println 不抛异常也不设 total，主查询继续执行返回非空明细却 total=0；GROUP BY 分组分页直接 SELECT COUNT(*) FROM ... GROUP BY 后只取 rs.next() 第一组行数；若剥除段含 ? 占位符还会造成参数索引越界。
+- **触发条件**：带 SELECT 列表子查询、函数表达式 ORDER BY、GROUP BY 分组分页或含 ? 的 ORDER BY/LIMIT 的分页查询；数据库约束异常导致 COUNT SQL 执行失败时。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationCountSqlTest#countSqlWithSubqueryInSelectListCountsMainRowsCorrectly`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationCountSqlTest#countSqlWithFunctionOrderByStripsOuterOrderByCompletely`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationCountSqlTest#placeholdersInsideOrderByOrLimitAreNotMismatched`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationCountSqlTest#countQueryFailureThrowsExplicitlyInsteadOfReturningZeroTotalWithRows`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationCountSqlTest#groupByQueryTotalEqualsNumberOfGroups`
+  - [JUnit] `com.aierp.erp.config.MyBatisPaginationCountSqlTest#sqlWithLineAndBlockCommentsInsideStringsOrClausesDoesNotBreakCountParser`
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/config/MyBatisPaginationInterceptor.java` 包含「分页 COUNT 查询失败, sql={}」
+- **备注**：改为括号深度+引号+SQL注释感知的词法扫描器定位最外层 LIMIT / ORDER BY / FROM（忽略子查询内部、函数括号、字符串字面量与注释），剥除的 ? 对应尾部 ParameterMapping 同步从子列表裁剪并用新的 BoundSql 构建独立 ParameterHandler，保证 ? 数量与顺序严格对齐；GROUP BY/HAVING/UNION/DISTINCT 或 SELECT 列含 ? 时自动改 SELECT COUNT(*) FROM (...) tmp_count 子查询计数；COUNT 异常用 SLF4J 记录完整堆栈并抛 SQLException 终止本次查询。全部 6 项测试在真实 H2 内存库执行 PreparedStatement 验证，既有 MyBatisPaginationInterceptorTest 9 个方法名与实现零改动且 9/9 通过。
+
+### BUG-099 push_oms 全败/空 ids 仍返回 code=200 假成功且部分失败也弹绿字、manual_ship.vue 不调后端假发货提示、/refund/pushErp 空壳返回 success() 及前端多个指向不存在后端的死 API 包装
+- **模块**：批量推送与手动发货假成功（M-10） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：ShopOrderController.pushOms 与 ShopRefundController.pushOms 循环统计 success/fail 后无论全败还是空列表均返回 AjaxResult.success('同步完成...')，前端弹绿色成功；shop/order/index.vue 推送完成硬编码 ElMessage.success('推送成功') 忽略成败数；manual_ship.vue handleManualShip 仅 ElMessage.success('手动确认发货: ...') 不发任何 HTTP 请求却显示绿色发货成功；POST /api/erp-api/refund/pushErp/{ids} 循环全被注释且依赖不存在的 erpPushHelper 却 return success()。前端 api/shop/goods.ts pull_download、api/shop/order.ts getShopOrder/cancelOrder/offlineOrderCreate、api/order/salesOrder.ts（全文件指向不存在的 /api/erp-api/sales/order/**）均指向不存在的后端端点且 0 调用方。
+- **触发条件**：推送 OMS 全部失败或传空 ids、点击云仓手动确认发货、调用 /refund/pushErp/{ids} 或误用死 API 包装函数。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.shopgoods.PushAndManualShipContractTest#shopOrderPushOmsReturnsErrorOnTotalFailureAndStructuredCountsOnPartial`
+  - [JUnit] `com.aierp.erp.shopgoods.PushAndManualShipContractTest#shopRefundPushOmsReturnsErrorOnTotalFailureAndStructuredCountsOnPartial`
+  - [JUnit] `com.aierp.erp.shopgoods.PushAndManualShipContractTest#refundPushErpNeverReturnsFakeSuccessAndRetainsPermission`
+  - [前端] `vue3/tests/shopGoodsAndManualShipGates.test.ts` → 「手动发货页门禁：manual_ship.vue 调真实 manualShipmentOrder、仓库物流单号表单校验与权限指令，无假成功提示」
+  - [前端] `vue3/tests/shopGoodsAndManualShipGates.test.ts` → 「批量推送门禁：前端按 res.data.fail 区分部分失败 warning 与全成功 success，全败由后端非200码走拦截器报错」
+  - [前端] `vue3/tests/shopGoodsAndManualShipGates.test.ts` → 「死 API 与死桩清理门禁：不存在后端的 pull_download、offlineOrderCreate、shop cancelOrder 与孤儿 salesOrder.ts 清零」
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/controller/erp/RefundController.java` 包含「退款推送 ERP 功能已停用」
+- **备注**：两个 push_oms 接口：ids 为空/非列表返回非 200 参数错误；全部失败返回 AjaxResult.error(msg, {success, fail})（code=2001，request.ts 拦截器弹红色错误并 reject），成功>0 时返回 code=200 且在 data 中给出数值型 success/fail，前端按 fail>0 弹 ElMessage.warning；manual_ship.vue 重写为真实手动发货页：加载本地仓库（warehouseType='LOCAL'/type=1）与常用物流下拉，表单校验 warehouseId/shippingCompany/shippingNumber 必填，按钮加 v-hasPermi=['order:order:ship']，调真实 manualShipmentOrder（/api/erp-api/order/manualShipment）成功后刷新列表，失败由后端 msg 红错展示；/refund/pushErp 保留 @PreAuthorize('api:returned:pushErp') 权限门禁但明确返回 error('退款推送 ERP 功能已停用（未接入 ERP 退款回写通道）')；清理上述 0 引用死 API 函数与孤儿 salesOrder.ts。
+
+### BUG-100 ShopGoodsController.editSku 恒返回未保存死桩、skuUpdate 缺参错报“缺少参数：shopId”、OGoodsSkuServiceImpl.updateSku merchantId 拆箱 NPE 且公共库归属错误文案与主键不存在混淆
+- **模块**：商品库 SKU 编辑接口与提示（L-01） ｜ **级别**：L1 ｜ **修复**：`working-tree`（2026-12-31）
+- **症状**：PUT /shop/goods/sku/edit 入参 OGoodsSku 无任何逻辑直接返回 AjaxResult.error('SKU 修改未保存')（全仓 0 前端调用，真实编辑走 POST /sku/update）；skuUpdate 在 id 为 null 或 <=0 时提示 '缺少参数：shopId' 但 ShopGoodsSkuUpdateRequest 根本没有 shopId 字段；OGoodsSkuServiceImpl.updateSku 对 sku.getMerchantId() 直接 >0 拆箱 NPE，且商户引用的库 SKU 主键不存在与存在但 merchant_id 非 0（不属于公共库）都报同一句 '商品库商品SkuID不存在'。
+- **触发条件**：调用 PUT /sku/edit 或 POST /sku/update 缺 id/id<=0；商户 SKU 的 merchantId 为 null 或引用的 outerErpSkuId 指向私有商户商品。
+- **自动验证**：
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#skuUpdateErrorMessageDistinguishesMissingIdNonPositiveIdAndNeverSaysShopId`
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#editSkuDeadStubEndpointIsRemoved`
+  - [JUnit] `com.aierp.erp.shopgoods.ShopGoodsTransactionAndContractTest#updateSkuIsMerchantNullSafeAndDistinguishesMissingVsNonPublicLibrarySku`
+  - [静态片段] `erp-api/src/main/java/com/aierp/erp/controller/oms/ShopGoodsController.java` 包含「参数错误：id 必须为正整数」
+  - [前端] `vue3/tests/shopGoodsAndManualShipGates.test.ts` → 「死 API 与死桩清理门禁：不存在后端的 pull_download、offlineOrderCreate、shop cancelOrder 与孤儿 salesOrder.ts 清零」
+- **备注**：按审计首选建议删除 0 调用方的 PUT /sku/edit 死桩方法（保留正式编辑入口 POST /sku/update 及原有权限码，ControllerSecurityGateTest 与 NonAdminAuthorizationMatrixTest 原样通过）；skuUpdate 对 id==null 返回 paramError('缺少参数：id（店铺商品SKU主键）')、id<=0 返回 paramError('参数错误：id 必须为正整数')；updateSku 对 sku 空值防御、merchantId null 安全判断，区分 '商品库商品SkuID不存在' 与 '引用的商品库SKU不属于公共商品库（归属商户非公共），请使用公共商品库SKU' 并保留原有 skuName 拼接更新逻辑。
 
 </details>
 

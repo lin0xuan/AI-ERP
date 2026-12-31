@@ -31,4 +31,9 @@ public interface ShopGoodsService extends IService<ShopGoods> {
     ResultVo<Long> updateGoodsSku(ShopGoodsSkuUpdateRequest request );
     ResultVo<Long> updateGoodsStock(ShopGoodsSkuStockUpdateRequest goodsAddRequest);
     ResultVo<Long> savePddGoods(ShopGoods shopGoods,Long shopId);
+
+    /**
+     * 事务级联删除店铺商品及其全部 SKU：单条批量 DELETE 删除 SKU，主表删除失败抛异常回滚整个事务。
+     */
+    ResultVo<Long> removeGoodsWithSkus(Long id);
 }

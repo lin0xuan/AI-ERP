@@ -12,7 +12,6 @@ import java.util.List;
 * @Entity com.aierp.oms.domain.SysShop
 */
 public interface OShopMapper extends BaseMapper<OShop> {
-    List<OShop> getBenshuList();
 }
 
 

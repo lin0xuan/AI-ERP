@@ -2,7 +2,6 @@ package com.aierp.erp.controller.oms;
 
 import com.aierp.common.*;
 import com.aierp.erp.service.ShopPullApiService;
-import com.aierp.enums.EnumShopType;
 import com.aierp.model.bo.LinkErpGoodsSkuBo;
 import com.aierp.model.entity.OGoodsSku;
 import com.aierp.model.entity.OShop;
@@ -90,18 +89,8 @@ public class ShopGoodsController extends BaseController {
     @PreAuthorize("@ss.hasPermi('shop:goods:list')")
     @RequestMapping(value = "/skuList", method = RequestMethod.GET)
     public TableDataInfo skuList(ShopGoodsSkuBo bo, PageQuery pageQuery) {
-        PageResult<ShopGoodsSku> result = skuService.queryPageList(bo, pageQuery);
-        if(result.getTotal()==0){
-            if(bo.getShopId()!=null){
-                OShop oShop = shopService.selectShopById(bo.getShopId());
-                if(oShop.getType().intValue() == EnumShopType.OFFLINE.getIndex()) {
-                    result = skuService.queryBenShuPageList(bo, pageQuery);
-                }
-            }
-
-        }
-
-        return getDataTable(result);
+        // 统一走店铺商品 SKU 主表查询（已按 shopId 过滤），不再回退查询已下线的历史库存表
+        return getDataTable(skuService.queryPageList(bo, pageQuery));
     }
 
     /**
@@ -120,17 +109,8 @@ public class ShopGoodsController extends BaseController {
     @PreAuthorize("@ss.hasPermi('shop:goods:remove')")
     @DeleteMapping("/del/{id}")
     public AjaxResult removeGoods(@PathVariable Long id) {
-        ShopGoods shopGoods = goodsService.getById(id);
-        if(shopGoods==null) return AjaxResult.error("没有找到店铺商品数据");
-
-        List<ShopGoodsSku> shopGoodsSkuList = skuService.querySkuList(shopGoods.getId());
-        for(ShopGoodsSku shopGoodsSku : shopGoodsSkuList){
-            skuService.removeById(shopGoodsSku.getId());
-        }
-//        if(shopGoodsSkuList!=null&&shopGoodsSkuList.size()>0) return AjaxResult.error("店铺商品存在SKU，不允许删除！");
-        boolean result = goodsService.removeById(id);
-        if(result) return AjaxResult.success();
-        else return AjaxResult.error("系统异常");
+        ResultVo<Long> result = goodsService.removeGoodsWithSkus(id);
+        return result.getCode() != 0 ? AjaxResult.error(result.getMsg()) : AjaxResult.success();
     }
 
     /**
@@ -173,7 +153,8 @@ public class ShopGoodsController extends BaseController {
     @PreAuthorize("@ss.hasPermi('shop:goods:edit')")
     @PostMapping("/sku/update")
     public AjaxResult skuUpdate(@RequestBody ShopGoodsSkuUpdateRequest request) {
-        if(request.getId()==null||request.getId()<=0) return AjaxResult.error("缺少参数：shopId");
+        if (request.getId() == null) return AjaxResult.paramError("缺少参数：id（店铺商品SKU主键）");
+        if (request.getId() <= 0) return AjaxResult.paramError("参数错误：id 必须为正整数");
         if(request.getErpGoodsSkuId()==null||request.getErpGoodsSkuId()<=0) return AjaxResult.error("请选择商品库商品");
         if(org.springframework.util.StringUtils.isEmpty(request.getSkuId())) return AjaxResult.error("缺少参数：skuId");
 
@@ -203,13 +184,6 @@ public class ShopGoodsController extends BaseController {
      * @param sku
      * @return
      */
-    @PreAuthorize("@ss.hasPermi('shop:goods:edit')")
-    @PutMapping("/sku/edit")
-    public AjaxResult editSku(@RequestBody OGoodsSku sku) {
-
-        return AjaxResult.error("SKU 修改未保存");
-    }
-
     /**
      * 删除商品sku
      */
