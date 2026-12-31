@@ -80,6 +80,21 @@ public class SseService {
         clientEmitters.put(clientId, emitter);
         log.info("已为客户端 ID: {} 创建并存储新的 SSE 连接", clientId);
 
+        // 建立连接时立即写入 SSE 注释帧握手：Spring MVC 在初始化响应（提交并 flush HTTP 响应头）时重放首帧，
+        // 使浏览器 EventSource.onopen 与网关 ResponseHeadersRead 秒级返回，不必等到最长 30s 的首次心跳。
+        // 注释帧（以 ':' 开头）按 SSE 规范不派发 message 或任何具名事件，前端现有事件监听器与 JSON 解析完全无感。
+        try {
+            emitter.send(SseEmitter.event().comment("connected"));
+        } catch (IOException e) {
+            clientEmitters.remove(clientId, emitter);
+            try {
+                emitter.completeWithError(e);
+            } catch (Exception ignored) {
+                // emitter 尚未初始化或已完成时忽略二次关闭异常
+            }
+            throw new IllegalStateException("SSE 握手首帧发送失败", e);
+        }
+
         return emitter;
     }
 

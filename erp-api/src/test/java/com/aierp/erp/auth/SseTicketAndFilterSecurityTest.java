@@ -412,6 +412,43 @@ class SseTicketAndFilterSecurityTest {
         }
     }
 
+    @Test
+    void sseConnectionSendsImmediateCommentHandshakeFrameBeforeFirstHeartbeat() throws Exception {
+        // BUG-120：createConnection 建立 SSE 后必须在首个 30s 心跳之前就写入首帧，Spring MVC initialize 时立即 flush HTTP 响应头，
+        // 否则 Tomcat 不提交响应头（最坏等 30s 心跳），浏览器 EventSource.onopen 延迟且上游 15s 首包超时会直接掐断连接。
+        SseService sse = new SseService();
+        String clientId = "sse-handshake-test-" + System.nanoTime();
+        org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter = sse.createConnection(clientId, 7L);
+        try {
+            assertNotNull(emitter);
+            @SuppressWarnings("unchecked")
+            Set<org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter.DataWithMediaType> early =
+                    (Set<org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter.DataWithMediaType>)
+                            ReflectionTestUtils.getField(emitter, "earlySendAttempts");
+            assertNotNull(early, "ResponseBodyEmitter earlySendAttempts 不应为空引用");
+            assertFalse(early.isEmpty(), "SSE createConnection 必须立即写入首帧握手，不能空等最长 30 秒的心跳才提交响应头");
+            StringBuilder raw = new StringBuilder();
+            for (org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter.DataWithMediaType d : early) {
+                raw.append(String.valueOf(d.getData()));
+            }
+            String serialized = raw.toString();
+            assertTrue(serialized.contains(":") && serialized.contains("connected"),
+                    "首帧握手应为 SSE 注释帧（含 ':' 注释），实际=" + serialized);
+            assertFalse(serialized.contains("event:"),
+                    "首帧握手禁止包含 event: 字段，避免触发前端具名 message 事件监听器或触发 JSON.parse 业务处理，实际=" + serialized);
+            // 后续业务推送与断开清理仍然正常
+            assertTrue(sse.sendMessageToClient(clientId, "message", java.util.Map.of("id", 101, "title", "test")));
+        } finally {
+            sse.removeConnection(clientId);
+        }
+        @SuppressWarnings("unchecked")
+        java.util.concurrent.ConcurrentHashMap<String, org.springframework.web.servlet.mvc.method.annotation.SseEmitter> remaining =
+                (java.util.concurrent.ConcurrentHashMap<String, org.springframework.web.servlet.mvc.method.annotation.SseEmitter>)
+                        ReflectionTestUtils.getField(sse, "clientEmitters");
+        assertNotNull(remaining);
+        assertFalse(remaining.containsKey(clientId), "连接关闭后必须从活跃 emitter 表中移除");
+    }
+
     private static org.springframework.boot.web.servlet.FilterRegistrationBean<?> findJwtOuterRegistrationDisabled() throws Exception {
         com.aierp.security.SecurityConfig config = new com.aierp.security.SecurityConfig();
         for (Method m : com.aierp.security.SecurityConfig.class.getDeclaredMethods()) {
