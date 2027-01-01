@@ -2048,7 +2048,7 @@
       "title": "Shopify 商品行、退款行和退款交易未续页",
       "symptom": "内层连接有下一页时整单无法同步。",
       "trigger": "仅获取首批节点，未按各自的游标续查。",
-      "fixCommit": "working-tree",
+      "fixCommit": "66371762e4e149b3f4f4828b474d031adfee72b8",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
@@ -2071,7 +2071,7 @@
       "title": "Shopify 退款缺少标识时可能覆盖其他订单退款",
       "symptom": "同店铺同 SKU 的无标识退款可能共用售后单号。",
       "trigger": "退款 ID 与 legacyResourceId 均缺失时使用固定占位符。",
-      "fixCommit": "working-tree",
+      "fixCommit": "66371762e4e149b3f4f4828b474d031adfee72b8",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
@@ -2089,7 +2089,7 @@
       "title": "Shopify 缺失分页元数据时误报全量成功",
       "symptom": "残缺订单页可能被当作末页写入。",
       "trigger": "未校验 pageInfo 和 hasNextPage 的存在性与类型。",
-      "fixCommit": "working-tree",
+      "fixCommit": "66371762e4e149b3f4f4828b474d031adfee72b8",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [

@@ -146,9 +146,9 @@
 | BUG-123 | 跨境订单分页完整性、endTime 过滤、零订单与指定订单详情（评审复查 P1 漏单/误拉单） | Amazon/Shopify 拉单只拉第一页 50 条且游标传 null、endTime 未传给平台、合法 0 订单判失败；分页中途限流/重复游标无护栏；Shopify pullOrderDetail 忽略 orderId 重拉近 7 天首页；Amazon getOrder 无有效订单对象时可能写合成单；ResultVo.success 导致 msg 恒为 SUCCESS | 时间窗口内订单超过 50 条需要翻页、指定 startTime/endTime 过滤拉单、窗口内合法 0 订单、第 2 页发生 429 限流/超时、平台返回重复 endCursor/nextToken 或 hasNextPage=true 但 endCursor 缺失、endTime 早于 startTime 或 Amazon endTime 距当前不足 2 分钟、调用 pullOrderDetail 指定 Shopify 订单号或 Amazon getOrder 返回 {} / {'order':null} / {'order':{}} 时。 | `9055b6588e7721734e85cd745360b3ddd53f044a` (2027-01-01) | L1 | CrossBorderPullContractTest.java（6）；AmazonSpApiClientContractTest.java（2）；ShopifyAdminClientContractTest.java | 已覆盖 |
 | BUG-124 | 业务工作台并发业务拒绝与参数错误响应契约（补跑最新 L4 发现） | 7d3de45 将 OperationsController.invalid 统一改为 HTTP 400 后，乐观锁版本冲突/状态机拒绝/库存不足仍抛泛化 IllegalArgumentException 被一并映射为 HTTP 400(code=400)，破坏业务拒绝 HTTP 200+code=2001 与压测契约的约定 | 提交版本 7d3de45（BUG-104）之后调用 POST /api/erp-api/operations/documents/{id}/actions 或 /documents 触发乐观锁版本不一致（单据已变化）、状态机当前状态冲突或库存可用量不足时：OperationsService.act 第 136 行与 state()、StockLedgerService.move 第 61 行仍抛普通 IllegalArgumentException，落入 OperationsController.invalid(IllegalArgumentException) 返回 HTTP 400 code=400；而 BUG-104 设计说明与 GlobalExceptionAndBusinessCodeTest 明确约定业务异常拒绝走 HTTP 200+code=2001 供 request.ts 业务分支与 L3/L4 压测契约消费。因 7d3de45 后只跑了 L1/L2/L3/L5 未跑 L4（最新 L4 停在 12-20），该契约断裂未被发现。 | `9055b6588e7721734e85cd745360b3ddd53f044a` (2027-01-01) | L1 | OperationsTest.java；GlobalExceptionAndBusinessCodeTest.java | 已覆盖 |
 | BUG-125 | 评测脚本 MySQL 子进程 SQL 传输可靠性（隔离 L4/E2E 偶发假失败根因） | Windows mysql.exe 客户端 stdout 默认 CRT 块缓冲偶发在进程退出时未刷新（exit=0 但 stdout 为空），导致 e2e-closure 审批人 userId=0 连锁失败与百万分页独立 SQL 空列表误报 | Windows mysql 8.4.11 客户端 mysql.exe 的 stdout 在被重定向到管道（PowerShell 捕获 $out 或 ProcessStartInfo 重定向）时默认使用 CRT 块缓冲。实测在约 0.2%~0.4% 调用中出现：MySQL 服务端已正常执行并把全部结果行发给客户端（performance_schema 按 digest 统计 SUM_ROWS_SENT 一条不少），但 mysql.exe 进程退出时用户态缓冲未写入 stdout 管道，表现为 ExitCode=0、stderr 仅有常规密码 warning、stdout 原始长度=0。该现象与原 PowerShell 原生管道 $Sql \| & mysql.exe、ProcessStartInfo 显式写 StandardInput、以及完全禁用 stdin 用 -e 参数传纯 ASCII SQL 三种方式都无关（三者均复现）。e2e-closure 的 Invoke-Sql 原先用 2>$null 且不检查退出码，一旦某次 SELECT id 返回空 stdout，Sql-Scalar 返回空串经数值转换变成 0，请求携带 userId=0 被后端以 HTTP 400 拒绝（即此前 L4 偶发 g1=-1 且注入调试行改变时序后就通过的现象）；pagination-benchmark 的 Get-SqlPageIds 在 code=0 且 ids 为空时返回 ok=true，随后 Compare-OrderPageIds 报“独立 SQL 未返回期望订单 ID，无法确认分页数据”。 | `9055b6588e7721734e85cd745360b3ddd53f044a` (2027-01-01) | L1 | e2e-closure.ps1 静态片段；concurrency-stress.ps1 静态片段；pagination-benchmark.ps1 静态片段 | 已覆盖 |
-| BUG-126 | 跨境电商/Shopify | Shopify 商品行、退款行和退款交易未续页 | 仅获取首批节点，未按各自的游标续查。 | `working-tree` (2027-01-01) | L1 | CrossBorderPullContractTest.java（2） | 已覆盖 |
-| BUG-127 | 跨境电商/Shopify | Shopify 退款缺少标识时可能覆盖其他订单退款 | 退款 ID 与 legacyResourceId 均缺失时使用固定占位符。 | `working-tree` (2027-01-01) | L1 | CrossBorderPullContractTest.java | 已覆盖 |
-| BUG-128 | 跨境电商/Shopify | Shopify 缺失分页元数据时误报全量成功 | 未校验 pageInfo 和 hasNextPage 的存在性与类型。 | `working-tree` (2027-01-01) | L1 | CrossBorderPullContractTest.java（2） | 已覆盖 |
+| BUG-126 | 跨境电商/Shopify | Shopify 商品行、退款行和退款交易未续页 | 仅获取首批节点，未按各自的游标续查。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java（2） | 已覆盖 |
+| BUG-127 | 跨境电商/Shopify | Shopify 退款缺少标识时可能覆盖其他订单退款 | 退款 ID 与 legacyResourceId 均缺失时使用固定占位符。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java | 已覆盖 |
+| BUG-128 | 跨境电商/Shopify | Shopify 缺失分页元数据时误报全量成功 | 未校验 pageInfo 和 hasNextPage 的存在性与类型。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java（2） | 已覆盖 |
 
 ## 断言明细
 
@@ -1433,7 +1433,7 @@
 - **备注**：根因定位证据链（2027-01-01，本机隔离 MySQL 8.4.11 23316、库 qihang_erp_test、1,002,500 行 o_order，全程不触碰日常库 3306）：(1) 在 pagination-benchmark.ps1 内临时注入只读诊断并字节级还原（SHA256 一致），捕获失败现场：Offset=981390 Limit=10 code=0 rawLen=0 rawOut=[] stderr 仅密码警告，而同一时刻 HTTP /order/list 同页返回满 10 行。(2) 最初误判为 stdin 管道提前关闭竞态并改为 ProcessStartInfo 写 stdin；随后严格对照实验推翻该假设：ProcessStartInfo 写 stdin 版跑官方 L4 仍在随机页/游标深页/末页出现 3 次空 ids；在 -e 参数传 SQL 且 RedirectStandardInput=false（完全无 stdin）模式下跑 1000 次深分页，第 998 次仍出现 rawLen=0、exit=0、立即重查同 SQL 返回 10 行。(3) 开启隔离 MySQL general_log 证实异常线程确实收到完整正确 SQL（select id from o_order ... LIMIT 232183,10），期间无任何并发 o_order 写操作。(4) 决定性裁决：用 performance_schema.events_statements_summary_by_digest 对精确 digest（0b4306b6...）统计 1200 次查询，客户端观察到 5 次空 stdout，但服务端 deltaCountStar=1200、deltaRowsSent=12000（=1200×10，missingRows=0），证明服务端每次均完整发送 10 行，丢失发生在 mysql.exe 客户端 stdout 缓冲/退出刷新层。(5) 根因修复验证：加入 --unbuffered 强制 mysql 客户端每次输出立即 fflush 到 OS 管道后，同表同 SQL 分布连续 2000 次测试 0 异常（anomaliesSeen=0），而此前不加 --unbuffered 的同条件对照 3000 次中出现 7 次（5/1200 + 2/1800，若修复无效则 2000 次 0 异常的概率 <1%）。最终落盘改动（不修改任何 Check 名称、期望值、判定条件或业务断言，不触碰 evaluation/regression/ 目录）：三个评测脚本各自的本地 Invoke-Sql 均加 --unbuffered 参数，并保留 ProcessStartInfo 显式 UTF-8 stdin/stdout/stderr 编码与并发异步读取（确保中文 SQL 编码确定、stderr 不污染 stdout）；e2e-closure 与 concurrency-stress 对非零退出/超时显式抛错（比原先静默吞错更严格），pagination-benchmark 保持非抛出式 $script:lastSqlExitCode 记账以走完汇总与 BENCH 清理。
 
 ### BUG-126 Shopify 商品行、退款行和退款交易未续页
-- **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`working-tree`（2027-01-01）
+- **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`66371762e4e149b3f4f4828b474d031adfee72b8`（2027-01-01）
 - **症状**：内层连接有下一页时整单无法同步。
 - **触发条件**：仅获取首批节点，未按各自的游标续查。
 - **自动验证**：
@@ -1442,7 +1442,7 @@
 - **备注**：列表和详情按所属订单或退款 ID 续查，校验归属并在落库前合并全部节点。重复游标、超时或元数据缺失时中止整批。
 
 ### BUG-127 Shopify 退款缺少标识时可能覆盖其他订单退款
-- **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`working-tree`（2027-01-01）
+- **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`66371762e4e149b3f4f4828b474d031adfee72b8`（2027-01-01）
 - **症状**：同店铺同 SKU 的无标识退款可能共用售后单号。
 - **触发条件**：退款 ID 与 legacyResourceId 均缺失时使用固定占位符。
 - **自动验证**：
@@ -1450,7 +1450,7 @@
 - **备注**：保留有效的旧版 ID 回退。两种 ID 均无效时在写入前中止同步。
 
 ### BUG-128 Shopify 缺失分页元数据时误报全量成功
-- **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`working-tree`（2027-01-01）
+- **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`66371762e4e149b3f4f4828b474d031adfee72b8`（2027-01-01）
 - **症状**：残缺订单页可能被当作末页写入。
 - **触发条件**：未校验 pageInfo 和 hasNextPage 的存在性与类型。
 - **自动验证**：
