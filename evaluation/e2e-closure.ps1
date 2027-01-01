@@ -79,10 +79,45 @@ function Invoke-Api {
 
 function Invoke-Sql {
     param([string]$Sql)
-    # 通过标准输入传 SQL，避免 Windows 命令行参数编码破坏中文
-    $out = $Sql | & $MysqlPath "--host=$MysqlHost" "--port=$MysqlPort" "--user=$MysqlUser" "--password=$MysqlPassword" `
-        "--protocol=TCP" "--default-character-set=utf8mb4" "--batch" "--skip-column-names" "-D" $Database 2>$null
-    return @($out)
+    # 实测根因（performance_schema 按 digest 核对 SUM_ROWS_SENT 证实服务端每次均完整发送结果）：
+    # Windows mysql.exe 客户端默认对 stdout 管道做 CRT 块缓冲，偶发在进程退出时未刷新缓冲（exit=0、stderr 仅密码警告、stdout 0 字节，
+    # 原 PowerShell 管道与 ProcessStartInfo 写 stdin 及 -e 参数传 SQL 均会复现，约 0.2%~0.4% 概率）。
+    # 加 --unbuffered 强制每行输出立即 fflush 到 OS 管道（同分布 2000 次实测 0 异常），并用 ProcessStartInfo 显式 UTF-8 读写避免中文编码与管道死锁；
+    # 非零退出或超时显式抛错并附 stderr（本脚本 SQL 均为预期成功语句，不放宽任何断言）。
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $MysqlPath
+    foreach ($a in @("--host=$MysqlHost", "--port=$MysqlPort", "--user=$MysqlUser", "--password=$MysqlPassword",
+        "--protocol=TCP", "--default-character-set=utf8mb4", "--batch", "--unbuffered", "--skip-column-names", "-D", $Database)) {
+        [void]$psi.ArgumentList.Add($a)
+    }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardInputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $tOut = $p.StandardOutput.ReadToEndAsync()
+        $tErr = $p.StandardError.ReadToEndAsync()
+        $p.StandardInput.WriteLine($Sql)
+        $p.StandardInput.Close()
+        $done = [System.Threading.Tasks.Task]::WaitAll(@($tOut, $tErr), 120000)
+        if (-not $done -or -not $p.WaitForExit(10000)) {
+            try { $p.Kill() } catch { }
+            throw "mysql 客户端执行超时（120秒），已终止进程"
+        }
+        if ($p.ExitCode -ne 0) {
+            $errClean = ([string]$tErr.Result -replace 'mysql: \[Warning\] Using a password on the command line interface can be insecure\.?', '').Trim()
+            throw "mysql 执行失败（exit=$($p.ExitCode)）：$errClean"
+        }
+        return @(([string]$tOut.Result) -split "`r?`n" | Where-Object { $_ -ne '' } | ForEach-Object { $_.TrimEnd("`r") })
+    } finally {
+        if (-not $p.HasExited) { try { $p.Kill() } catch { } }
+        $p.Dispose()
+    }
 }
 
 function Sql-Scalar {

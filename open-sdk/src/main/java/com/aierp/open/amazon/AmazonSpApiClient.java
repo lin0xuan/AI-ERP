@@ -59,9 +59,24 @@ public class AmazonSpApiClient {
     /** Uses the current Orders API v2026-01-01. */
     public JSONObject searchOrders(String marketplaceId, String updatedAfter,
                                    String paginationToken, Integer maxResults) throws IOException {
+        return searchOrders(marketplaceId, updatedAfter, null, paginationToken, maxResults);
+    }
+
+    /**
+     * Orders v2026-01-01 searchOrders：支持 lastUpdatedAfter + 可选 lastUpdatedBefore(endTime) 与 paginationToken 翻页。
+     * 官方约束：提供 lastUpdatedBefore 时必须同时提供 lastUpdatedAfter；翻页时 marketplaceIds/时间范围等条件保持一致。
+     */
+    public JSONObject searchOrders(String marketplaceId, String updatedAfter, String updatedBefore,
+                                   String paginationToken, Integer maxResults) throws IOException {
         JSONObject query = new JSONObject();
         query.put("marketplaceIds", require(marketplaceId, "marketplaceId"));
-        if (updatedAfter != null && !updatedAfter.isBlank()) query.put("lastUpdatedAfter", updatedAfter);
+        boolean hasAfter = updatedAfter != null && !updatedAfter.isBlank();
+        boolean hasBefore = updatedBefore != null && !updatedBefore.isBlank();
+        if (hasBefore && !hasAfter) {
+            throw new IllegalArgumentException("Orders v2026-01-01 约束：提供 lastUpdatedBefore 时必须同时提供 lastUpdatedAfter");
+        }
+        if (hasAfter) query.put("lastUpdatedAfter", updatedAfter.trim());
+        if (hasBefore) query.put("lastUpdatedBefore", updatedBefore.trim());
         if (paginationToken != null && !paginationToken.isBlank()) query.put("paginationToken", paginationToken);
         query.put("maxResultsPerPage", maxResults == null ? 50 : Math.min(Math.max(maxResults, 1), 100));
         query.put("includedData", "FULFILLMENT,PROCEEDS,PROMOTION,CANCELLATION,PACKAGES,PAYMENT");

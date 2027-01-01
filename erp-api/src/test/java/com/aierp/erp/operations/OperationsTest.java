@@ -1,5 +1,6 @@
 package com.aierp.erp.operations;
 
+import com.aierp.common.BusinessConflictException;
 import com.aierp.service.foundation.StockLedgerService;
 import com.aierp.service.ErpPurchaseOrderService;
 import com.zaxxer.hikari.HikariDataSource;
@@ -84,6 +85,26 @@ class OperationsTest {
         assertThrows(IllegalArgumentException.class,()->stock.move(1,0,11,null,"lock","test","2","锁库"));
         stock.move(1,0,8,null,"lock","test","2","锁库");
         assertThrows(IllegalArgumentException.class,()->move(-3,null,"bad2"));
+    }
+    @Test void versionAndStockConflictsUseTypedBusinessConflictSubclass() {
+        // 乐观锁版本冲突与库存可用量冲突属于业务拒绝（子类同时兼容既有 IllegalArgumentException 断言），参数校验错误仍为普通 IllegalArgumentException
+        assertThrows(BusinessConflictException.class, () -> move(-11, null, "typed-insufficient"));
+        assertThrows(BusinessConflictException.class, () -> stock.move(1, 0, 11, null, "typed-lock", "test", "2", "锁库"));
+        var d = service.create(maker, draft("PURCHASE", 1, BigDecimal.ONE));
+        var submitted = act(maker, d, "submit");
+        IllegalArgumentException staleEx = assertThrows(BusinessConflictException.class, () ->
+                service.act(maker, submitted.get("id").toString(),
+                        new OperationsService.Action(n(d, "version"), "approve", "过期版本", null)));
+        assertTrue(staleEx.getMessage().contains("单据已变化"), "乐观锁冲突文案需保留可理解提示: " + staleEx.getMessage());
+        // 状态机当前状态不允许该操作同样属于业务状态冲突子类
+        IllegalArgumentException stateEx = assertThrows(BusinessConflictException.class, () ->
+                service.act(maker, submitted.get("id").toString(),
+                        new OperationsService.Action(n(submitted, "version"), "post", "未审批直接记账", null)));
+        assertTrue(stateEx.getMessage().length() > 0);
+        // 输入参数非法仍保持普通 IllegalArgumentException（由控制器映射 HTTP 400 参数错误）
+        IllegalArgumentException paramEx = assertThrows(IllegalArgumentException.class, () ->
+                service.act(maker, d.get("id").toString(), new OperationsService.Action(n(d, "version"), "approve", "", null)));
+        assertFalse(paramEx instanceof BusinessConflictException, "reason 为空属于参数校验错误，不得标成业务状态冲突");
     }
     @Test void concurrentIssuesCannotOversell() throws Exception {
         var executor=Executors.newFixedThreadPool(2);var start=new CountDownLatch(1);

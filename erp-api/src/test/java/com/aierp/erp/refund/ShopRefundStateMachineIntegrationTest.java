@@ -833,4 +833,77 @@ class ShopRefundStateMachineIntegrationTest {
         Integer refundsCount = jdbc.queryForObject("SELECT COUNT(*) FROM oms_shop_refund WHERE order_id='SO-MANUAL-2'", Integer.class);
         assertEquals(Integer.valueOf(0), refundsCount, "被拒绝的手动售后绝不能落库");
     }
+
+    @Test
+    void orderLevelAdjustmentRefundDoesNotHijackItemQuantityOrCloseOrder() {
+        seedShop(101L, 11L, 850);
+        // 购买 2 件（单价 50 元），仅 1 件发生部分退款 50 元，另有 10 元运费/订单级调整退款
+        seedOmsOrderAndItem(101L, 11L, 850, "SO-SHIP-ADJ", "SUB-501", "SKU-A", "PM-1", 2, 5000);
+        seedErpOrderAndItems(101L, 11L, 850, "SO-SHIP-ADJ", new String[]{"SUB-501"}, new int[]{2});
+
+        ShopRefund lineRefund = new ShopRefund();
+        lineRefund.setMerchantId(11L);
+        lineRefund.setShopId(101L);
+        lineRefund.setShopType(850);
+        lineRefund.setPlatformType("SHOPIFY");
+        lineRefund.setAfterId("R9001-7001");
+        lineRefund.setOrderId("SO-SHIP-ADJ");
+        lineRefund.setSubOrderId("SUB-501");
+        lineRefund.setSkuId("SKU-A");
+        lineRefund.setProductId("PM-1");
+        lineRefund.setCount(1);
+        lineRefund.setSellCount(1);
+        lineRefund.setOrderAmount(10000);
+        lineRefund.setRefundAmount(5000);
+        lineRefund.setStatus(4);
+        lineRefund.setRefundStatus(3);
+        lineRefund.setType(11);
+        lineRefund.setRefundPhase("AFTER_SALE");
+
+        ResultVo<Long> lineRes = shopRefundService.saveRefund(101L, lineRefund);
+        assertEquals(0, lineRes.getCode(), "行级退款保存失败: " + lineRes.getMsg());
+        Long lineId = lineRes.getData();
+
+        ShopRefund adjRefund = new ShopRefund();
+        adjRefund.setMerchantId(11L);
+        adjRefund.setShopId(101L);
+        adjRefund.setShopType(850);
+        adjRefund.setPlatformType("SHOPIFY");
+        adjRefund.setAfterId("R9001-adj");
+        adjRefund.setOrderId("SO-SHIP-ADJ");
+        adjRefund.setSubOrderId("ORDER-LEVEL");
+        adjRefund.setSkuId("");
+        adjRefund.setCount(0);
+        adjRefund.setSellCount(0);
+        adjRefund.setOrderAmount(11000);
+        adjRefund.setRefundAmount(1000);
+        adjRefund.setStatus(4);
+        adjRefund.setRefundStatus(3);
+        adjRefund.setType(11);
+        adjRefund.setRefundPhase("AFTER_SALE");
+
+        ResultVo<Long> adjRes = shopRefundService.saveRefund(101L, adjRefund);
+        assertEquals(0, adjRes.getCode(), "订单级调整退款保存失败: " + adjRes.getMsg());
+        Long adjId = adjRes.getData();
+
+        assertEquals("ORDER-LEVEL", jdbc.queryForObject("SELECT sub_order_id FROM oms_shop_refund WHERE id=?", String.class, adjId),
+                "订单级调整行显式指定了非子单标识时，绝不能被单行兜底逻辑强挂到第一条子单上");
+        String adjSku = jdbc.queryForObject("SELECT sku_id FROM oms_shop_refund WHERE id=?", String.class, adjId);
+        assertTrue(adjSku == null || adjSku.isEmpty(), "订单级调整行不得被改写为子单 SKU，实际=" + adjSku);
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject("SELECT `count` FROM oms_shop_refund WHERE id=?", Integer.class, adjId));
+        assertEquals(Integer.valueOf(1000), jdbc.queryForObject("SELECT refund_amount FROM oms_shop_refund WHERE id=?", Integer.class, adjId),
+                "调整行退款金额必须保持 10 元(1000 分)，不能被覆盖成订单或商品全额");
+
+        assertEquals(0, shopRefundIngress.shopRefundMessage(lineId).getCode());
+        assertEquals(0, shopRefundIngress.shopRefundMessage(adjId).getCode());
+
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject("SELECT refund_count FROM o_order_item WHERE sub_order_num='SUB-501' AND shop_id=101", Integer.class),
+                "订单级运费/调整行绝不能把子单已退数量从 1 抬高到 2");
+        assertNotEquals(4, itemRefundStatus("SUB-501", 101L),
+                "只退了 2 件中的 1 件商品，运费调整行绝不能把子单误判成全额退款完成(4)");
+        assertEquals(1, mainOrderStatus("SO-SHIP-ADJ", 101L),
+                "商品仅部分退款时主订单绝不能因运费调整行凑足数量而关闭为 13");
+        assertEquals(Integer.valueOf(2), jdbc.queryForObject("SELECT COUNT(*) FROM o_refund WHERE shop_id=101", Integer.class),
+                "商品退款行与订单级调整行都必须如实进入 ERP o_refund，合计 60 元账目不丢");
+    }
 }

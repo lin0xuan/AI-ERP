@@ -64,9 +64,43 @@ function Invoke-Api {
 
 function Invoke-Sql {
     param([string]$Sql)
-    $out = $Sql | & $MysqlPath "--host=$MysqlHost" "--port=$MysqlPort" "--user=$MysqlUser" "--password=$MysqlPassword" `
-        "--protocol=TCP" "--default-character-set=utf8mb4" "--batch" "--skip-column-names" "-D" $Database 2>$null
-    return @($out)
+    # mysql.exe 客户端在 Windows 默认块缓冲 stdout，偶发进程退出时未刷新导致 exit=0 但 stdout 空（服务端 SUM_ROWS_SENT 已完整发送）；
+    # 加 --unbuffered 强制逐行立即 fflush 到管道，并用 ProcessStartInfo 显式 UTF-8 读写、并发读 stdout/stderr 防死锁；
+    # 非零退出或超时显式抛错（本脚本 SQL 均为预期成功语句，不放宽任何断言）。
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $MysqlPath
+    foreach ($a in @("--host=$MysqlHost", "--port=$MysqlPort", "--user=$MysqlUser", "--password=$MysqlPassword",
+        "--protocol=TCP", "--default-character-set=utf8mb4", "--batch", "--unbuffered", "--skip-column-names", "-D", $Database)) {
+        [void]$psi.ArgumentList.Add($a)
+    }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardInputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $tOut = $p.StandardOutput.ReadToEndAsync()
+        $tErr = $p.StandardError.ReadToEndAsync()
+        $p.StandardInput.WriteLine($Sql)
+        $p.StandardInput.Close()
+        $done = [System.Threading.Tasks.Task]::WaitAll(@($tOut, $tErr), 120000)
+        if (-not $done -or -not $p.WaitForExit(10000)) {
+            try { $p.Kill() } catch { }
+            throw "mysql 客户端执行超时（120秒），已终止进程"
+        }
+        if ($p.ExitCode -ne 0) {
+            $errClean = ([string]$tErr.Result -replace 'mysql: \[Warning\] Using a password on the command line interface can be insecure\.?', '').Trim()
+            throw "mysql 执行失败（exit=$($p.ExitCode)）：$errClean"
+        }
+        return @(([string]$tOut.Result) -split "`r?`n" | Where-Object { $_ -ne '' } | ForEach-Object { $_.TrimEnd("`r") })
+    } finally {
+        if (-not $p.HasExited) { try { $p.Kill() } catch { } }
+        $p.Dispose()
+    }
 }
 function Sql-Scalar { param([string]$Sql) $rows = @(Invoke-Sql $Sql); if ($rows.Count -eq 0) { return "" }; return ([string]$rows[-1]).Trim() }
 function Sql-Exec { param([string]$Sql) [void](Invoke-Sql $Sql) }

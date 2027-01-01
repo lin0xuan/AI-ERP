@@ -1,6 +1,7 @@
 package com.aierp.erp.web;
 
 import com.aierp.common.AjaxResult;
+import com.aierp.common.BusinessConflictException;
 import com.aierp.common.ResultVoEnum;
 import com.aierp.common.ServiceException;
 import com.aierp.erp.operations.OperationsController;
@@ -294,6 +295,41 @@ class GlobalExceptionAndBusinessCodeTest {
         assertNotEquals(200, ((Number) body.get("code")).intValue());
         String msg = String.valueOf(body.get("msg"));
         assertFalse(msg.toLowerCase(Locale.ROOT).contains("sql") || msg.contains("sys_user"), "不能回显 SQL/异常原文: " + msg);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void operationsBusinessConflictMapsToHttp200Code2001WhilePlainIllegalArgumentStaysHttp400() throws Exception {
+        OperationsController controller = new OperationsController(mock(OperationsService.class));
+        org.springframework.web.method.annotation.ExceptionHandlerMethodResolver resolver =
+                new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(OperationsController.class);
+
+        BusinessConflictException biz = new BusinessConflictException("单据已变化，请刷新后重试");
+        Method bizMethod = resolver.resolveMethodByThrowable(biz);
+        assertNotNull(bizMethod, "必须能为 BusinessConflictException 找到 @ExceptionHandler 方法");
+        assertNotEquals("invalid", bizMethod.getName(), "业务状态冲突不得落入参数错误 invalid(IllegalArgumentException) 处理器");
+        Object bizOut = bizMethod.invoke(controller, biz);
+        assertInstanceOf(ResponseEntity.class, bizOut);
+        ResponseEntity<Object> bizEntity = (ResponseEntity<Object>) bizOut;
+        assertEquals(200, bizEntity.getStatusCode().value(), "并发乐观锁/库存不足等业务冲突按契约返回 HTTP 200 + code=2001");
+        assertInstanceOf(AjaxResult.class, bizEntity.getBody());
+        AjaxResult bizBody = (AjaxResult) bizEntity.getBody();
+        assertEquals(ResultVoEnum.API_FAIL.getIndex(), ((Number) bizBody.get("code")).intValue(), "业务拒绝码必须为 API_FAIL=2001");
+        assertEquals("单据已变化，请刷新后重试", bizBody.get("msg"), "业务冲突友好提示文案必须保留");
+
+        BusinessConflictException stockBiz = new BusinessConflictException("可用库存不足、解锁超量或数量超限");
+        Method stockMethod = resolver.resolveMethodByThrowable(stockBiz);
+        Object stockOut = stockMethod.invoke(controller, stockBiz);
+        ResponseEntity<Object> stockEntity = (ResponseEntity<Object>) stockOut;
+        assertEquals(200, stockEntity.getStatusCode().value());
+        assertEquals(ResultVoEnum.API_FAIL.getIndex(), ((Number) ((AjaxResult) stockEntity.getBody()).get("code")).intValue());
+
+        Method argMethod = resolver.resolveMethodByThrowable(new IllegalArgumentException("分页页码必须大于 0"));
+        assertEquals("invalid", argMethod.getName(), "普通 IllegalArgumentException 参数错误仍由 invalid 处理");
+        Object argOut = argMethod.invoke(controller, new IllegalArgumentException("分页页码必须大于 0"));
+        ResponseEntity<Object> argEntity = (ResponseEntity<Object>) argOut;
+        assertEquals(400, argEntity.getStatusCode().value(), "参数格式错误仍必须返回 HTTP 400（BUG-104 契约不回退）");
+        assertEquals(400, ((Number) ((AjaxResult) argEntity.getBody()).get("code")).intValue());
     }
 
     @Test

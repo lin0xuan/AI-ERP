@@ -39,13 +39,57 @@ public class ShopifyAdminClient {
         return graphql("query Shop { shop { id name myshopifyDomain currencyCode } }", new JSONObject());
     }
 
+    /**
+     * Shopify Admin GraphQL 2026-07 官方字段结构（已逐字段核对 shopify.dev 2026-07 schema）：
+     * - Order.refunds 返回普通列表 [Refund!]!（支持 first 截断，但没有 edges/nodes），退款行与退款交易才是 Connection；
+     * - 官方明确 Refund 对象存在不代表资金已退回，必须查询 Refund.transactions 的 kind/status/amountSet。
+     */
+    private static final String ORDER_FIELDS =
+            "id name createdAt updatedAt cancelledAt displayFinancialStatus displayFulfillmentStatus email currencyCode "
+                    + "totalPriceSet{shopMoney{amount currencyCode}} subtotalPriceSet{shopMoney{amount currencyCode}} "
+                    + "totalShippingPriceSet{shopMoney{amount currencyCode}} "
+                    + "shippingAddress{name phone address1 address2 city province provinceCode zip country countryCodeV2} "
+                    + "lineItems(first:250){nodes{id name title sku quantity originalUnitPriceSet{shopMoney{amount currencyCode}} "
+                    + "variant{id sku image{url}} product{id}} pageInfo{hasNextPage endCursor}} "
+                    + "refunds(first:250){id legacyResourceId createdAt processedAt updatedAt note "
+                    + "totalRefundedSet{shopMoney{amount currencyCode}} "
+                    + "refundLineItems(first:250){nodes{id quantity restocked priceSet{shopMoney{amount currencyCode}} "
+                    + "subtotalSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} "
+                    + "lineItem{id sku variant{id sku}}} pageInfo{hasNextPage endCursor}} "
+                    + "transactions(first:250){nodes{id kind status amountSet{shopMoney{amount currencyCode}}} pageInfo{hasNextPage endCursor}}}";
+
     public JSONObject orders(String updatedAt, String cursor, Integer first) throws IOException {
-        String query = "query Orders($first:Int!,$after:String,$query:String){orders(first:$first,after:$after,query:$query,sortKey:UPDATED_AT){edges{cursor node{id name createdAt updatedAt displayFinancialStatus displayFulfillmentStatus email currencyCode totalPriceSet{shopMoney{amount currencyCode}} subtotalPriceSet{shopMoney{amount currencyCode}} totalShippingPriceSet{shopMoney{amount currencyCode}} shippingAddress{name phone address1 address2 city province provinceCode zip country countryCodeV2} lineItems(first:100){nodes{id name title sku quantity originalUnitPriceSet{shopMoney{amount currencyCode}} variant{id sku image{url}} product{id}}}}}pageInfo{hasNextPage endCursor}}}";
+        return orders(updatedAt, null, cursor, first);
+    }
+
+    public JSONObject orders(String updatedAt, String updatedBefore, String cursor, Integer first) throws IOException {
+        String query = "query Orders($first:Int!,$after:String,$query:String){orders(first:$first,after:$after,query:$query,sortKey:UPDATED_AT){"
+                + "edges{cursor node{" + ORDER_FIELDS + "}} pageInfo{hasNextPage endCursor}}}";
+        String filter = null;
+        if (updatedAt != null && !updatedAt.isBlank()) {
+            filter = "updated_at:>='" + updatedAt.trim() + "'";
+            if (updatedBefore != null && !updatedBefore.isBlank()) {
+                filter = filter + " updated_at:<='" + updatedBefore.trim() + "'";
+            }
+        } else if (updatedBefore != null && !updatedBefore.isBlank()) {
+            filter = "updated_at:<='" + updatedBefore.trim() + "'";
+        }
         JSONObject vars = new JSONObject();
-        vars.put("first", first == null ? 50 : Math.min(Math.max(first, 1), 100));
+        vars.put("first", first == null ? 50 : Math.min(Math.max(first, 1), 250));
         vars.put("after", blankToNull(cursor));
-        vars.put("query", updatedAt == null || updatedAt.isBlank() ? null : "updated_at:>='" + updatedAt + "'");
+        vars.put("query", filter);
         return graphql(query, vars);
+    }
+
+    /** 按订单 ID（数字尾号或完整 GID）精确查询单个订单；不存在时返回 null。 */
+    public JSONObject order(String orderId) throws IOException {
+        if (orderId == null || orderId.isBlank()) throw new IllegalArgumentException("orderId不能为空");
+        String query = "query OrderById($id:ID!){order(id:$id){" + ORDER_FIELDS + "}}";
+        JSONObject vars = new JSONObject();
+        vars.put("id", gid("Order", orderId.trim()));
+        JSONObject response = graphql(query, vars);
+        JSONObject data = response == null ? null : response.getJSONObject("data");
+        return data == null ? null : data.getJSONObject("order");
     }
 
     public JSONObject products(String cursor, Integer first) throws IOException {

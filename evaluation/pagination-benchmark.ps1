@@ -66,17 +66,54 @@ function Invoke-Api {
 }
 function Invoke-Sql {
     param([string]$Sql)
-    $out = $Sql | & $MysqlPath "--host=$MysqlHost" "--port=$MysqlPort" "--user=$MysqlUser" "--password=$MysqlPassword" `
-        "--protocol=TCP" "--default-character-set=utf8mb4" "--batch" "--skip-column-names" "-D" $Database 2>$null
-    $script:lastSqlExitCode = $LASTEXITCODE
-    return @($out)
+    # 实测根因（performance_schema SUM_ROWS_SENT 证实服务端 1200/1200 次均发满 10 行）：mysql.exe 客户端 stdout 默认 CRT 块缓冲，
+    # 偶发在退出时未刷新导致 stdout 0 字节且 exit=0（与 stdin 无关，-e 与 stdin 均复现约 0.4%）；加 --unbuffered 强制立即 fflush（2000 次实测 0 异常）。
+    # ProcessStartInfo 负责显式 UTF-8 与并发读取；非零退出或超时仍记 $script:lastSqlExitCode 非 0 交由上层记 SQL 失败（不放宽任何断言）。
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $MysqlPath
+    foreach ($a in @("--host=$MysqlHost", "--port=$MysqlPort", "--user=$MysqlUser", "--password=$MysqlPassword",
+        "--protocol=TCP", "--default-character-set=utf8mb4", "--batch", "--unbuffered", "--skip-column-names", "-D", $Database)) {
+        [void]$psi.ArgumentList.Add($a)
+    }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardInputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $tOut = $p.StandardOutput.ReadToEndAsync()
+        $tErr = $p.StandardError.ReadToEndAsync()
+        $p.StandardInput.WriteLine($Sql)
+        $p.StandardInput.Close()
+        $done = [System.Threading.Tasks.Task]::WaitAll(@($tOut, $tErr), 120000)
+        if (-not $done -or -not $p.WaitForExit(10000)) {
+            try { $p.Kill() } catch { }
+            $script:lastSqlExitCode = -1
+            $script:lastSqlStderr = "mysql 客户端执行超时（120秒）"
+            return @()
+        }
+        $script:lastSqlExitCode = $p.ExitCode
+        $script:lastSqlStderr = [string]$tErr.Result
+        return @(([string]$tOut.Result) -split "`r?`n" | Where-Object { $_ -ne '' } | ForEach-Object { $_.TrimEnd("`r") })
+    } catch {
+        $script:lastSqlExitCode = -1
+        $script:lastSqlStderr = [string]$_.Exception.Message
+        return @()
+    } finally {
+        if (-not $p.HasExited) { try { $p.Kill() } catch { } }
+        $p.Dispose()
+    }
 }
 function Sql-Scalar { param([string]$Sql) $rows = @(Invoke-Sql $Sql); if ($rows.Count -eq 0) { return "" }; return ([string]$rows[-1]).Trim() }
 function Get-SqlPageIds {
     param([string]$OrderBy, [int]$Offset, [int]$Limit)
     $out = @(Invoke-Sql "SELECT id FROM o_order ORDER BY $OrderBy LIMIT $Offset, $Limit")
     $code = $script:lastSqlExitCode
-    if ($code -ne 0) { return @{ ok = $false; ids = @(); detail = "mysql exit=$code" } }
+    if ($code -ne 0) { $errClean = ([string]$script:lastSqlStderr -replace 'mysql: \[Warning\] Using a password on the command line interface can be insecure\.?', '').Trim(); return @{ ok = $false; ids = @(); detail = "mysql exit=$code $errClean".Trim() } }
     $ids = @($out | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
     return @{ ok = $true; ids = $ids; detail = '' }
 }

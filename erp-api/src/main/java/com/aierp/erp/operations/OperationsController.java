@@ -34,6 +34,12 @@ public class OperationsController {
     @GetMapping("/audit") public AjaxResult audit(@RequestParam(defaultValue="1") int page) {return AjaxResult.success(service.configurationAudit(actor(),page));}
     @GetMapping("/master") public AjaxResult master(@RequestParam String kind,@RequestParam long recordId) {return AjaxResult.success(service.master(actor(),kind,recordId));}
     @PutMapping("/master") public AjaxResult master(@RequestBody OperationsService.Master body) {service.saveMaster(actor(),body);return AjaxResult.success();}
+    @ExceptionHandler(com.aierp.common.BusinessConflictException.class) public org.springframework.http.ResponseEntity<AjaxResult> conflict(com.aierp.common.BusinessConflictException ex) {
+        // 乐观锁版本/单据状态机/库存可用量冲突属于业务拒绝：HTTP 200 + code=2001（与 request.ts 业务提示及压测契约一致）；
+        // 普通 IllegalArgumentException 参数格式错误仍走 invalid 返回 HTTP 400（BUG-104 契约保持不变）。
+        return org.springframework.http.ResponseEntity.ok(AjaxResult.error(
+                com.aierp.erp.config.GlobalExceptionHandler.safeClientMessage(ex.getMessage(), "业务状态已变化或库存不足，请刷新后重试")));
+    }
     @ExceptionHandler(IllegalArgumentException.class) public org.springframework.http.ResponseEntity<AjaxResult> invalid(IllegalArgumentException ex) {
         return org.springframework.http.ResponseEntity.badRequest().body(AjaxResult.error(com.aierp.enums.HttpStatus.BAD_REQUEST,
                 com.aierp.erp.config.GlobalExceptionHandler.safeClientMessage(ex.getMessage(), "请求参数不合法")));

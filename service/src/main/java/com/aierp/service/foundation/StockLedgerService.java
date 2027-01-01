@@ -58,7 +58,7 @@ public class StockLedgerService implements InitializingBean {
                 throw new IllegalArgumentException("库存与账本不一致，存在未记账变动，请核对来源");
             long after=Math.addExact(qty,delta),afterLocked=Math.addExact(locked,lockedDelta);
             if(after<0 || afterLocked<0 || afterLocked>after || after>Integer.MAX_VALUE)
-                throw new IllegalArgumentException("可用库存不足、解锁超量或数量超限");
+                throw new com.aierp.common.BusinessConflictException("可用库存不足、解锁超量或数量超限");
             BigDecimal value=decimal(balance,"stock_value"),change=null;
             if(qty==0 && value==null) value=BigDecimal.ZERO;
             if(incomingValue!=null && (incomingValue.signum()<0 || incomingValue.precision()>24 || incomingValue.scale()>6))

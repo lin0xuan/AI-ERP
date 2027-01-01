@@ -131,4 +131,58 @@ class ShopifyAdminClientContractTest {
         assertThrows(IllegalArgumentException.class, () -> new ShopifyAdminClient("evil.example.com", "tok", "2026-07"));
         assertThrows(IllegalArgumentException.class, () -> new ShopifyAdminClient("shop.myshopify.com.evil.com", "tok", "2026-07"));
     }
+
+    @Test
+    void ordersPassesBothStartAndEndUpdatedAtFiltersAndCursorWithOfficialRefundSelection() throws Exception {
+        StubGraphqlClient client = new StubGraphqlClient("2026-07", parse(
+                "{\"data\":{\"orders\":{\"edges\":[],\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null}}}}"));
+
+        JSONObject page = client.orders("2024-12-25T00:00:00Z", "2024-12-26T00:00:00Z", "CURSOR-1", 50);
+
+        assertNotNull(page);
+        assertEquals("CURSOR-1", client.lastVariables.getString("after"));
+        assertEquals(Integer.valueOf(50), client.lastVariables.getInteger("first"));
+        String queryFilter = client.lastVariables.getString("query");
+        assertNotNull(queryFilter);
+        assertTrue(queryFilter.contains("updated_at:>='2024-12-25T00:00:00Z'"), "开始时间必须参与过滤: " + queryFilter);
+        assertTrue(queryFilter.contains("updated_at:<='2024-12-26T00:00:00Z'"), "结束时间必须参与过滤: " + queryFilter);
+
+        String gql = client.lastQuery.replaceAll("\\s+", "");
+        assertTrue(gql.contains("pageInfo{hasNextPage"), "必须查询游标分页 pageInfo");
+        assertTrue(gql.contains("cancelledAt"), "必须查询 cancelledAt 以区分取消与退款");
+        assertTrue(gql.contains("refunds(first:"), "必须查询 Shopify 退款单明细");
+        assertFalse(gql.matches("(?s).*refunds\\(first:[^)]*\\)\\{nodes.*"),
+                "官方 Order.refunds 返回普通列表 [Refund!]!，不能按 Connection 查询 nodes: " + gql);
+        assertTrue(gql.contains("refundLineItems(first:"), "必须查询退款行项目");
+        assertTrue(gql.contains("subtotalSet") && gql.contains("totalTaxSet"), "退款行必须包含小计与税额以核算真实行退款金额");
+        assertTrue(gql.contains("transactions(first:") && gql.contains("amountSet") && gql.contains("kind") && gql.contains("status"),
+                "必须查询退款交易 kind/status/amountSet 以确认资金是否真实退回");
+
+        // 原有 3 参数签名兼容：不传 endTime 时不得拼接上界过滤
+        client.orders("2024-12-25T00:00:00Z", null, 50);
+        assertNotNull(client.lastVariables.getString("query"));
+        assertFalse(client.lastVariables.getString("query").contains("updated_at:<="), "未传 endTime 时不应拼接上界条件");
+        assertNull(client.lastVariables.get("after"), "未传游标时 after 应为 null");
+    }
+
+    @Test
+    void orderByIdQueriesSpecificOrderGidWithRefundFields() throws Exception {
+        StubGraphqlClient client = new StubGraphqlClient("2026-07", parse(
+                "{\"data\":{\"order\":{\"id\":\"gid://shopify/Order/555666\",\"name\":\"#1055\"}}}"));
+
+        JSONObject order = client.order("555666");
+
+        assertNotNull(order);
+        assertEquals("gid://shopify/Order/555666", order.getString("id"));
+        assertEquals("gid://shopify/Order/555666", client.lastVariables.getString("id"), "数字订单号应归一化为 Shopify 订单 GID");
+        String gql = client.lastQuery.replaceAll("\\s+", "");
+        assertTrue(gql.contains("order(id:$id)"), "必须按 order(id:) 精确查询指定订单: " + gql);
+        assertTrue(gql.contains("refunds(first:") && gql.contains("transactions(first:"), "指定订单查询同样要带退款明细");
+
+        client.order("gid://shopify/Order/777888");
+        assertEquals("gid://shopify/Order/777888", client.lastVariables.getString("id"), "传入完整 GID 时不得二次拼接");
+
+        StubGraphqlClient missingClient = new StubGraphqlClient("2026-07", parse("{\"data\":{\"order\":null}}"));
+        assertNull(missingClient.order("999999"), "Shopify 返回 data.order=null 时 order() 应返回 null 而非伪造空对象");
+    }
 }

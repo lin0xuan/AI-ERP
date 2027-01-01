@@ -133,7 +133,7 @@ public class OperationsService {
         actor.require("read");text(a.reason(),500);
         return tx.execute(status -> {
             var d=document(id,true);checkScope(actor,d);
-            if(n(d,"version")!=a.version()) throw new IllegalArgumentException("单据已变化，请刷新后重试");
+            if(n(d,"version")!=a.version()) throw new com.aierp.common.BusinessConflictException("单据已变化，请刷新后重试");
             String state=d.get("state").toString(),kind=d.get("kind").toString(),next=state;
             switch(a.action()) {
                 case "submit" -> {
@@ -145,7 +145,7 @@ public class OperationsService {
                     next="PENDING";
                 }
                 case "approve" -> {
-                    if(!Set.of("PENDING","PENDING_SECOND").contains(state)) throw new IllegalArgumentException("当前单据不在审批中");
+                    if(!Set.of("PENDING","PENDING_SECOND").contains(state)) throw new com.aierp.common.BusinessConflictException("当前单据不在审批中");
                     String permission=d.get(state.equals("PENDING")?"first_permission":"second_permission").toString();
                     if(!actor.admin() && !actor.permissions().contains(permission)) throw new AccessDeniedException("缺少审批权限："+permission);
                     if(actor.id()==n(d,"created_by") || actor.id()==n(d,"first_approver")) throw new IllegalArgumentException("制单人、一级审批人与二级审批人必须分离");
@@ -153,7 +153,7 @@ public class OperationsService {
                     next=state.equals("PENDING") && d.get("second_permission")!=null?"PENDING_SECOND":"APPROVED";
                 }
                 case "reject" -> {
-                    if(!Set.of("PENDING","PENDING_SECOND").contains(state)) throw new IllegalArgumentException("当前单据不在审批中");
+                    if(!Set.of("PENDING","PENDING_SECOND").contains(state)) throw new com.aierp.common.BusinessConflictException("当前单据不在审批中");
                     Object permission=d.get(state.equals("PENDING")?"first_permission":"second_permission");
                     if(!actor.admin() && !actor.permissions().contains(permission)) throw new AccessDeniedException("没有驳回权限");
                     next="REJECTED";
@@ -162,9 +162,9 @@ public class OperationsService {
                 case "receive" -> {
                     actor.require("post");state(state,"POSTED");if(!kind.equals("PURCHASE")) throw new IllegalArgumentException("仅采购单可收货");
                     long qty=a.quantity()==null?0:a.quantity();long received=n(d,"received_quantity");
-                    if(qty<=0 || qty>n(d,"quantity")-received) throw new IllegalArgumentException("收货数量超过剩余采购量");
+                    if(qty<=0 || qty>n(d,"quantity")-received) throw new com.aierp.common.BusinessConflictException("收货数量超过剩余采购量");
                     var po=jdbc.queryForMap("SELECT * FROM erp_purchase_order WHERE id=? FOR UPDATE",n(d,"purchase_id"));
-                    if(n(po,"status")==99 || n(po,"status")==3) throw new IllegalArgumentException("采购单已取消或已由其他流程完成入库");
+                    if(n(po,"status")==99 || n(po,"status")==3) throw new com.aierp.common.BusinessConflictException("采购单已取消或已由其他流程完成入库");
                     BigDecimal total=decimal(d,"unit_cost").multiply(BigDecimal.valueOf(qty));
                     BigDecimal freight=decimal(d,"extra_cost").multiply(BigDecimal.valueOf(qty)).divide(BigDecimal.valueOf(n(d,"quantity")),6,RoundingMode.HALF_UP);
                     if(received+qty==n(d,"quantity")) {
@@ -178,12 +178,12 @@ public class OperationsService {
                 }
                 case "cancel" -> {
                     actor.require("write");
-                    if(Set.of("CANCELLED","REJECTED").contains(state)) throw new IllegalArgumentException("单据已经结束");
+                    if(Set.of("CANCELLED","REJECTED").contains(state)) throw new com.aierp.common.BusinessConflictException("单据已经结束");
                     if(state.equals("POSTED")) {
                         actor.require("post");
                         if(kind.equals("PURCHASE")) {
                             if(n(d,"received_quantity")!=0 || jdbc.update("UPDATE erp_purchase_order SET status=99 WHERE id=? AND status=1",n(d,"purchase_id"))!=1)
-                                throw new IllegalArgumentException("采购单已履行，不能直接取消");
+                                throw new com.aierp.common.BusinessConflictException("采购单已履行，不能直接取消");
                         } else {
                             if(kind.equals("TRANSFER")) {checkScope(actor,stock.inventory(n(d,"target_inventory_id")));stock.reverse(id+":target",Long.toString(actor.id()),a.reason());}
                             stock.reverse(id,Long.toString(actor.id()),a.reason());
@@ -363,7 +363,7 @@ public class OperationsService {
         admin(actor);return jdbc.queryForList("SELECT * FROM ef_audit WHERE action IN ('GRANT','POLICY','FIELD','REORDER','MASTER') ORDER BY created_at DESC LIMIT 50 OFFSET ?",offset(page));
     }
     private void audit(String id,String action,Actor actor,String detail) {jdbc.update("INSERT INTO ef_audit VALUES(?,?,?,?,?,?)",UUID.randomUUID().toString(),id,action,actor.id(),System.currentTimeMillis(),detail);}
-    private static void state(String current,String expected) {if(!current.equals(expected)) throw new IllegalArgumentException("当前状态不能执行此操作");}
+    private static void state(String current,String expected) {if(!current.equals(expected)) throw new com.aierp.common.BusinessConflictException("当前状态不能执行此操作");}
     private static void admin(Actor actor) {if(!actor.admin()) throw new AccessDeniedException("仅管理员可维护配置与数据授权");}
     private static void text(String v,int max) {if(v==null || v.isBlank() || v.length()>max) throw new IllegalArgumentException("必填字段为空或超长");}
     private static void money(BigDecimal v,int scale) {if(v==null || v.signum()<0 || v.stripTrailingZeros().scale()>scale || v.compareTo(new BigDecimal("99999999"))>0) throw new IllegalArgumentException("金额/数值无效或超限");}

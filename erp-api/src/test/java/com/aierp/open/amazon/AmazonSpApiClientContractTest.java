@@ -217,4 +217,64 @@ class AmazonSpApiClientContractTest {
         assertEquals("/listings/2021-08-01/items/SELLER1/ABC%2FRED", serverPaths.get(0),
                 "SKU 含 / 时发往 Amazon 的真实 HTTP 路径必须把斜杠作为 SKU 的一部分编码为 %2F，不能截断 SKU");
     }
+
+    @Test
+    void searchOrdersV2026SendsLastUpdatedBeforeAndPaginationTokenOverHttp() throws Exception {
+        stubResponseBody = "{\"orders\":[],\"pagination\":{}}";
+        stubStatusCode = 200;
+        String clientId = "cid-orders-" + UUID.randomUUID();
+        String refreshToken = "rt-orders-" + UUID.randomUUID();
+        AmazonSpApiClient client = new AmazonSpApiClient(AmazonSpApiClient.ENDPOINT_NA, clientId, "secret", refreshToken);
+        seedTokenCache(clientId, refreshToken, "Atza|orders-loopback-token");
+        setField(client, "endpoint", serverBase);
+
+        JSONObject result = client.searchOrders("ATVPDKIKX0DER", "2024-12-25T00:00:00Z", "2024-12-26T00:00:00Z", "tok-2", 50);
+
+        assertNotNull(result);
+        assertEquals(List.of("GET"), serverMethods, "searchOrders 必须发送真实 HTTP GET");
+        assertEquals(List.of("/orders/2026-01-01/orders"), serverPaths);
+        String rawQuery = serverQueries.get(0);
+        assertEquals("2024-12-25T00:00:00Z", queryParam(rawQuery, "lastUpdatedAfter"));
+        assertEquals("2024-12-26T00:00:00Z", queryParam(rawQuery, "lastUpdatedBefore"), "endTime 必须经 lastUpdatedBefore 传给 Amazon");
+        assertEquals("tok-2", queryParam(rawQuery, "paginationToken"), "下一页游标必须以官方 paginationToken 参数传递");
+        assertEquals("50", queryParam(rawQuery, "maxResultsPerPage"));
+        String included = queryParam(rawQuery, "includedData");
+        assertNotNull(included);
+        assertTrue(included.contains("CANCELLATION") && included.contains("PAYMENT"));
+    }
+
+    @Test
+    void searchOrdersLegacyFourArgOverloadOmitsLastUpdatedBeforeAndRejectsBeforeWithoutAfter() throws Exception {
+        stubResponseBody = "{\"orders\":[]}";
+        stubStatusCode = 200;
+        String clientId = "cid-orders-legacy-" + UUID.randomUUID();
+        String refreshToken = "rt-orders-legacy-" + UUID.randomUUID();
+        AmazonSpApiClient client = new AmazonSpApiClient(AmazonSpApiClient.ENDPOINT_NA, clientId, "secret", refreshToken);
+        seedTokenCache(clientId, refreshToken, "Atza|orders-legacy-token");
+        setField(client, "endpoint", serverBase);
+
+        client.searchOrders("ATVPDKIKX0DER", "2024-12-25T00:00:00Z", null, 50);
+
+        assertEquals(1, serverQueries.size());
+        assertEquals("2024-12-25T00:00:00Z", queryParam(serverQueries.get(0), "lastUpdatedAfter"));
+        assertNull(queryParam(serverQueries.get(0), "lastUpdatedBefore"), "未传 endTime 时兼容重载不得带 lastUpdatedBefore");
+
+        assertThrows(IllegalArgumentException.class, () -> client.searchOrders(
+                "ATVPDKIKX0DER", null, "2024-12-26T00:00:00Z", null, 50),
+                "官方约束：提供 lastUpdatedBefore 时必须同时提供 lastUpdatedAfter");
+        assertEquals(1, serverPaths.size(), "参数不合法时必须在本地拒绝，不得向平台发送无效请求");
+    }
+
+    private static String queryParam(String rawQuery, String key) {
+        if (rawQuery == null || rawQuery.isEmpty()) return null;
+        for (String pair : rawQuery.split("&")) {
+            int eq = pair.indexOf('=');
+            String k = eq >= 0 ? pair.substring(0, eq) : pair;
+            String v = eq >= 0 ? pair.substring(eq + 1) : "";
+            if (java.net.URLDecoder.decode(k, StandardCharsets.UTF_8).equals(key)) {
+                return java.net.URLDecoder.decode(v, StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
 }

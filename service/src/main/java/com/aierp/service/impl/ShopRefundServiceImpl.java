@@ -212,7 +212,11 @@ public class ShopRefundServiceImpl extends ServiceImpl<ShopRefundMapper, ShopRef
                 }
             }
         }
-        return candidates.size() == 1 ? candidates.get(0) : null;
+        // 仅在调用方未显式指定 subOrderId 时才允许单行兜底；已指定非子单标识(如 ORDER-LEVEL 运费/差额调整行)时不得强挂子单
+        if (!StringUtils.hasText(refund.getSubOrderId()) && candidates.size() == 1) {
+            return candidates.get(0);
+        }
+        return null;
     }
 
     private void enrichFromMatched(ShopOrderItem item, ShopOrder order, ShopRefund refund) {
