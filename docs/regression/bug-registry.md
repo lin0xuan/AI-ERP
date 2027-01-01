@@ -3,7 +3,7 @@
 > 本文件由 `evaluation/regression/render-registry.ps1` 根据 `docs/regression/bug-registry.json` 自动生成，请勿手工编辑。
 > 新增/修改 Bug 登记后运行：`pwsh -NoProfile -File evaluation/regression/render-registry.ps1`
 
-> 数据更新：2027-01-01 ｜ 共 **128** 条（L1=118、L3=7、L4=1、L5=2） ｜ 登记断言 **492** 条
+> 数据更新：2027-01-01 ｜ 共 **128** 条（L1=118、L3=7、L4=1、L5=2） ｜ 登记断言 **497** 条
 
 ## 分级与触发
 
@@ -146,9 +146,9 @@
 | BUG-123 | 跨境订单分页完整性、endTime 过滤、零订单与指定订单详情（评审复查 P1 漏单/误拉单） | Amazon/Shopify 拉单只拉第一页 50 条且游标传 null、endTime 未传给平台、合法 0 订单判失败；分页中途限流/重复游标无护栏；Shopify pullOrderDetail 忽略 orderId 重拉近 7 天首页；Amazon getOrder 无有效订单对象时可能写合成单；ResultVo.success 导致 msg 恒为 SUCCESS | 时间窗口内订单超过 50 条需要翻页、指定 startTime/endTime 过滤拉单、窗口内合法 0 订单、第 2 页发生 429 限流/超时、平台返回重复 endCursor/nextToken 或 hasNextPage=true 但 endCursor 缺失、endTime 早于 startTime 或 Amazon endTime 距当前不足 2 分钟、调用 pullOrderDetail 指定 Shopify 订单号或 Amazon getOrder 返回 {} / {'order':null} / {'order':{}} 时。 | `9055b6588e7721734e85cd745360b3ddd53f044a` (2027-01-01) | L1 | CrossBorderPullContractTest.java（6）；AmazonSpApiClientContractTest.java（2）；ShopifyAdminClientContractTest.java | 已覆盖 |
 | BUG-124 | 业务工作台并发业务拒绝与参数错误响应契约（补跑最新 L4 发现） | 7d3de45 将 OperationsController.invalid 统一改为 HTTP 400 后，乐观锁版本冲突/状态机拒绝/库存不足仍抛泛化 IllegalArgumentException 被一并映射为 HTTP 400(code=400)，破坏业务拒绝 HTTP 200+code=2001 与压测契约的约定 | 提交版本 7d3de45（BUG-104）之后调用 POST /api/erp-api/operations/documents/{id}/actions 或 /documents 触发乐观锁版本不一致（单据已变化）、状态机当前状态冲突或库存可用量不足时：OperationsService.act 第 136 行与 state()、StockLedgerService.move 第 61 行仍抛普通 IllegalArgumentException，落入 OperationsController.invalid(IllegalArgumentException) 返回 HTTP 400 code=400；而 BUG-104 设计说明与 GlobalExceptionAndBusinessCodeTest 明确约定业务异常拒绝走 HTTP 200+code=2001 供 request.ts 业务分支与 L3/L4 压测契约消费。因 7d3de45 后只跑了 L1/L2/L3/L5 未跑 L4（最新 L4 停在 12-20），该契约断裂未被发现。 | `9055b6588e7721734e85cd745360b3ddd53f044a` (2027-01-01) | L1 | OperationsTest.java；GlobalExceptionAndBusinessCodeTest.java | 已覆盖 |
 | BUG-125 | 评测脚本 MySQL 子进程 SQL 传输可靠性（隔离 L4/E2E 偶发假失败根因） | Windows mysql.exe 客户端 stdout 默认 CRT 块缓冲偶发在进程退出时未刷新（exit=0 但 stdout 为空），导致 e2e-closure 审批人 userId=0 连锁失败与百万分页独立 SQL 空列表误报 | Windows mysql 8.4.11 客户端 mysql.exe 的 stdout 在被重定向到管道（PowerShell 捕获 $out 或 ProcessStartInfo 重定向）时默认使用 CRT 块缓冲。实测在约 0.2%~0.4% 调用中出现：MySQL 服务端已正常执行并把全部结果行发给客户端（performance_schema 按 digest 统计 SUM_ROWS_SENT 一条不少），但 mysql.exe 进程退出时用户态缓冲未写入 stdout 管道，表现为 ExitCode=0、stderr 仅有常规密码 warning、stdout 原始长度=0。该现象与原 PowerShell 原生管道 $Sql \| & mysql.exe、ProcessStartInfo 显式写 StandardInput、以及完全禁用 stdin 用 -e 参数传纯 ASCII SQL 三种方式都无关（三者均复现）。e2e-closure 的 Invoke-Sql 原先用 2>$null 且不检查退出码，一旦某次 SELECT id 返回空 stdout，Sql-Scalar 返回空串经数值转换变成 0，请求携带 userId=0 被后端以 HTTP 400 拒绝（即此前 L4 偶发 g1=-1 且注入调试行改变时序后就通过的现象）；pagination-benchmark 的 Get-SqlPageIds 在 code=0 且 ids 为空时返回 ok=true，随后 Compare-OrderPageIds 报“独立 SQL 未返回期望订单 ID，无法确认分页数据”。 | `9055b6588e7721734e85cd745360b3ddd53f044a` (2027-01-01) | L1 | e2e-closure.ps1 静态片段；concurrency-stress.ps1 静态片段；pagination-benchmark.ps1 静态片段 | 已覆盖 |
-| BUG-126 | 跨境电商/Shopify | Shopify 商品行、退款行和退款交易未续页 | 仅获取首批节点，未按各自的游标续查。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java（2） | 已覆盖 |
+| BUG-126 | 跨境电商/Shopify | Shopify 商品行、退款行和退款交易未续页 | 仅获取首批节点，未按各自的游标续查。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java（4） | 已覆盖 |
 | BUG-127 | 跨境电商/Shopify | Shopify 退款缺少标识时可能覆盖其他订单退款 | 退款 ID 与 legacyResourceId 均缺失时使用固定占位符。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java | 已覆盖 |
-| BUG-128 | 跨境电商/Shopify | Shopify 缺失分页元数据时误报全量成功 | 未校验 pageInfo 和 hasNextPage 的存在性与类型。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java（2） | 已覆盖 |
+| BUG-128 | 跨境电商/Shopify | Shopify 缺失分页元数据时误报全量成功 | 未校验 pageInfo 和 hasNextPage 的存在性与类型。 | `66371762e4e149b3f4f4828b474d031adfee72b8` (2027-01-01) | L1 | CrossBorderPullContractTest.java（5） | 已覆盖 |
 
 ## 断言明细
 
@@ -1439,7 +1439,9 @@
 - **自动验证**：
   - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#followsNestedShopifyPagesForListAndDetail`
   - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#abortsWholeBatchOnBrokenNestedContinuation`
-- **备注**：列表和详情按所属订单或退款 ID 续查，校验归属并在落库前合并全部节点。重复游标、超时或元数据缺失时中止整批。
+  - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#followsThreePagesForEveryNestedConnection`
+  - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#rejectsNestedPagesFromDifferentOrdersOrRefunds`
+- **备注**：列表和详情按所属订单或退款 ID 续查，校验归属并在落库前合并全部节点。重复游标、超时或元数据缺失时中止整批。三类连接分别连续翻至第三页，核对游标、子单归属和实退金额。续页返回其他订单或退款的 ID 时整批不写入。
 
 ### BUG-127 Shopify 退款缺少标识时可能覆盖其他订单退款
 - **模块**：跨境电商/Shopify ｜ **级别**：L1 ｜ **修复**：`66371762e4e149b3f4f4828b474d031adfee72b8`（2027-01-01）
@@ -1456,7 +1458,10 @@
 - **自动验证**：
   - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#rejectsIncompleteShopifyPageMetadata`
   - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#abortsWholeBatchOnBrokenNestedContinuation`
-- **备注**：外层和内层分页都必须返回布尔型 hasNextPage，只有明确为 false 才可结束。
+  - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#rejectsInvalidNestedEndCursors`
+  - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#rejectsMissingPageInfoOnSecondOrderPage`
+  - [JUnit] `com.aierp.erp.serviceImpl.CrossBorderPullContractTest#rejectsMissingMetadataOnEachRefundConnection`
+- **备注**：外层和内层分页都必须返回布尔型 hasNextPage，只有明确为 false 才可结束。内层有下一页时拒绝缺失、空白或非字符串游标。外层第二页、退款行或退款交易缺少 pageInfo 时，整批不写入且不触发下游同步。
 
 </details>
 

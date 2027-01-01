@@ -2061,9 +2061,19 @@
           "type": "junit",
           "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
           "method": "abortsWholeBatchOnBrokenNestedContinuation"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "followsThreePagesForEveryNestedConnection"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "rejectsNestedPagesFromDifferentOrdersOrRefunds"
         }
       ],
-      "notes": "列表和详情按所属订单或退款 ID 续查，校验归属并在落库前合并全部节点。重复游标、超时或元数据缺失时中止整批。"
+      "notes": "列表和详情按所属订单或退款 ID 续查，校验归属并在落库前合并全部节点。重复游标、超时或元数据缺失时中止整批。三类连接分别连续翻至第三页，核对游标、子单归属和实退金额。续页返回其他订单或退款的 ID 时整批不写入。"
     },
     {
       "id": "BUG-127",
@@ -2102,9 +2112,24 @@
           "type": "junit",
           "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
           "method": "abortsWholeBatchOnBrokenNestedContinuation"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "rejectsInvalidNestedEndCursors"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "rejectsMissingPageInfoOnSecondOrderPage"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "rejectsMissingMetadataOnEachRefundConnection"
         }
       ],
-      "notes": "外层和内层分页都必须返回布尔型 hasNextPage，只有明确为 false 才可结束。"
+      "notes": "外层和内层分页都必须返回布尔型 hasNextPage，只有明确为 false 才可结束。内层有下一页时拒绝缺失、空白或非字符串游标。外层第二页、退款行或退款交易缺少 pageInfo 时，整批不写入且不触发下游同步。"
     }
   ]
 }
