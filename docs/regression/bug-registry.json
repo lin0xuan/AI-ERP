@@ -1947,7 +1947,7 @@
       "title": "Shopify 部分退款按订单总额记全额退款、退款固定归属第一条明细且单号按订单号拼接截断碰撞，未按退款资金交易状态区分已退/退款中/处理中；运费等订单级退款混入子单数量会误判全退关单",
       "symptom": "CrossBorderPullService 原 refundOf 对 PARTIALLY_REFUNDED 和 REFUNDED 统一取 order.getOrderAmount() 作为退款金额（1000 元订单只退 100 元也记 1000 元），且只要订单有明细就用第一条明细覆盖 orderAmount、把 subOrderId/skuId 固定写成第一条明细；afterId 固定为 orderId+'-refund' 截断前 50 字符，同一订单多次退款共用同一 afterId 互相覆盖，长 ID 前缀相同也会碰撞。同时原 Shopify SDK 查询未拉 refunds/transactions，只要 displayFinancialStatus 是 REFUNDED/PARTIALLY_REFUNDED 就写死 status=4、refundStatus=3 并调用 syncRefund。若把退运费/补差等订单级调整行挂到子单并带商品数量，OrderRefundConverger 只按退款数量 count 收敛会把部分退款误判为足额全退并关闭子单/主单。",
       "trigger": "Shopify 订单发生部分退款、同一订单两次及以上独立退款、退款单 ID 前缀相同仅末位不同、退款交易处于 PENDING/FAILURE 或仅有 SUGGESTED_REFUND/无交易记录，或退款包含运费/订单级差额（交易实退金额大于 refundLineItems 商品小计之和）时调用订单或退款拉取。",
-      "fixCommit": "working-tree",
+      "fixCommit": "9055b6588e7721734e85cd745360b3ddd53f044a",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
@@ -1966,7 +1966,7 @@
       "title": "Amazon Canceled/Cancelled 与 Shopify 取消/VOIDED 授权作废被直接当成退款完成写死 status=4/refundStatus=3 并汇聚 ERP；Amazon pullRefunds 仅凭订单状态宣称已同步退款；错误契约测试把取消必须触发退款固化为断言",
       "symptom": "CrossBorderPullService 原 isRefunded 对 Amazon fulfillmentStatus/orderStatus 为 Canceled/Cancelled 以及 Shopify PARTIALLY_REFUNDED/REFUNDED 直接生成 orderId+'-refund' 的退款单并强制 status=4、refundStatus=3、refundAmount=订单总额后 syncRefund 汇聚；Amazon pullRefunds 直接调用 pullOrders 后返回 '已按近 7 天订单同步退款状态' 成功文案。业务上 Amazon 订单取消包含未付款取消、已付款待退/退款处理中等不同状态，且 Orders v2026-01-01 报文 payment.paymentExecutions 只记录支付执行、不包含退款资金退回记录；Shopify cancelledAt 表示订单取消、VOIDED 表示未捕获授权作废，官方明确均不等于退款完成。原测试 amazonV2026StatusEnumMappingAndCancelledTriggersRefundSync 将 'CANCELLED 必须触发退款同步' 写死为断言，导致测试全绿但业务规则错误。",
       "trigger": "Amazon 订单状态为 Canceled/Cancelled（无论是否已付款、是否已有 paymentExecutions）或用户手动点击 Amazon 售后退款拉取（pullRefunds）；Shopify 订单带 cancelledAt（PAID 或 PENDING）或 displayFinancialStatus=VOIDED 但未取消时同步订单；或平台 displayFinancialStatus=REFUNDED 但响应 refunds 为空时同步。",
-      "fixCommit": "working-tree",
+      "fixCommit": "9055b6588e7721734e85cd745360b3ddd53f044a",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
@@ -1983,7 +1983,7 @@
       "title": "Amazon/Shopify 拉单只拉第一页 50 条且游标传 null、endTime 未传给平台、合法 0 订单判失败；分页中途限流/重复游标无护栏；Shopify pullOrderDetail 忽略 orderId 重拉近 7 天首页；Amazon getOrder 无有效订单对象时可能写合成单；ResultVo.success 导致 msg 恒为 SUCCESS",
       "symptom": "CrossBorderPullService 原 pullOrders 只调用一次 shopify().orders(toIso(startTime), null, 50) 或 amazon().searchOrders(mp, toIso(startTime), null, 50)，游标硬编码 null 不消费 pageInfo.endCursor / pagination.nextToken，endTime 完全未传入查询；orders.isEmpty() 直接 fail('平台没有返回可识别的订单') 把正常零订单窗口判为失败并写 error: 日志。若只简单补循环，Amazon searchOrders 低限流（约 0.0056 QPS、突发 20）或 Shopify HTTP 429/网络异常/游标重复会导致漏单或死循环。pullOrderDetail 对 Shopify 忽略入参 orderId 改为重拉近 7 天订单首页（可能写入一堆无关订单而找不到目标单），对 Amazon getOrder 未严格校验内层订单号时可能拿入参 orderId 凭空补单。此外 ResultVo.success(String) 把文案放进 data 而 msg 固定 'SUCCESS'，ShopPullApiServiceImpl 用 result.getMsg() 拼 MQ 通知只发 '店铺名：SUCCESS'。",
       "trigger": "时间窗口内订单超过 50 条需要翻页、指定 startTime/endTime 过滤拉单、窗口内合法 0 订单、第 2 页发生 429 限流/超时、平台返回重复 endCursor/nextToken 或 hasNextPage=true 但 endCursor 缺失、endTime 早于 startTime 或 Amazon endTime 距当前不足 2 分钟、调用 pullOrderDetail 指定 Shopify 订单号或 Amazon getOrder 返回 {} / {'order':null} / {'order':{}} 时。",
-      "fixCommit": "working-tree",
+      "fixCommit": "9055b6588e7721734e85cd745360b3ddd53f044a",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
@@ -2005,7 +2005,7 @@
       "title": "7d3de45 将 OperationsController.invalid 统一改为 HTTP 400 后，乐观锁版本冲突/状态机拒绝/库存不足仍抛泛化 IllegalArgumentException 被一并映射为 HTTP 400(code=400)，破坏业务拒绝 HTTP 200+code=2001 与压测契约的约定",
       "symptom": "补跑最新隔离 L4（regression-l4-20270101-064431-348-21364-ba2c390c）时，L4-2 并发压测 S1（同一出库单 100 并发 post）、S2（同一采购单 100 并发 receive）、S3（100 张出库单并发抢 10 件库存）的库存与幂等核心断言全部通过（S1 恰好 1 次成功、库存只扣一次 10→7、流水唯一；S2 恰好 1 次成功、库存只加一次 0→10、流水唯一、采购单完成；S3 恰好 10 次成功、库存归零无负数、出库流水 10 条合计 -10），但 S1/S2 其余 99 次、S3 其余 90 次业务拒绝全部返回 HTTP 400 被脚本归为 code=-1 其他异常（288 次 '其他异常'），L4-2 以 20/23（3 失败）退出码 1。",
       "trigger": "提交版本 7d3de45（BUG-104）之后调用 POST /api/erp-api/operations/documents/{id}/actions 或 /documents 触发乐观锁版本不一致（单据已变化）、状态机当前状态冲突或库存可用量不足时：OperationsService.act 第 136 行与 state()、StockLedgerService.move 第 61 行仍抛普通 IllegalArgumentException，落入 OperationsController.invalid(IllegalArgumentException) 返回 HTTP 400 code=400；而 BUG-104 设计说明与 GlobalExceptionAndBusinessCodeTest 明确约定业务异常拒绝走 HTTP 200+code=2001 供 request.ts 业务分支与 L3/L4 压测契约消费。因 7d3de45 后只跑了 L1/L2/L3/L5 未跑 L4（最新 L4 停在 12-20），该契约断裂未被发现。",
-      "fixCommit": "working-tree",
+      "fixCommit": "9055b6588e7721734e85cd745360b3ddd53f044a",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
@@ -2020,7 +2020,7 @@
       "title": "Windows mysql.exe 客户端 stdout 默认 CRT 块缓冲偶发在进程退出时未刷新（exit=0 但 stdout 为空），导致 e2e-closure 审批人 userId=0 连锁失败与百万分页独立 SQL 空列表误报",
       "symptom": "隔离 L4 数据准备阶段 e2e-closure.ps1 两次必现时序窗口内报 '授予审批人数据范围权限' g1=-1 g2=200（g1 因 userId=0 触发 HTTP 400 授权范围无效），随后 21 项采购/出库断言因无权限连锁失败；单独重跑同一环境 e2e-closure 又 48/48 通过。百万分页基准（pagination-benchmark-20270101-064802-183-28424-114184）200 个随机 OFFSET 页中 199 页通过、性能阈值/索引/无 filesort/清理清零全部达标，唯独 page=32313 报 '独立 SQL 未返回期望订单 ID'（ExpectedIds 为空）但 randomSqlFailures=0（Get-SqlPageIds 自称 ok=true）。",
       "trigger": "Windows mysql 8.4.11 客户端 mysql.exe 的 stdout 在被重定向到管道（PowerShell 捕获 $out 或 ProcessStartInfo 重定向）时默认使用 CRT 块缓冲。实测在约 0.2%~0.4% 调用中出现：MySQL 服务端已正常执行并把全部结果行发给客户端（performance_schema 按 digest 统计 SUM_ROWS_SENT 一条不少），但 mysql.exe 进程退出时用户态缓冲未写入 stdout 管道，表现为 ExitCode=0、stderr 仅有常规密码 warning、stdout 原始长度=0。该现象与原 PowerShell 原生管道 $Sql | & mysql.exe、ProcessStartInfo 显式写 StandardInput、以及完全禁用 stdin 用 -e 参数传纯 ASCII SQL 三种方式都无关（三者均复现）。e2e-closure 的 Invoke-Sql 原先用 2>$null 且不检查退出码，一旦某次 SELECT id 返回空 stdout，Sql-Scalar 返回空串经数值转换变成 0，请求携带 userId=0 被后端以 HTTP 400 拒绝（即此前 L4 偶发 g1=-1 且注入调试行改变时序后就通过的现象）；pagination-benchmark 的 Get-SqlPageIds 在 code=0 且 ids 为空时返回 ok=true，随后 Compare-OrderPageIds 报“独立 SQL 未返回期望订单 ID，无法确认分页数据”。",
-      "fixCommit": "working-tree",
+      "fixCommit": "9055b6588e7721734e85cd745360b3ddd53f044a",
       "fixedAt": "2027-01-01",
       "level": "L1",
       "checks": [
