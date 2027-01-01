@@ -12,6 +12,7 @@ import com.aierp.model.entity.ShopRefund;
 import com.aierp.model.util.OrderItemNormalizer;
 import com.aierp.open.amazon.AmazonSpApiClient;
 import com.aierp.open.shopify.ShopifyAdminClient;
+import com.aierp.open.shopify.ShopifyAdminClient.OrderConnection;
 import com.aierp.service.OShopPullLogsService;
 import com.aierp.service.ShopGoodsService;
 import com.aierp.service.ShopOrderService;
@@ -137,10 +138,12 @@ public class CrossBorderPullService {
             ShopOrder order;
             List<ShopRefund> refundRows;
             if (isShopify) {
-                JSONObject node = shopify(shop).order(targetOrderId);
+                ShopifyAdminClient client = shopify(shop);
+                JSONObject node = client.order(targetOrderId);
                 if (node == null || node.isEmpty()) {
                     return fail(shop, "ORDER", "Shopify 没有找到订单 " + targetOrderId, begin);
                 }
+                completeShopifyOrder(client, node);
                 order = shopifyOrder(node);
                 if (!StringUtils.hasText(order.getOrderId())) order.setOrderId(targetOrderId);
                 refundRows = shopifyRefundsOf(shop, node, order);
@@ -240,10 +243,6 @@ public class CrossBorderPullService {
         }
         List<ShopOrderItem> items = new ArrayList<>();
         JSONObject lineItems = node.getJSONObject("lineItems");
-        JSONObject linePageInfo = lineItems == null ? null : lineItems.getJSONObject("pageInfo");
-        if (linePageInfo != null && Boolean.TRUE.equals(linePageInfo.getBoolean("hasNextPage"))) {
-            throw new IllegalStateException("Shopify 订单[" + order.getOrderId() + "]商品行 lineItems 超过单页 250 条且未展开内层分页，已中止避免写入残缺子单");
-        }
         JSONArray nodes = lineItems == null ? null : lineItems.getJSONArray("nodes");
         if (nodes != null) {
             for (int i = 0; i < nodes.size(); i++) {
@@ -460,26 +459,11 @@ public class CrossBorderPullService {
             throw new IllegalStateException("订单[" + order.getOrderId() + "] 平台财务状态为 " + financial
                     + "，但响应未返回任何退款明细(refunds为空)，已中止以防伪造退款金额");
         }
-        if (refundList.size() >= 250) {
-            throw new IllegalStateException("订单[" + order.getOrderId() + "] 退款单数量达到 refunds(first:250) 单页上限且未分页，已中止防止漏记退款");
-        }
-
         List<ShopRefund> result = new ArrayList<>();
         for (JSONObject r : refundList) {
-            String refundIdTail = gidTail(r.getString("id"));
-            if (!StringUtils.hasText(refundIdTail)) {
-                refundIdTail = r.getString("legacyResourceId");
-            }
-            final String rid = StringUtils.hasText(refundIdTail) ? refundIdTail : "UNKNOWN";
-
+            String rid = refundId(r);
             JSONObject rliConn = r.getJSONObject("refundLineItems");
-            if (rliConn != null && pageHasNext(rliConn.getJSONObject("pageInfo"))) {
-                throw new IllegalStateException("退款单[" + rid + "] refundLineItems 超过单页 250 条且未展开内层分页，已中止防止漏算退款行");
-            }
             JSONObject txConn = r.getJSONObject("transactions");
-            if (txConn != null && pageHasNext(txConn.getJSONObject("pageInfo"))) {
-                throw new IllegalStateException("退款单[" + rid + "] transactions 超过单页 250 条且未展开内层分页，已中止防止错算实退金额");
-            }
 
             boolean hasSuccessRefundTx = false;
             boolean hasPendingRefundTx = false;
@@ -603,7 +587,62 @@ public class CrossBorderPullService {
     }
 
     private static boolean pageHasNext(JSONObject pageInfo) {
-        return pageInfo != null && Boolean.TRUE.equals(pageInfo.getBoolean("hasNextPage"));
+        if (pageInfo == null || !(pageInfo.get("hasNextPage") instanceof Boolean next)) {
+            throw new IllegalStateException("分页中断：Shopify 缺少有效的 pageInfo.hasNextPage");
+        }
+        return next;
+    }
+
+    private static String refundId(JSONObject refund) {
+        String id = gidTail(refund.getString("id"));
+        if (!StringUtils.hasText(id)) id = refund.getString("legacyResourceId");
+        if (!StringUtils.hasText(id)) {
+            throw new IllegalStateException("Shopify 退款缺少 id 和 legacyResourceId，无法安全同步");
+        }
+        return id.trim();
+    }
+
+    // 在任何订单落库前补齐所有连接。各连接的游标只在其所属对象内有效。
+    private static void completeShopifyOrder(ShopifyAdminClient client, JSONObject order) {
+        completeConnection(client, order, order.getString("id"), OrderConnection.ITEMS);
+        JSONArray refunds = order.getJSONArray("refunds");
+        if (refunds == null || refunds.size() >= 250) {
+            throw new IllegalStateException("Shopify 退款列表缺失或达到单页上限，无法确认完整性");
+        }
+        for (int i = 0; i < refunds.size(); i++) {
+            JSONObject refund = refunds.getJSONObject(i);
+            if (refund == null) throw new IllegalStateException("Shopify 退款节点为空");
+            String id = refundId(refund);
+            completeConnection(client, refund, id, OrderConnection.REFUND_ITEMS);
+            completeConnection(client, refund, id, OrderConnection.TRANSACTIONS);
+        }
+    }
+
+    private static void completeConnection(ShopifyAdminClient client, JSONObject owner, String id, OrderConnection kind) {
+        JSONObject first = owner.getJSONObject(kind.field);
+        JSONObject page = first;
+        Set<String> seen = new HashSet<>();
+        while (true) {
+            if (page == null || !(page.get("nodes") instanceof JSONArray nodes)
+                    || nodes.stream().anyMatch(node -> !(node instanceof JSONObject))) {
+                throw new IllegalStateException("分页中断：Shopify " + kind.field + " 节点不完整");
+            }
+            if (page != first) first.getJSONArray("nodes").addAll(nodes);
+            JSONObject info = page.getJSONObject("pageInfo");
+            if (!pageHasNext(info)) {
+                first.put("pageInfo", info);
+                return;
+            }
+            if (!(info.get("endCursor") instanceof String cursor) || cursor.isBlank()
+                    || !seen.add(cursor) || seen.size() >= 10000) {
+                throw new IllegalStateException("分页中断：Shopify " + kind.field + " 游标缺失、重复或超限");
+            }
+            try {
+                page = client.nextOrderPage(kind, id, cursor);
+            } catch (java.io.IOException ex) {
+                throw new IllegalStateException("分页中断：Shopify " + kind.field + " 续页失败：" + safeMsg(ex), ex);
+            }
+        }
     }
 
     private static Integer moneySetFen(JSONObject holder, String field) {
@@ -646,7 +685,7 @@ public class CrossBorderPullService {
 
     /** 生成确定性幂等 afterId（<=50 字符）：短退款 ID 原样可读拼接，长 ID 截断冲突由末段+SHA-256 摘要消除。 */
     private static String shopifyRefundAfterId(String refundIdTail, String discriminator) {
-        String rid = StringUtils.hasText(refundIdTail) ? refundIdTail.trim() : "UNKNOWN";
+        String rid = refundIdTail.trim();
         String disc = StringUtils.hasText(discriminator) ? discriminator.trim() : "0";
         String plain = "SR-" + rid + "-" + disc;
         if (plain.length() <= 50) return plain;
@@ -763,12 +802,17 @@ public class CrossBorderPullService {
             if (edgeArr == null) {
                 throw new IllegalStateException("分页中断：Shopify 第 " + pageNo + " 页响应缺少 data.orders.edges，结构不可识别（非全量结果，未写入任何订单）");
             }
-            all.addAll(shopifyOrders(payload));
+            for (int i = 0; i < edgeArr.size(); i++) {
+                JSONObject node = dig(edgeArr.getJSONObject(i), "node");
+                if (node == null) throw new IllegalStateException("分页中断：Shopify 订单节点缺失");
+                completeShopifyOrder(client, node);
+                all.add(node);
+            }
             JSONObject pageInfo = connection.getJSONObject("pageInfo");
             if (!pageHasNext(pageInfo)) {
                 return all;
             }
-            String nextCursor = pageInfo.getString("endCursor");
+            String nextCursor = pageInfo.get("endCursor") instanceof String value ? value : null;
             if (!StringUtils.hasText(nextCursor) || seenCursors.contains(nextCursor) || nextCursor.equals(cursor)) {
                 throw new IllegalStateException("分页中断：Shopify 第 " + pageNo + " 页游标异常(hasNextPage=true 但 endCursor 为空或重复: "
                         + nextCursor + ")，已拉取" + all.size() + "单但未完成全量同步，本次未写入半截结果");
@@ -834,10 +878,6 @@ public class CrossBorderPullService {
     private static String safeMsg(Throwable ex) {
         if (ex == null) return "未知异常";
         return ex.getMessage() != null && !ex.getMessage().isBlank() ? ex.getMessage() : ex.toString();
-    }
-
-    private static List<JSONObject> shopifyOrders(JSONObject payload) {
-        return edges(payload, "orders");
     }
 
     private static List<JSONObject> edges(JSONObject payload, String field) {

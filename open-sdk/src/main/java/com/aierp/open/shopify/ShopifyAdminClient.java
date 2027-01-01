@@ -39,6 +39,43 @@ public class ShopifyAdminClient {
         return graphql("query Shop { shop { id name myshopifyDomain currencyCode } }", new JSONObject());
     }
 
+    public enum OrderConnection {
+        ITEMS("Order", "lineItems", "id name title sku quantity originalUnitPriceSet{shopMoney{amount currencyCode}} "
+                + "variant{id sku image{url}} product{id}"),
+        REFUND_ITEMS("Refund", "refundLineItems", "id quantity restocked priceSet{shopMoney{amount currencyCode}} "
+                + "subtotalSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} "
+                + "lineItem{id sku variant{id sku}}"),
+        TRANSACTIONS("Refund", "transactions", "id kind status amountSet{shopMoney{amount currencyCode}}");
+
+        private final String type;
+        public final String field;
+        private final String fields;
+
+        OrderConnection(String type, String field, String fields) {
+            this.type = type;
+            this.field = field;
+            this.fields = fields;
+        }
+
+        private String selection(boolean next) {
+            return field + "(first:250" + (next ? ",after:$after" : "") + "){nodes{" + fields
+                    + "} pageInfo{hasNextPage endCursor}}";
+        }
+    }
+
+    public JSONObject nextOrderPage(OrderConnection connection, String ownerId, String cursor) throws IOException {
+        String id = gid(connection.type, ownerId);
+        String query = "query OrderPage($id:ID!,$after:String!){node(id:$id){id ... on " + connection.type
+                + "{" + connection.selection(true) + "}}}";
+        JSONObject response = graphql(query, JSONObject.of("id", id, "after", cursor));
+        JSONObject data = response == null ? null : response.getJSONObject("data");
+        JSONObject node = data == null ? null : data.getJSONObject("node");
+        if (node == null || !id.equals(node.getString("id"))) {
+            throw new IOException("Shopify " + connection.field + " 分页对象缺失或 ID 不匹配");
+        }
+        return node.getJSONObject(connection.field);
+    }
+
     /**
      * Shopify Admin GraphQL 2026-07 官方字段结构（已逐字段核对 shopify.dev 2026-07 schema）：
      * - Order.refunds 返回普通列表 [Refund!]!（支持 first 截断，但没有 edges/nodes），退款行与退款交易才是 Connection；
@@ -49,14 +86,11 @@ public class ShopifyAdminClient {
                     + "totalPriceSet{shopMoney{amount currencyCode}} subtotalPriceSet{shopMoney{amount currencyCode}} "
                     + "totalShippingPriceSet{shopMoney{amount currencyCode}} "
                     + "shippingAddress{name phone address1 address2 city province provinceCode zip country countryCodeV2} "
-                    + "lineItems(first:250){nodes{id name title sku quantity originalUnitPriceSet{shopMoney{amount currencyCode}} "
-                    + "variant{id sku image{url}} product{id}} pageInfo{hasNextPage endCursor}} "
-                    + "refunds(first:250){id legacyResourceId createdAt processedAt updatedAt note "
+                    + OrderConnection.ITEMS.selection(false)
+                    + " refunds(first:250){id legacyResourceId createdAt processedAt updatedAt note "
                     + "totalRefundedSet{shopMoney{amount currencyCode}} "
-                    + "refundLineItems(first:250){nodes{id quantity restocked priceSet{shopMoney{amount currencyCode}} "
-                    + "subtotalSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} "
-                    + "lineItem{id sku variant{id sku}}} pageInfo{hasNextPage endCursor}} "
-                    + "transactions(first:250){nodes{id kind status amountSet{shopMoney{amount currencyCode}}} pageInfo{hasNextPage endCursor}}}";
+                    + OrderConnection.REFUND_ITEMS.selection(false) + " "
+                    + OrderConnection.TRANSACTIONS.selection(false) + "}";
 
     public JSONObject orders(String updatedAt, String cursor, Integer first) throws IOException {
         return orders(updatedAt, null, cursor, first);

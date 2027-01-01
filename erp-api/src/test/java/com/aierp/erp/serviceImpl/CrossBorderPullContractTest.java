@@ -902,6 +902,113 @@ class CrossBorderPullContractTest {
         return o;
     }
 
+    private ResultVo<String> pullShopifyPage(JSONObject page) {
+        try (MockedConstruction<ShopifyAdminClient> ignored = mockShopifyOrders((u, b, c, f) -> page)) {
+            return service.pullOrders(shopifyShop(), "2024-12-25", "2024-12-26", System.currentTimeMillis());
+        }
+    }
+
+    private static JSONObject sampleOrder(String id, JSONObject... refunds) {
+        return shopifyOrderNode(id, "20.00", "PAID", "FULFILLED", null,
+                List.of(shopifyLine("1", "A", "10.00", 1)), Arrays.asList(refunds));
+    }
+
+    @Test
+    void rejectsMissingRefundIdentityBeforeWritingBatch() {
+        JSONObject refund = shopifyRefund("12", "1.00", List.of(),
+                List.of(shopifyRefundTx("7", "REFUND", "SUCCESS", "1.00")));
+        refund.remove("id");
+        ResultVo<String> result = pullShopifyPage(shopifyPage(pageInfo(false, null), sampleOrder("11"), sampleOrder("22", refund)));
+        assertNotEquals(0, result.getCode());
+        verifyNoInteractions(shopOrderService, shopRefundService);
+        refund.put("legacyResourceId", 12L);
+        assertEquals(0, pullShopifyPage(shopifyPage(pageInfo(false, null), sampleOrder("22", refund))).getCode());
+        verify(shopRefundService).saveRefund(eq(88L), argThat(r -> "SR-12-ORDER".equals(r.getAfterId())));
+    }
+
+    @Test
+    void rejectsIncompleteShopifyPageMetadata() {
+        for (JSONObject info : Arrays.asList(null, new JSONObject(), JSONObject.of("hasNextPage", "false"))) {
+            assertNotEquals(0, pullShopifyPage(shopifyPage(info, sampleOrder("11"))).getCode());
+        }
+        JSONObject order = sampleOrder("22");
+        order.getJSONObject("lineItems").remove("pageInfo");
+        assertNotEquals(0, pullShopifyPage(shopifyPage(pageInfo(false, null), sampleOrder("11"), order)).getCode());
+        verifyNoInteractions(shopOrderService, shopRefundService);
+    }
+
+    @Test
+    void followsNestedShopifyPagesForListAndDetail() throws Exception {
+        for (boolean detail : List.of(false, true)) {
+            JSONObject refund = shopifyRefund("33", "20.00",
+                    List.of(shopifyRefundLine("41", "1", "A", 1, "10.00", "0", false)),
+                    List.of(shopifyRefundTx("51", "REFUND", "SUCCESS", "10.00")));
+            JSONObject order = sampleOrder("11", refund);
+            order.getJSONObject("lineItems").put("pageInfo", pageInfo(true, "a"));
+            refund.getJSONObject("refundLineItems").put("pageInfo", pageInfo(true, "b"));
+            refund.getJSONObject("transactions").put("pageInfo", pageInfo(true, "c"));
+            try (MockedConstruction<ShopifyAdminClient> ignored = Mockito.mockConstruction(ShopifyAdminClient.class,
+                    Mockito.withSettings().defaultAnswer(Mockito.CALLS_REAL_METHODS), (client, ctx) -> {
+                Mockito.doAnswer(call -> {
+                    String query = call.getArgument(0);
+                    JSONObject vars = call.getArgument(1);
+                    if (query.contains("orders(")) return shopifyPage(pageInfo(false, null), order);
+                    if (query.contains("order(id:")) return JSONObject.of("data", JSONObject.of("order", order));
+                    String cursor = vars.getString("after");
+                    String field = switch (cursor) {
+                        case "a" -> "lineItems";
+                        case "b" -> "refundLineItems";
+                        case "c" -> "transactions";
+                        default -> throw new AssertionError(cursor);
+                    };
+                    assertTrue(query.contains(field + "(") && query.contains("after:$after"));
+                    String id = "a".equals(cursor) ? order.getString("id") : refund.getString("id");
+                    assertEquals(id, vars.getString("id"));
+                    JSONObject next = switch (cursor) {
+                        case "a" -> shopifyLine("2", "B", "10.00", 1);
+                        case "b" -> shopifyRefundLine("42", "2", "B", 1, "10.00", "0", false);
+                        default -> shopifyRefundTx("52", "REFUND", "SUCCESS", "10.00");
+                    };
+                    JSONObject page = JSONObject.of("nodes", jsonArr(List.of(next)), "pageInfo", pageInfo(false, null));
+                    return JSONObject.of("data", JSONObject.of("node", JSONObject.of("id", id, field, page)));
+                }).when(client).graphql(anyString(), any());
+            })) {
+                ResultVo<String> result = detail ? service.pullOrderDetail(shopifyShop(), "11", System.currentTimeMillis())
+                        : service.pullOrders(shopifyShop(), "2024-12-25", "2024-12-26", System.currentTimeMillis());
+                assertEquals(0, result.getCode(), result.getMsg());
+                verify(shopOrderService).saveOrder(any(), any(), any(), argThat((ShopOrder o) -> o.getItems().size() == 2));
+                ArgumentCaptor<ShopRefund> rows = ArgumentCaptor.forClass(ShopRefund.class);
+                verify(shopRefundService, times(2)).saveRefund(eq(88L), rows.capture());
+                assertEquals(2000, rows.getAllValues().stream().mapToInt(ShopRefund::getRefundAmount).sum());
+                clearInvocations(shopOrderService, shopRefundService);
+            }
+        }
+    }
+    @Test
+    void abortsWholeBatchOnBrokenNestedContinuation() throws Exception {
+        for (String mode : List.of("repeat", "missing", "timeout")) {
+            JSONObject order = sampleOrder("22");
+            order.getJSONObject("lineItems").put("pageInfo", pageInfo(true, "dup"));
+            JSONObject batch = shopifyPage(pageInfo(false, null), sampleOrder("11"), order);
+            try (MockedConstruction<ShopifyAdminClient> ignored = Mockito.mockConstruction(ShopifyAdminClient.class, (client, ctx) -> {
+                when(client.orders(any(), any(), any(), any())).thenReturn(batch);
+                when(client.nextOrderPage(eq(ShopifyAdminClient.OrderConnection.ITEMS), eq(order.getString("id")), eq("dup")))
+                        .thenAnswer(call -> {
+                            if ("timeout".equals(mode)) throw new IOException("timeout");
+                            JSONObject page = JSONObject.of("nodes", new JSONArray());
+                            if ("repeat".equals(mode)) page.put("pageInfo", pageInfo(true, "dup"));
+                            return page;
+                        });
+            })) {
+                ResultVo<String> result = service.pullOrders(shopifyShop(), "2024-12-25", "2024-12-26", System.currentTimeMillis());
+                assertNotEquals(0, result.getCode());
+                assertTrue(result.getMsg().contains("分页中断"), result.getMsg());
+                verify(ignored.constructed().get(0)).nextOrderPage(any(), any(), any());
+                verifyNoInteractions(shopOrderService, shopRefundService);
+            }
+        }
+    }
+
     private static JSONObject shopifyPage(JSONObject pageInfo, JSONObject... nodes) {
         JSONArray edges = new JSONArray();
         for (JSONObject n : nodes) {

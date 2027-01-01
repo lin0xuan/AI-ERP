@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "AI ERP 历史 Bug 回归库：每条记录一个问题、它的触发条件、修复提交，以及能永久守住它的自动化验证。新增/修改后运行 evaluation/regression/verify-registry.ps1 校验引用真实存在。",
-  "updated": "2026-12-31",
+  "updated": "2027-01-01",
   "bugs": [
     {
       "id": "BUG-001",
@@ -2041,6 +2041,70 @@
         }
       ],
       "notes": "根因定位证据链（2027-01-01，本机隔离 MySQL 8.4.11 23316、库 qihang_erp_test、1,002,500 行 o_order，全程不触碰日常库 3306）：(1) 在 pagination-benchmark.ps1 内临时注入只读诊断并字节级还原（SHA256 一致），捕获失败现场：Offset=981390 Limit=10 code=0 rawLen=0 rawOut=[] stderr 仅密码警告，而同一时刻 HTTP /order/list 同页返回满 10 行。(2) 最初误判为 stdin 管道提前关闭竞态并改为 ProcessStartInfo 写 stdin；随后严格对照实验推翻该假设：ProcessStartInfo 写 stdin 版跑官方 L4 仍在随机页/游标深页/末页出现 3 次空 ids；在 -e 参数传 SQL 且 RedirectStandardInput=false（完全无 stdin）模式下跑 1000 次深分页，第 998 次仍出现 rawLen=0、exit=0、立即重查同 SQL 返回 10 行。(3) 开启隔离 MySQL general_log 证实异常线程确实收到完整正确 SQL（select id from o_order ... LIMIT 232183,10），期间无任何并发 o_order 写操作。(4) 决定性裁决：用 performance_schema.events_statements_summary_by_digest 对精确 digest（0b4306b6...）统计 1200 次查询，客户端观察到 5 次空 stdout，但服务端 deltaCountStar=1200、deltaRowsSent=12000（=1200×10，missingRows=0），证明服务端每次均完整发送 10 行，丢失发生在 mysql.exe 客户端 stdout 缓冲/退出刷新层。(5) 根因修复验证：加入 --unbuffered 强制 mysql 客户端每次输出立即 fflush 到 OS 管道后，同表同 SQL 分布连续 2000 次测试 0 异常（anomaliesSeen=0），而此前不加 --unbuffered 的同条件对照 3000 次中出现 7 次（5/1200 + 2/1800，若修复无效则 2000 次 0 异常的概率 <1%）。最终落盘改动（不修改任何 Check 名称、期望值、判定条件或业务断言，不触碰 evaluation/regression/ 目录）：三个评测脚本各自的本地 Invoke-Sql 均加 --unbuffered 参数，并保留 ProcessStartInfo 显式 UTF-8 stdin/stdout/stderr 编码与并发异步读取（确保中文 SQL 编码确定、stderr 不污染 stdout）；e2e-closure 与 concurrency-stress 对非零退出/超时显式抛错（比原先静默吞错更严格），pagination-benchmark 保持非抛出式 $script:lastSqlExitCode 记账以走完汇总与 BENCH 清理。"
+    },
+    {
+      "id": "BUG-126",
+      "module": "跨境电商/Shopify",
+      "title": "Shopify 商品行、退款行和退款交易未续页",
+      "symptom": "内层连接有下一页时整单无法同步。",
+      "trigger": "仅获取首批节点，未按各自的游标续查。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2027-01-01",
+      "level": "L1",
+      "checks": [
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "followsNestedShopifyPagesForListAndDetail"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "abortsWholeBatchOnBrokenNestedContinuation"
+        }
+      ],
+      "notes": "列表和详情按所属订单或退款 ID 续查，校验归属并在落库前合并全部节点。重复游标、超时或元数据缺失时中止整批。"
+    },
+    {
+      "id": "BUG-127",
+      "module": "跨境电商/Shopify",
+      "title": "Shopify 退款缺少标识时可能覆盖其他订单退款",
+      "symptom": "同店铺同 SKU 的无标识退款可能共用售后单号。",
+      "trigger": "退款 ID 与 legacyResourceId 均缺失时使用固定占位符。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2027-01-01",
+      "level": "L1",
+      "checks": [
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "rejectsMissingRefundIdentityBeforeWritingBatch"
+        }
+      ],
+      "notes": "保留有效的旧版 ID 回退。两种 ID 均无效时在写入前中止同步。"
+    },
+    {
+      "id": "BUG-128",
+      "module": "跨境电商/Shopify",
+      "title": "Shopify 缺失分页元数据时误报全量成功",
+      "symptom": "残缺订单页可能被当作末页写入。",
+      "trigger": "未校验 pageInfo 和 hasNextPage 的存在性与类型。",
+      "fixCommit": "working-tree",
+      "fixedAt": "2027-01-01",
+      "level": "L1",
+      "checks": [
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "rejectsIncompleteShopifyPageMetadata"
+        },
+        {
+          "type": "junit",
+          "class": "com.aierp.erp.serviceImpl.CrossBorderPullContractTest",
+          "method": "abortsWholeBatchOnBrokenNestedContinuation"
+        }
+      ],
+      "notes": "外层和内层分页都必须返回布尔型 hasNextPage，只有明确为 false 才可结束。"
     }
   ]
 }
